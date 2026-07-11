@@ -130,3 +130,13 @@ Generated\ Files/
 DocumentLayout.json
 .idea
 
+# Local Environments & IDEs
+appsettings.Development.json
+appsettings.*.json
+.env
+.env.*
+.vs/
+.vscode/
+
+# Test Results
+TestResults/
