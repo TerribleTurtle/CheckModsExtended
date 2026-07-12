@@ -141,3 +141,4 @@ appsettings.*.json
 # Test Results
 TestResults/
 
+*.exe
