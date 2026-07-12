@@ -17,7 +17,7 @@ public sealed class CliEndToEndTests
     {
         // Arrange
         var server = WireMockServer.Start();
-        Environment.SetEnvironmentVariable("ForgeApi__BaseUrl", server.Urls[0] + "/");
+        Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", server.Urls[0] + "/");
 
         var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         Directory.CreateDirectory(tempDir);
@@ -28,7 +28,7 @@ public sealed class CliEndToEndTests
         try
         {
             // 1. Mock the Scanner Directory
-            var fakeModDir = Path.Combine(sptRoot, "user", "mods", "FakeMod");
+            var fakeModDir = Path.Combine(sptRoot, "SPT", "user", "mods", "FakeMod");
             Directory.CreateDirectory(fakeModDir);
 
             var packageJsonPath = Path.Combine(fakeModDir, "package.json");
@@ -55,6 +55,15 @@ public sealed class CliEndToEndTests
                 """
             );
 
+            // Mock the SPT core DLL so the file exists
+            var coreDllPath = Path.Combine(sptRoot, "SPT", "SPTarkov.Server.Core.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(coreDllPath)!);
+            File.WriteAllText(coreDllPath, "dummy");
+
+            // Mock the SPT version using the test override file
+            var testVersionFile = Path.Combine(sptRoot, "SPT", ".spt_version_test");
+            File.WriteAllText(testVersionFile, "3.8.0");
+
             // 2. Mock Forge API Endpoints
             server
                 .Given(Request.Create().WithPath("/spt/versions").UsingGet())
@@ -63,73 +72,89 @@ public sealed class CliEndToEndTests
                         .Create()
                         .WithStatusCode(200)
                         .WithBody(
-                            """
-                            [
-                              "3.8.0"
-                            ]
+                            $$"""
+                            {
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "version": "3.8.0",
+                                  "version_major": 3,
+                                  "version_minor": 8,
+                                  "version_patch": 0,
+                                  "version_labels": "",
+                                  "mod_count": 1
+                                }
+                              ]
+                            }
                             """
                         )
                 );
 
             server
                 .Given(Request.Create().WithPath("/mods").UsingGet())
-                .RespondWith(
-                    Response
-                        .Create()
-                        .WithStatusCode(200)
-                        .WithBody(
-                            """
-                            [
-                              {
-                                "id": "1",
-                                "name": "FakeMod",
-                                "author": "FakeAuthor",
-                                "versions": [
-                                  {
-                                    "version": "1.0.0",
-                                    "sptVersion": "3.8.0"
-                                  }
-                                ]
-                              }
-                            ]
-                            """
-                        )
-                );
+                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
+                    """
+                    {
+                      "success": true,
+                      "data": [
+                        {
+                          "id": 1,
+                          "name": "FakeMod",
+                          "slug": "fakemod",
+                          "downloads": 0,
+                          "owner": {
+                            "id": 1,
+                            "name": "FakeAuthor"
+                          },
+                          "versions": [
+                            {
+                              "id": 1,
+                              "mod_id": 1,
+                              "version": "1.0.0",
+                              "spt_versions": ["3.8.0"]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """
+                ));
 
             server
                 .Given(Request.Create().WithPath("/mods/updates").UsingGet())
-                .RespondWith(
-                    Response
-                        .Create()
-                        .WithStatusCode(200)
-                        .WithBody(
-                            """
-                            [
-                              {
-                                "modId": "1",
-                                "name": "FakeMod",
-                                "currentVersion": "1.0.0",
-                                "latestVersion": "1.0.1",
-                                "latestSptVersion": "3.8.0",
-                                "updateAvailable": true
-                              }
-                            ]
-                            """
-                        )
-                );
+                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
+                    """
+                    {
+                      "success": true,
+                      "data": {
+                        "updates": [
+                          {
+                            "current_version": {
+                              "mod_id": 1,
+                              "version": "1.0.0"
+                            },
+                            "recommended_version": {
+                              "mod_id": 1,
+                              "version": "1.0.1"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                    """
+                ));
 
             server
                 .Given(Request.Create().WithPath("/mods/dependencies").UsingGet())
-                .RespondWith(
-                    Response
-                        .Create()
-                        .WithStatusCode(200)
-                        .WithBody(
-                            """
-                            []
-                            """
-                        )
-                );
+                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
+                    """
+                    {
+                      "success": true,
+                      "data": []
+                    }
+                    """
+                ));
 
             // Act
             // Provide the mocked sptRoot as the argument and use -y for headless
