@@ -119,6 +119,11 @@ public sealed class InteractivePromptService : IUserPromptService
 
     public async Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
     {
+        if (IsHeadless())
+        {
+            return false;
+        }
+
         var displayMod = confirmation.OriginalMod.Local;
         return await AnsiConsole.ConfirmAsync(
             $"[yellow]Is '[white]{displayMod.LocalName.EscapeMarkup()}[/]' by '[white]{(displayMod.LocalAuthor ?? "Unknown").EscapeMarkup()}[/]' the same as '[white]{confirmation.ApiMatch.Name.EscapeMarkup()}[/]' by '[white]{(confirmation.ApiMatch.Owner?.Name ?? "N/A").EscapeMarkup()}[/]'? ([grey]Confidence: {confirmation.ConfidenceScore}%[/])[/]"
