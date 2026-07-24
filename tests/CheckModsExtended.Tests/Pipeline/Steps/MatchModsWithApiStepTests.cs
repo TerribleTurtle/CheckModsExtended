@@ -34,4 +34,30 @@ public class MatchModsWithApiStepTests
 
         Assert.Equal(ModStatus.Verified, context.Mods.First().Status);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_sets_pending_confirmations_on_context()
+    {
+        var mod = new Mod { Local = new LocalModIdentity { Guid = "test", FilePath = "t", IsServerMod = false, LocalName = "t", LocalAuthor = "t", LocalVersion = "1" } };
+        var pendingConfirmation = new PendingConfirmation(mod, new ModSearchResult(1, null, "Api Mod", "api-mod", null, null, 0, null, "url", null, null), 50);
+
+        var service = new FakeModMatchingService
+        {
+            PendingConfirmationsToReturn = { pendingConfirmation }
+        };
+        var reporter = new FakeModCheckReporter();
+        var logger = new FakeLogger<MatchModsWithApiStep>();
+        var step = new MatchModsWithApiStep(service, reporter, logger);
+
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = new List<Mod> { mod },
+            SptVersion = new Version("3.9.0")
+        };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Single(context.PendingConfirmations);
+    }
 }

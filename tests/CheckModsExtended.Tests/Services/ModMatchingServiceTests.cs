@@ -16,11 +16,13 @@ public sealed class ModMatchingServiceTests
 {
     private static readonly SemanticVersioning.Version SptVersion = new("3.0.0");
 
-    private static ModMatchingService CreateService(FakeModSearchClient api)
+    private static ModMatchingService CreateService(FakeModSearchClient api, CheckModsExtended.Configuration.RuntimeConfig? config = null)
     {
+        config ??= new CheckModsExtended.Configuration.RuntimeConfig();
         return new ModMatchingService(
             new ModLookupStrategy(api),
             Microsoft.Extensions.Options.Options.Create(new CheckModsExtended.Configuration.ModMatchingOptions()),
+            config,
             new CheckModsExtended.Tests.Fakes.FakeModCheckReporter(),
             NullLogger<ModMatchingService>.Instance
         );
@@ -61,7 +63,7 @@ public sealed class ModMatchingServiceTests
         var api = new FakeModSearchClient { OnGetModByGuid = _ => Match(2471, "Cool Mod", "cool-mod") };
         var mod = ClientMod("com.author.coolmod", "Cool Mod");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.True(mod.IsMatched);
@@ -78,7 +80,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.author.coolmod", "Cool Mod");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.True(mod.IsMatched);
@@ -95,7 +97,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.author.coolmod", "Cool Mod");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.False(mod.IsMatched);
@@ -122,7 +124,7 @@ public sealed class ModMatchingServiceTests
         var api = new FakeModSearchClient { OnGetModByGuid = _ => throw new InvalidOperationException("boom") };
         var mod = ClientMod("com.a.lonely");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.Single(results);
@@ -136,7 +138,7 @@ public sealed class ModMatchingServiceTests
         var api = new FakeModSearchClient { OnGetModByGuid = _ => throw new InvalidOperationException("boom") };
         var mods = new[] { ClientMod("com.a.one"), ClientMod("com.a.two") };
 
-        var results = await CreateService(api).MatchModsAsync(mods, SptVersion);
+        var results = (await CreateService(api).MatchModsAsync(mods, SptVersion)).Mods;
 
         Assert.Equal(2, results.Count);
         Assert.All(results, m => Assert.False(m.IsMatched));
@@ -154,7 +156,7 @@ public sealed class ModMatchingServiceTests
         var bad = ClientMod("com.a.boom");
         var good2 = ClientMod("com.a.good2");
 
-        var results = await CreateService(api).MatchModsAsync([good1, bad, good2], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([good1, bad, good2], SptVersion)).Mods;
         good1 = results[0];
         bad = results[1];
         good2 = results[2];
@@ -181,7 +183,7 @@ public sealed class ModMatchingServiceTests
             ClientMod("com.a.good2"),
         };
 
-        var results = await CreateService(api).MatchModsAsync(mods, SptVersion);
+        var results = (await CreateService(api).MatchModsAsync(mods, SptVersion)).Mods;
 
         Assert.Equal(4, results.Count);
         Assert.Equal(2, results.Count(m => m.IsMatched));
@@ -195,7 +197,7 @@ public sealed class ModMatchingServiceTests
             OnGetModByGuid = _ => throw new InvalidOperationException("should not run"),
         };
 
-        var results = await CreateService(api).MatchModsAsync([], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([], SptVersion)).Mods;
 
         Assert.Empty(results);
     }
@@ -252,7 +254,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.x.super", "Super Mod");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.True(mod.IsMatched);
@@ -269,7 +271,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.x.coolmod", "CoolModServer");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.True(mod.IsMatched);
@@ -286,7 +288,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.x.thing", "Awesome Thing");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.True(mod.IsMatched);
@@ -304,7 +306,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientModFull("com.jane.hero", "HeroMod", "JaneDoe");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.True(mod.IsMatched);
@@ -322,7 +324,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.x.inventory", "Inventory Manager");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.True(mod.IsMatched);
@@ -339,7 +341,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.x.alpha", "Alpha Mod");
 
-        var results = await CreateService(api).MatchModsAsync([mod], SptVersion);
+        var results = (await CreateService(api).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.False(mod.IsMatched);
@@ -367,7 +369,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientModFull("com.jane.differentname", "CoolModServer", "Jane");
 
-        await CreateService(api).MatchModsAsync([mod], SptVersion);
+        _ = await CreateService(api).MatchModsAsync([mod], SptVersion);
 
         Assert.Contains("CoolModServer", queries); // local name
         Assert.Contains("CoolMod", queries); // component suffix removed
@@ -394,8 +396,43 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientModFull("com.x.mod", "Mod", "Unknown");
 
-        await CreateService(api).MatchModsAsync([mod], SptVersion);
+        _ = await CreateService(api).MatchModsAsync([mod], SptVersion);
 
         Assert.DoesNotContain(queries, q => q.Contains("Unknown"));
+    }
+
+    [Fact]
+    public async Task Headless_mode_returns_pending_confirmations_for_low_confidence_match()
+    {
+        var config = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = true };
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") }
+        };
+        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
+
+        var result = await CreateService(api, config).MatchModsAsync([mod], SptVersion);
+
+        Assert.Single(result.PendingConfirmations);
+        Assert.Equal(ModStatus.NeedsConfirmation, result.Mods[0].Status);
+    }
+
+    [Fact]
+    public async Task Interactive_mode_consumes_confirmations_and_returns_empty()
+    {
+        var config = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false };
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") }
+        };
+        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
+
+        var result = await CreateService(api, config).MatchModsAsync([mod], SptVersion);
+
+        Assert.Empty(result.PendingConfirmations);
+        // Because FakeModCheckReporter.PromptForConfirmationAsync returns false, the mod is marked unmatched
+        Assert.Equal(ModStatus.NoMatch, result.Mods[0].Status);
     }
 }

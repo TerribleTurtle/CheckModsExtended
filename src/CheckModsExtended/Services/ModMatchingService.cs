@@ -23,6 +23,7 @@ namespace CheckModsExtended.Services;
 public sealed class ModMatchingService(
     IModLookupStrategy modLookupStrategy,
     IOptions<ModMatchingOptions> options,
+    RuntimeConfig runtimeConfig,
     IModCheckReporter reporter,
     ILogger<ModMatchingService> logger
 ) : IModMatchingService
@@ -73,7 +74,7 @@ public sealed class ModMatchingService(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Mod>> MatchModsAsync(
+    public async Task<ModMatchResult> MatchModsAsync(
         IEnumerable<Mod> mods,
         SemanticVersioning.Version sptVersion,
         IProgress<int>? progress = null,
@@ -144,12 +145,17 @@ public sealed class ModMatchingService(
             .OrderBy(c => c.ResultIndex)
             .ToList();
 
+        if (runtimeConfig.IsHeadless)
+        {
+            return new ModMatchResult(results, pendingConfirmations);
+        }
+
         if (pendingConfirmations.Count > 0)
         {
             await HandlePendingConfirmationsAsync(pendingConfirmations, results);
         }
 
-        return results;
+        return new ModMatchResult(results, []);
     }
 
     /// <summary>

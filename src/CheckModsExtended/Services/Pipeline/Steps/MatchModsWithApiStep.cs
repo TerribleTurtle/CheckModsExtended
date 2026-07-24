@@ -23,7 +23,7 @@ public sealed class MatchModsWithApiStep(
         reporter.Blank();
         reporter.Heading($"Verifying Forge records for {context.Mods.Count} mods...");
 
-        var matchedMods = await reporter.RunForgeQueryProgressAsync(
+        var matchResult = await reporter.RunForgeQueryProgressAsync(
             context.Mods.Count,
             setValue =>
                 modMatchingService.MatchModsAsync(
@@ -38,9 +38,10 @@ public sealed class MatchModsWithApiStep(
         reporter.Success("Forge verification complete!");
         reporter.Blank();
 
-        reporter.UnverifiedMods(matchedMods.ToList());
+        reporter.UnverifiedMods(matchResult.Mods.ToList());
         reporter.Rule();
 
-        context.Mods = matchedMods.ToList();
+        context.Mods = matchResult.Mods.ToList();
+        context.PendingConfirmations = matchResult.PendingConfirmations.ToList();
     }
 }

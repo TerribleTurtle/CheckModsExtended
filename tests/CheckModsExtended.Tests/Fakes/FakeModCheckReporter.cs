@@ -63,6 +63,9 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     /// <summary> Gets or sets choice. </summary>
     public EndOfRunChoice ChoiceToReturn { get; set; } = EndOfRunChoice.Exit;
 
+    /// <summary> Gets or sets confirmation prompt result. </summary>
+    public bool PromptForConfirmationResult { get; set; } = false;
+
     /// <summary> Gets or sets fetch prompt result. </summary>
     public bool PromptFetchRemoteIgnoresResult { get; set; }
 
@@ -262,7 +265,7 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     /// <inheritdoc />
     public Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
     {
-        return Task.FromResult(true);
+        return Task.FromResult(PromptForConfirmationResult);
     }
 
     public bool PromptLoadFromCache(DateTimeOffset cacheTime)

@@ -39,6 +39,12 @@ public sealed class UpdateWorkflowContext
     public List<Mod> Mods { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets the list of pending mod match confirmations from low-confidence fuzzy matches.
+    /// Populated by the mod matching step and consumed by the Web UI for deferred user confirmation.
+    /// </summary>
+    public List<PendingConfirmation> PendingConfirmations { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets a value indicating whether the workflow is cancelled.
     /// Set by any step in the pipeline to gracefully halt further execution.
     /// </summary>

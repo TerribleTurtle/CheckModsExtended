@@ -15,6 +15,11 @@ public sealed class FakeModMatchingService : IModMatchingService
     /// </summary>
     public Func<Mod, Mod>? MatchModAction { get; set; }
 
+    /// <summary>
+    /// Gets or sets the pending confirmations to return from MatchModsAsync.
+    /// </summary>
+    public List<PendingConfirmation> PendingConfirmationsToReturn { get; set; } = [];
+
     /// <inheritdoc />
     public Task<(Mod Mod, PendingConfirmation? Confirmation)> MatchModAsync(
         Mod mod,
@@ -32,7 +37,7 @@ public sealed class FakeModMatchingService : IModMatchingService
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Mod>> MatchModsAsync(
+    public Task<ModMatchResult> MatchModsAsync(
         IEnumerable<Mod> mods,
         Version sptVersion,
         IProgress<int>? progress = null,
@@ -58,6 +63,6 @@ public sealed class FakeModMatchingService : IModMatchingService
             }
         }
 
-        return Task.FromResult<IReadOnlyList<Mod>>(result);
+        return Task.FromResult(new ModMatchResult(result, PendingConfirmationsToReturn));
     }
 }

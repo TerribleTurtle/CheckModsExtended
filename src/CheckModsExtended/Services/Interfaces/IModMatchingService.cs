@@ -28,8 +28,8 @@ public interface IModMatchingService
     /// <param name="sptVersion">The SPT version for compatibility filtering.</param>
     /// <param name="progress">Optional callback for progress reporting.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns>The same mod instances, updated with API match data where found.</returns>
-    Task<IReadOnlyList<Mod>> MatchModsAsync(
+    /// <returns>A ModMatchResult containing the matched mods and any pending confirmations.</returns>
+    Task<ModMatchResult> MatchModsAsync(
         IEnumerable<Mod> mods,
         SemanticVersioning.Version sptVersion,
         IProgress<int>? progress = null,
