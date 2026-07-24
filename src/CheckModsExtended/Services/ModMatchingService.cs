@@ -25,7 +25,9 @@ public sealed class ModMatchingService(
     IOptions<ModMatchingOptions> options,
     RuntimeConfig runtimeConfig,
     IModCheckReporter reporter,
-    ILogger<ModMatchingService> logger
+    ILogger<ModMatchingService> logger,
+    IConfirmedMatchStore confirmedMatchStore,
+    IModSearchClient modSearchClient
 ) : IModMatchingService
 {
     private readonly ModMatchingOptions _options = options.Value;
@@ -38,6 +40,19 @@ public sealed class ModMatchingService(
     )
     {
         logger.LogDebug("Matching mod: {ModName} (GUID: {Guid})", mod.Local.LocalName, mod.Local.Guid);
+
+        var confirmedMatches = await confirmedMatchStore.LoadAsync(cancellationToken);
+        if (confirmedMatches.TryGetValue(mod.Local.Guid, out var apiModId))
+        {
+            var apiResult = await modSearchClient.GetModByIdAsync(apiModId, cancellationToken);
+            if (apiResult.IsT0)
+            {
+                var apiMatch = apiResult.AsT0;
+                logger.LogDebug("Mod matched via confirmed match store: {ModName} -> {ApiName}", mod.Local.LocalName, apiMatch.Name);
+                return (mod.WithApiMatch(apiMatch), null);
+            }
+            logger.LogDebug("Confirmed match for {ModName} (API ID: {ApiModId}) could not be found on Forge API; falling back to normal lookup.", mod.Local.LocalName, apiModId);
+        }
 
         var lookupResult = await modLookupStrategy.LookupModAsync(mod, sptVersion, null, cancellationToken);
 
@@ -178,6 +193,7 @@ public sealed class ModMatchingService(
                 if (isMatch)
                 {
                     orderedResults[resultIndex] = orderedResults[resultIndex].WithApiMatch(pending.ApiMatch);
+                    await confirmedMatchStore.SaveConfirmationAsync(pending.OriginalMod.Local.Guid, pending.ApiMatch.Id);
                 }
                 else
                 {

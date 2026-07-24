@@ -4,6 +4,7 @@ using CheckModsExtended.Tests.Fakes;
 using CheckModsExtended.Tests.Fixtures;
 using Microsoft.Extensions.Logging.Abstractions;
 using SemanticVersioning;
+using CheckModsExtended.Services.Interfaces;
 
 namespace CheckModsExtended.Tests;
 
@@ -16,15 +17,18 @@ public sealed class ModMatchingServiceTests
 {
     private static readonly SemanticVersioning.Version SptVersion = new("3.0.0");
 
-    private static ModMatchingService CreateService(FakeModSearchClient api, CheckModsExtended.Configuration.RuntimeConfig? config = null)
+    private static ModMatchingService CreateService(FakeModSearchClient api, CheckModsExtended.Configuration.RuntimeConfig? config = null, IConfirmedMatchStore? store = null)
     {
         config ??= new CheckModsExtended.Configuration.RuntimeConfig();
+        store ??= new FakeConfirmedMatchStore();
         return new ModMatchingService(
             new ModLookupStrategy(api),
             Microsoft.Extensions.Options.Options.Create(new CheckModsExtended.Configuration.ModMatchingOptions()),
             config,
             new CheckModsExtended.Tests.Fakes.FakeModCheckReporter(),
-            NullLogger<ModMatchingService>.Instance
+            NullLogger<ModMatchingService>.Instance,
+            store,
+            api
         );
     }
 
@@ -55,6 +59,26 @@ public sealed class ModMatchingServiceTests
     {
         var mod = ModFixture.CreateClientMod(guid, name, "1.0.0", author);
         return mod with { Local = mod.Local with { FilePath = $"plugins/{name}.dll" } };
+    }
+
+    [Fact]
+    public async Task Auto_resolves_previously_confirmed_match()
+    {
+        var store = new FakeConfirmedMatchStore();
+        await store.SaveConfirmationAsync("com.author.confirmed", 999);
+
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(), // Would normally fail
+            OnGetModById = _ => Match(999, "Confirmed Mod", "confirmed")
+        };
+        var mod = ClientMod("com.author.confirmed", "Confirmed Mod");
+
+        var results = (await CreateService(api, null, store).MatchModsAsync([mod], SptVersion)).Mods;
+        mod = results[0];
+
+        Assert.True(mod.IsMatched);
+        Assert.Equal(999, mod.Api.ApiModId);
     }
 
     [Fact]
