@@ -27,7 +27,9 @@ public sealed class PluginMetadataExtractorTests : IDisposable
             new ModPartitioner(),
             options,
             NullLogger<PluginMetadataExtractor>.Instance,
-            new FakeModCheckReporter(), _fixture.FileSystem, new BinaryParser(_fixture.FileSystem)
+            new FakeModCheckReporter(),
+            _fixture.FileSystem,
+            new BinaryParser(_fixture.FileSystem)
         );
     }
 
@@ -203,7 +205,7 @@ public class ModulePlugin {}
         Assert.Null(mod);
     }
 
-        [Fact]
+    [Fact]
     public async Task Processclientdllsinparallelasync_returnsvalidmods_skips_corrupted()
     {
         var validDllPath = Path.Combine("BepInEx", "plugins", "test-client-mod", "TestClient.dll");
@@ -227,7 +229,10 @@ public class MyClientPlugin {}
         _fixture.FileSystem.CreateDirectory(Path.GetDirectoryName(fullCorruptPath)!);
         _fixture.FileSystem.Files[fullCorruptPath] = new byte[] { 0x00, 0x01, 0x02, 0x03 }; // Invalid PE -> BadImageFormatException
 
-        var mods = await _extractor.ProcessClientDllsInParallelAsync([Path.Combine(_sptPath, validDllPath), fullCorruptPath]);
+        var mods = await _extractor.ProcessClientDllsInParallelAsync([
+            Path.Combine(_sptPath, validDllPath),
+            fullCorruptPath,
+        ]);
 
         Assert.Single(mods);
         Assert.Equal("com.client.test", mods[0].Local.Guid);
@@ -263,5 +268,3 @@ public class ReadPluginsPlugin {}
         _fixture.Dispose();
     }
 }
-
-

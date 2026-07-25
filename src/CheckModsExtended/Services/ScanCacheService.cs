@@ -21,10 +21,7 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
     private readonly string _resolvedFilePath;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    public ScanCacheService(
-        IFileSystem fileSystem,
-        ILogger<ScanCacheService> logger,
-        IOptions<AppPaths> appPaths)
+    public ScanCacheService(IFileSystem fileSystem, ILogger<ScanCacheService> logger, IOptions<AppPaths> appPaths)
     {
         _fileSystem = fileSystem;
         _logger = logger;

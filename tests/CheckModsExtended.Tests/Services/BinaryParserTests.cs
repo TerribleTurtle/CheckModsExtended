@@ -24,7 +24,8 @@ public sealed class BinaryParserTests : IDisposable
     public void Extractbepinplugin_returnsplugin_forvaliddll()
     {
         var dllPath = Path.Combine(_sptPath, "ValidClient.dll");
-        var code = @"
+        var code =
+            @"
 using System;
 public class BepInPluginAttribute : Attribute { public BepInPluginAttribute(string g, string n, string v) {} }
 [BepInPlugin(""com.valid.plugin"", ""Valid Plugin"", ""1.0.0"")]
@@ -44,7 +45,8 @@ public class ValidPlugin {}
     public void Extractservermodmetadata_returnsmetadata_forvaliddll()
     {
         var dllPath = Path.Combine(_sptPath, "ValidServer.dll");
-        var code = @"
+        var code =
+            @"
 using System;
 public abstract class AbstractModMetadata { }
 public class ValidModMetadata : AbstractModMetadata 

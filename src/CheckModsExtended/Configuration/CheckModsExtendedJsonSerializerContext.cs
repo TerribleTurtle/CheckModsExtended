@@ -45,4 +45,3 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(CheckModsExtended.Configuration.IgnoredUpdateOptions))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
 internal sealed partial class CheckModsExtendedJsonSerializerContext : JsonSerializerContext { }
-

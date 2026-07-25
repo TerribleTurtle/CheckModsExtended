@@ -23,7 +23,7 @@ public class CacheResultsStepTests
             Args = [],
             Mods = new List<Mod>(),
             SptVersion = null,
-            SptPath = "C:\\SPT"
+            SptPath = "C:\\SPT",
         };
 
         // Act
@@ -42,11 +42,7 @@ public class CacheResultsStepTests
         var cacheService = new FakeScanCacheService();
         var step = new CacheResultsStep(cacheService);
 
-        var context = new UpdateWorkflowContext
-        {
-            Args = [],
-            IsCancelled = true
-        };
+        var context = new UpdateWorkflowContext { Args = [], IsCancelled = true };
 
         // Act
         await step.ExecuteAsync(context, CancellationToken.None);

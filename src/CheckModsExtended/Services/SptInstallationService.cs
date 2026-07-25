@@ -31,7 +31,7 @@ public sealed class SptInstallationService(
         {
             Path.Combine(sptPath, "SPT.Server.exe"),
             Path.Combine(sptPath, "SPTarkov.Server.Core.dll"),
-            Path.Combine(sptPath, "Aki.Server.exe")
+            Path.Combine(sptPath, "Aki.Server.exe"),
         };
         string? foundCorePath = null;
         try
@@ -54,7 +54,12 @@ public sealed class SptInstallationService(
                 return null;
             }
         }
-        catch (System.Exception ex) when (ex is System.IO.IOException || ex is System.UnauthorizedAccessException) { logger.LogError(ex, "Error"); reporter.Error("Could not access SPT core files"); return null; }
+        catch (System.Exception ex) when (ex is System.IO.IOException || ex is System.UnauthorizedAccessException)
+        {
+            logger.LogError(ex, "Error");
+            reporter.Error("Could not access SPT core files");
+            return null;
+        }
 
         var localSptVersionStr = scannerService.GetSptVersion(sptPath);
 
@@ -136,5 +141,3 @@ public sealed class SptInstallationService(
         );
     }
 }
-
-

@@ -135,7 +135,6 @@ public sealed class ModScannerServiceTests : IDisposable
         Assert.Same(expectedReport, report);
     }
 
-
     [Fact]
     public async Task ScanServerModsAsync_ThrowsUnauthorizedAccess_LogsWarningAndContinues()
     {
@@ -152,7 +151,7 @@ public sealed class ModScannerServiceTests : IDisposable
         Assert.Contains(_reporter.Warnings, w => w.Contains("CouldNotReadModDll"));
     }
 
-        [Fact]
+    [Fact]
     public void GetSptVersion_ThrowsIOException_ReturnsNull()
     {
         var coreDllPath = Path.Combine(_sptPath, "SPTarkov.Server.Core.dll");
@@ -182,10 +181,17 @@ public sealed class ModScannerServiceTests : IDisposable
         var realPluginExtractor = new PluginMetadataExtractor(
             new ModPartitioner(),
             options,
-            NullLogger<PluginMetadataExtractor>.Instance, _reporter, _fixture.FileSystem, new BinaryParser(_fixture.FileSystem)
+            NullLogger<PluginMetadataExtractor>.Instance,
+            _reporter,
+            _fixture.FileSystem,
+            new BinaryParser(_fixture.FileSystem)
         );
         var realServerExtractor = new ServerModExtractor(
-            NullLogger<ServerModExtractor>.Instance, _reporter, new BinaryParser(_fixture.FileSystem), new JsonManifestParser(_fixture.FileSystem), _fixture.FileSystem
+            NullLogger<ServerModExtractor>.Instance,
+            _reporter,
+            new BinaryParser(_fixture.FileSystem),
+            new JsonManifestParser(_fixture.FileSystem),
+            _fixture.FileSystem
         );
         var realMisplacedDetector = new MisplacedModDetector(
             new FakePluginScanCache(),
@@ -249,6 +255,3 @@ namespace BepInEx {
         Assert.Equal("Test Server Mod", serverMods[0].Local.LocalName);
     }
 }
-
-
-

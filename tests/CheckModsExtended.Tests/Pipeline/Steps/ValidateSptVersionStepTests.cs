@@ -5,8 +5,8 @@ using CheckModsExtended.Services;
 using CheckModsExtended.Services.Pipeline.Steps;
 using CheckModsExtended.Tests.Fakes;
 using SemanticVersioning;
-using Version = SemanticVersioning.Version;
 using Xunit;
+using Version = SemanticVersioning.Version;
 
 namespace CheckModsExtended.Tests.Pipeline.Steps;
 
@@ -18,7 +18,7 @@ public class ValidateSptVersionStepTests
         var installationService = new FakeSptInstallationService();
         installationService.ValidatedVersion = new Version("3.9.0");
         var reporter = new FakeModCheckReporter();
-        
+
         var orchestrationService = new UpdateOrchestrationService(
             installationService,
             new FakeUpdateCheckService(),
@@ -29,11 +29,7 @@ public class ValidateSptVersionStepTests
 
         var step = new ValidateSptVersionStep(installationService, orchestrationService, reporter, logger);
 
-        var context = new UpdateWorkflowContext
-        {
-            Args = [],
-            SptPath = "C:\\SPT"
-        };
+        var context = new UpdateWorkflowContext { Args = [], SptPath = "C:\\SPT" };
 
         await step.ExecuteAsync(context, CancellationToken.None);
 

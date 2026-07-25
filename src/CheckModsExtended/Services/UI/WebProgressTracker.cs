@@ -10,7 +10,7 @@ public class WebProgressTracker : IWebProgressTracker
     private string _currentText = string.Empty;
     private double? _currentProgress = 0;
     private readonly object _lock = new object();
-    
+
     private readonly List<Channel<ScanProgress>> _subscribers = new();
 
     public void ReportStatus(string text)
@@ -49,11 +49,9 @@ public class WebProgressTracker : IWebProgressTracker
 
     public async IAsyncEnumerable<ScanProgress> SubscribeAsync([EnumeratorCancellation] CancellationToken token)
     {
-        var channel = Channel.CreateUnbounded<ScanProgress>(new UnboundedChannelOptions
-        {
-            SingleReader = true,
-            SingleWriter = false
-        });
+        var channel = Channel.CreateUnbounded<ScanProgress>(
+            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false }
+        );
 
         lock (_lock)
         {
@@ -78,4 +76,3 @@ public class WebProgressTracker : IWebProgressTracker
         }
     }
 }
-

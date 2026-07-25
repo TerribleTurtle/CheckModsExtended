@@ -1,6 +1,6 @@
-using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
@@ -21,9 +21,29 @@ public class ScanAndReconcileModsStepTests
         var reporter = new FakeModCheckReporter();
         var logger = new FakeLogger<ScanAndReconcileModsStep>();
 
-        var returnedMods = new List<Mod> { new Mod { Local = new LocalModIdentity { Guid = "test", FilePath = "t", IsServerMod = false, LocalName = "t", LocalAuthor = "t", LocalVersion = "1" } } };
+        var returnedMods = new List<Mod>
+        {
+            new Mod
+            {
+                Local = new LocalModIdentity
+                {
+                    Guid = "test",
+                    FilePath = "t",
+                    IsServerMod = false,
+                    LocalName = "t",
+                    LocalAuthor = "t",
+                    LocalVersion = "1",
+                },
+            },
+        };
         modScannerService.ServerModsToReturn = returnedMods;
-        modReconciliationService.ResultToReturn = new CheckModsExtended.Services.Interfaces.ModReconciliationResult { Mods = returnedMods, ReconciledPairs = [], UnmatchedServerMods = [], UnmatchedClientMods = [] };
+        modReconciliationService.ResultToReturn = new CheckModsExtended.Services.Interfaces.ModReconciliationResult
+        {
+            Mods = returnedMods,
+            ReconciledPairs = [],
+            UnmatchedServerMods = [],
+            UnmatchedClientMods = [],
+        };
 
         var step = new ScanAndReconcileModsStep(
             modScannerService,
@@ -34,11 +54,7 @@ public class ScanAndReconcileModsStepTests
             new CheckModsExtended.Services.MisplacedModAnalyzerService()
         );
 
-        var context = new UpdateWorkflowContext
-        {
-            Args = [],
-            SptPath = "C:\\SPT"
-        };
+        var context = new UpdateWorkflowContext { Args = [], SptPath = "C:\\SPT" };
 
         await step.ExecuteAsync(context, CancellationToken.None);
 

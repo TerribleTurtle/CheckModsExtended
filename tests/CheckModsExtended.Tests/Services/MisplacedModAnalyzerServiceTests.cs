@@ -1,6 +1,7 @@
 using CheckModsExtended.Models;
 
 namespace CheckModsExtended.Tests.Services;
+
 using CheckModsExtended.Services;
 
 /// <summary>

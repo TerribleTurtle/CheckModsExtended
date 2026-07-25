@@ -43,7 +43,7 @@ public sealed class ConfirmedMatchStoreTests
         var newStore = new ConfirmedMatchStore(_fileSystem, NullLogger<ConfirmedMatchStore>.Instance, options);
 
         var result = await newStore.LoadAsync();
-        
+
         Assert.Single(result);
         Assert.Contains(result, kvp => kvp.Key == "local_guid" && kvp.Value == 12345);
     }

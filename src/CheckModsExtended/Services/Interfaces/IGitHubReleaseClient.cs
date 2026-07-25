@@ -24,5 +24,9 @@ public interface IGitHubReleaseClient
     /// <param name="repo">The repository name.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>The latest version tag and HTML URL, or null if it fails.</returns>
-    Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(string owner, string repo, CancellationToken token = default);
+    Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(
+        string owner,
+        string repo,
+        CancellationToken token = default
+    );
 }

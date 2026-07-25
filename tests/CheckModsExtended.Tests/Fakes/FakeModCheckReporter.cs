@@ -10,6 +10,7 @@ namespace CheckModsExtended.Tests.Fakes;
 /// </summary>
 public sealed class FakeModCheckReporter : IModCheckReporter
 {
+    public bool IsInteractive { get; set; } = true;
     private readonly List<string> _headings = [];
     private readonly List<string> _statuses = [];
     private readonly List<string> _successes = [];
@@ -113,11 +114,12 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     }
 
     /// <inheritdoc />
-    
     public void ApiError(CheckModsExtended.Models.ApiError error)
     {
-        if (error.StatusCode == 429) _warnings.Add("Rate limit exceeded. Please wait a moment and try again.");
-        else _errors.Add($"Network error: {error.Message}");
+        if (error.StatusCode == 429)
+            _warnings.Add("Rate limit exceeded. Please wait a moment and try again.");
+        else
+            _errors.Add($"Network error: {error.Message}");
     }
 
     public void Error(string text)
@@ -287,6 +289,5 @@ public sealed class FakeModCheckReporter : IModCheckReporter
         IReadOnlyList<Mod> serverMods,
         IReadOnlyList<Mod> clientMods,
         ListFilterOptions? options = null
-    )
-    { }
+    ) { }
 }

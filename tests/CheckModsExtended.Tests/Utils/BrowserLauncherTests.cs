@@ -11,10 +11,7 @@ public sealed class BrowserLauncherTests
     [Fact]
     public void Tryopenurl_invalid_throws_and_returns_error()
     {
-        var launcher = new BrowserLauncher(
-            NullLogger<BrowserLauncher>.Instance,
-            new FakeProcessRunner()
-        );
+        var launcher = new BrowserLauncher(NullLogger<BrowserLauncher>.Instance, new FakeProcessRunner());
         var res = launcher.TryOpenUrl("|||invalid|||");
         Assert.True(res.IsT1);
     }

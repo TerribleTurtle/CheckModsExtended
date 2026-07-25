@@ -14,7 +14,15 @@ public static class ModNameNormalizer
     /// Common suffixes used in mod names that are targeted for removal during normalization to improve match accuracy.
     /// Components like "server" or "plugin" are often omitted from API names but present locally.
     /// </summary>
-    public static readonly ImmutableArray<string> SuffixesToRemove = ["server", "client", "plugin", "api", "backend", "frontend"];
+    public static readonly ImmutableArray<string> SuffixesToRemove =
+    [
+        "server",
+        "client",
+        "plugin",
+        "api",
+        "backend",
+        "frontend",
+    ];
 
     /// <summary>
     /// Normalizes a mod name for comparison by removing special characters,

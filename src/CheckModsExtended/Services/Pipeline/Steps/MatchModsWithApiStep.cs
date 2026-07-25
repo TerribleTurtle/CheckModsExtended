@@ -19,6 +19,10 @@ public sealed class MatchModsWithApiStep(
     /// <inheritdoc />
     public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
     {
+        if (context.SptVersion == null)
+        {
+            throw new InvalidOperationException("SptVersion must be set before executing MatchModsWithApiStep.");
+        }
         logger.LogDebug("Matching mods with Forge API");
         reporter.Blank();
         reporter.Heading($"Verifying Forge records for {context.Mods.Count} mods...");

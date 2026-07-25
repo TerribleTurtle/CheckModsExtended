@@ -74,9 +74,9 @@ public class MiscTableUiRendererTests : IDisposable
                     IsServerMod = true,
                     LocalName = "ServerModA",
                     LocalVersion = "1.0.0",
-                    LocalAuthor = "Author"
+                    LocalAuthor = "Author",
                 },
-                Api = new ForgeApiMetadata { ApiName = "Server Mod A" }
+                Api = new ForgeApiMetadata { ApiName = "Server Mod A" },
             },
         };
 
@@ -91,9 +91,9 @@ public class MiscTableUiRendererTests : IDisposable
                     IsServerMod = false,
                     LocalName = "ClientModB",
                     LocalVersion = "2.0.0",
-                    LocalAuthor = "Author"
+                    LocalAuthor = "Author",
                 },
-                Api = new ForgeApiMetadata { ApiName = "Client Mod B" }
+                Api = new ForgeApiMetadata { ApiName = "Client Mod B" },
             },
         };
 

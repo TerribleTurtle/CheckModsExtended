@@ -6,7 +6,4 @@ namespace CheckModsExtended.Models;
 /// </summary>
 /// <param name="Mods">The matched mod list.</param>
 /// <param name="PendingConfirmations">Low-confidence matches awaiting user confirmation.</param>
-public sealed record ModMatchResult(
-    IReadOnlyList<Mod> Mods,
-    IReadOnlyList<PendingConfirmation> PendingConfirmations
-);
+public sealed record ModMatchResult(IReadOnlyList<Mod> Mods, IReadOnlyList<PendingConfirmation> PendingConfirmations);

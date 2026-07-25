@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
@@ -48,10 +49,18 @@ public sealed class ModMatchingService(
             if (apiResult.IsT0)
             {
                 var apiMatch = apiResult.AsT0;
-                logger.LogDebug("Mod matched via confirmed match store: {ModName} -> {ApiName}", mod.Local.LocalName, apiMatch.Name);
+                logger.LogDebug(
+                    "Mod matched via confirmed match store: {ModName} -> {ApiName}",
+                    mod.Local.LocalName,
+                    apiMatch.Name
+                );
                 return (mod.WithApiMatch(apiMatch), null);
             }
-            logger.LogDebug("Confirmed match for {ModName} (API ID: {ApiModId}) could not be found on Forge API; falling back to normal lookup.", mod.Local.LocalName, apiModId);
+            logger.LogDebug(
+                "Confirmed match for {ModName} (API ID: {ApiModId}) could not be found on Forge API; falling back to normal lookup.",
+                mod.Local.LocalName,
+                apiModId
+            );
         }
 
         var lookupResult = await modLookupStrategy.LookupModAsync(mod, sptVersion, null, cancellationToken);
@@ -127,8 +136,7 @@ public sealed class ModMatchingService(
                 {
                     throw;
                 }
-                catch (Exception ex)
-                    when (ex is HttpRequestException or System.Text.Json.JsonException or InvalidOperationException)
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException)
                 {
                     // Isolate per-mod failures: mark this mod unmatched and record the failure.
                     logger.LogWarning(ex, "Failed to match mod: {ModName}", mod.Local.LocalName);
@@ -160,7 +168,7 @@ public sealed class ModMatchingService(
             .OrderBy(c => c.ResultIndex)
             .ToList();
 
-        if (runtimeConfig.IsHeadless)
+        if (runtimeConfig.IsHeadless || !reporter.IsInteractive)
         {
             return new ModMatchResult(results, pendingConfirmations);
         }
@@ -187,13 +195,16 @@ public sealed class ModMatchingService(
         {
             var isMatch = await reporter.PromptForConfirmationAsync(pending);
 
-            var resultIndex = orderedResults.FindIndex(r => r.Local.LocalName == pending.OriginalMod.Local.LocalName);
+            var resultIndex = pending.ResultIndex;
             if (resultIndex >= 0)
             {
                 if (isMatch)
                 {
                     orderedResults[resultIndex] = orderedResults[resultIndex].WithApiMatch(pending.ApiMatch);
-                    await confirmedMatchStore.SaveConfirmationAsync(pending.OriginalMod.Local.Guid, pending.ApiMatch.Id);
+                    await confirmedMatchStore.SaveConfirmationAsync(
+                        pending.OriginalMod.Local.Guid,
+                        pending.ApiMatch.Id
+                    );
                 }
                 else
                 {

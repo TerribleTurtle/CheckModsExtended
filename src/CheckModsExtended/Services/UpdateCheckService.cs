@@ -1,11 +1,11 @@
+using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using SemanticVersioning;
 using SPTarkov.DI.Annotations;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace CheckModsExtended.Services;
 
@@ -13,10 +13,8 @@ namespace CheckModsExtended.Services;
 /// Checks whether a newer version of Check Mods is available on GitHub.
 /// </summary>
 [Injectable(InjectionType.Transient)]
-public sealed class UpdateCheckService(
-    IGitHubReleaseClient githubClient,
-    ILogger<UpdateCheckService> logger
-) : IUpdateCheckService
+public sealed class UpdateCheckService(IGitHubReleaseClient githubClient, ILogger<UpdateCheckService> logger)
+    : IUpdateCheckService
 {
     private const string GitHubOwner = "TerribleTurtle";
     private const string GitHubRepo = "CheckModsExtended";
@@ -48,10 +46,16 @@ public sealed class UpdateCheckService(
             return new CheckModsExtendedUpdateResult(CheckModsExtendedUpdateStatus.Unavailable, currentVersion);
         }
 
-        if (!SemVer.TryParse(currentVersion, "UpdateCheckService").TryPickT0(out var currentSemVer, out _) ||
-            !SemVer.TryParse(latestVersionStr, "UpdateCheckService").TryPickT0(out var latestSemVer, out _))
+        if (
+            !SemVer.TryParse(currentVersion, "UpdateCheckService").TryPickT0(out var currentSemVer, out _)
+            || !SemVer.TryParse(latestVersionStr, "UpdateCheckService").TryPickT0(out var latestSemVer, out _)
+        )
         {
-            logger.LogDebug("Check Mods update check failed: Could not parse versions. Current: {Current}, Latest: {Latest}", currentVersion, latestVersionStr);
+            logger.LogDebug(
+                "Check Mods update check failed: Could not parse versions. Current: {Current}, Latest: {Latest}",
+                currentVersion,
+                latestVersionStr
+            );
             return new CheckModsExtendedUpdateResult(CheckModsExtendedUpdateStatus.Unavailable, currentVersion);
         }
 

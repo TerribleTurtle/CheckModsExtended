@@ -15,7 +15,10 @@ public sealed class GitHubReleaseClientTests
     {
         public Func<HttpRequestMessage, HttpResponseMessage>? Handler { get; set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -38,17 +41,19 @@ public sealed class GitHubReleaseClientTests
         {
             Handler = req => new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("""
-                {
-                    "assets": [
-                        {
-                            "name": "release.zip",
-                            "browser_download_url": "https://github.com/owner/repo/releases/download/1.0/release.zip"
-                        }
-                    ]
-                }
-                """)
-            }
+                Content = new StringContent(
+                    """
+                    {
+                        "assets": [
+                            {
+                                "name": "release.zip",
+                                "browser_download_url": "https://github.com/owner/repo/releases/download/1.0/release.zip"
+                            }
+                        ]
+                    }
+                    """
+                ),
+            },
         };
         var client = new GitHubReleaseClient(new HttpClient(handler), new FakeLogger<GitHubReleaseClient>());
 
@@ -65,7 +70,7 @@ public sealed class GitHubReleaseClientTests
         // Arrange
         var handler = new FakeHttpMessageHandler
         {
-            Handler = req => new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            Handler = req => new HttpResponseMessage(HttpStatusCode.InternalServerError),
         };
         var client = new GitHubReleaseClient(new HttpClient(handler), new FakeLogger<GitHubReleaseClient>());
 
@@ -80,10 +85,7 @@ public sealed class GitHubReleaseClientTests
     public async Task TryGetLatestReleaseAssetUrlAsync_WithForbidden_ReturnsNull()
     {
         // Arrange
-        var handler = new FakeHttpMessageHandler
-        {
-            Handler = req => new HttpResponseMessage(HttpStatusCode.Forbidden)
-        };
+        var handler = new FakeHttpMessageHandler { Handler = req => new HttpResponseMessage(HttpStatusCode.Forbidden) };
         var client = new GitHubReleaseClient(new HttpClient(handler), new FakeLogger<GitHubReleaseClient>());
 
         // Act
@@ -97,10 +99,7 @@ public sealed class GitHubReleaseClientTests
     public async Task TryGetLatestReleaseAssetUrlAsync_WithNetworkError_ReturnsNullAndCatchesHttpRequestException()
     {
         // Arrange
-        var handler = new FakeHttpMessageHandler
-        {
-            Handler = req => throw new HttpRequestException("Network error")
-        };
+        var handler = new FakeHttpMessageHandler { Handler = req => throw new HttpRequestException("Network error") };
         var client = new GitHubReleaseClient(new HttpClient(handler), new FakeLogger<GitHubReleaseClient>());
 
         // Act
@@ -116,10 +115,7 @@ public sealed class GitHubReleaseClientTests
         // Arrange
         var handler = new FakeHttpMessageHandler
         {
-            Handler = req => new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("invalid json")
-            }
+            Handler = req => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("invalid json") },
         };
         var client = new GitHubReleaseClient(new HttpClient(handler), new FakeLogger<GitHubReleaseClient>());
 
@@ -134,16 +130,14 @@ public sealed class GitHubReleaseClientTests
     public async Task TryGetLatestReleaseAssetUrlAsync_WithCancellation_ThrowsOperationCanceledException()
     {
         // Arrange
-        var handler = new FakeHttpMessageHandler
-        {
-            Handler = req => throw new OperationCanceledException()
-        };
+        var handler = new FakeHttpMessageHandler { Handler = req => throw new OperationCanceledException() };
         var client = new GitHubReleaseClient(new HttpClient(handler), new FakeLogger<GitHubReleaseClient>());
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
         // Act & Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            client.TryGetLatestReleaseAssetUrlAsync("https://github.com/owner/repo", cts.Token));
+            client.TryGetLatestReleaseAssetUrlAsync("https://github.com/owner/repo", cts.Token)
+        );
     }
 }

@@ -59,4 +59,3 @@ public sealed class EnrichModsWithVersionDataStep(
         context.Mods = result;
     }
 }
-

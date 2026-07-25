@@ -18,7 +18,8 @@ public class FakeScanCacheService : IScanCacheService
 
     public Task<ScanCacheRecord?> LoadCacheAsync(CancellationToken cancellationToken = default)
     {
-        if (ShouldThrow) throw new System.Exception("Simulated exception from FakeScanCacheService");
+        if (ShouldThrow)
+            throw new System.Exception("Simulated exception from FakeScanCacheService");
         return Task.FromResult(SavedRecord);
     }
 }

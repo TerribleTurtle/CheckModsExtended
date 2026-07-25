@@ -14,8 +14,8 @@ public sealed class ModEnrichmentService(
     IModUpdateClient forgeApiService,
     IGitHubReleaseClient gitHubReleaseClient,
     ILogger<ModEnrichmentService> logger,
-    IModLinkResolverService linkResolver)
-    : IModEnrichmentService
+    IModLinkResolverService linkResolver
+) : IModEnrichmentService
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<Mod>> EnrichAllWithVersionDataAsync(
@@ -33,9 +33,13 @@ public sealed class ModEnrichmentService(
             .GroupBy(m => m.Api.ApiModId!.Value)
             .ToDictionary(
                 g => g.Key,
-                g => g.OrderByDescending(m =>
-                    CheckModsExtended.Utils.SemVer.TryParse(m.Local.LocalVersion, "ModEnrichment").Match(v => v, _ => new SemanticVersioning.Version(0, 0, 0))
-                ).ToList()
+                g =>
+                    g.OrderByDescending(m =>
+                            CheckModsExtended
+                                .Utils.SemVer.TryParse(m.Local.LocalVersion, "ModEnrichment")
+                                .Match(v => v, _ => new SemanticVersioning.Version(0, 0, 0))
+                        )
+                        .ToList()
             );
 
         if (uniqueModsById.Count == 0)
@@ -82,8 +86,16 @@ public sealed class ModEnrichmentService(
 
         ProcessUpdates(updatesData.SafeToUpdate, u => u.ModId, (m, u) => m.WithSafeToUpdate(u));
         ProcessUpdates(updatesData.Blocked, b => b.ModId, (m, b) => m.WithBlocked(b));
-        ProcessUpdates(updatesData.UpToDate, u => u.ModId, (m, u) => m.WithUpToDate(u, linkResolver.ResolveUpToDateLink(m, u)));
-        ProcessUpdates(updatesData.Incompatible, i => i.ModId, (m, i) => m.WithIncompatible(i, linkResolver.ResolveIncompatibleLink(m, i)));
+        ProcessUpdates(
+            updatesData.UpToDate,
+            u => u.ModId,
+            (m, u) => m.WithUpToDate(u, linkResolver.ResolveUpToDateLink(m, u))
+        );
+        ProcessUpdates(
+            updatesData.Incompatible,
+            i => i.ModId,
+            (m, i) => m.WithIncompatible(i, linkResolver.ResolveIncompatibleLink(m, i))
+        );
 
         // GitHub API Fallback for missing download links
         foreach (var modId in modsDict.Keys.ToList())
@@ -93,16 +105,12 @@ public sealed class ModEnrichmentService(
                 ? mod.Api.ApiSourceCodeUrl
                 : mod.Local.Url;
 
-            if (string.IsNullOrWhiteSpace(mod.Update.DownloadLink) &&
-                !string.IsNullOrWhiteSpace(sourceUrl))
+            if (string.IsNullOrWhiteSpace(mod.Update.DownloadLink) && !string.IsNullOrWhiteSpace(sourceUrl))
             {
                 var assetUrl = await gitHubReleaseClient.TryGetLatestReleaseAssetUrlAsync(sourceUrl, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(assetUrl))
                 {
-                    modsDict[modId] = mod with
-                    {
-                        Update = mod.Update with { DownloadLink = assetUrl }
-                    };
+                    modsDict[modId] = mod with { Update = mod.Update with { DownloadLink = assetUrl } };
                 }
             }
         }
@@ -126,9 +134,16 @@ public sealed class ModEnrichmentService(
 
                 // If it's a duplicate, we only mark it as UpdateAvailable if its version is strictly older than the highest installed version.
                 // Otherwise, if they are identical versions, it should just remain whatever the highest mod's status is (e.g. UpToDate).
-                var isStrictlyOlder = !string.Equals(olderMod.Local.LocalVersion, highestMod.Local.LocalVersion, StringComparison.OrdinalIgnoreCase);
+                var isStrictlyOlder = !string.Equals(
+                    olderMod.Local.LocalVersion,
+                    highestMod.Local.LocalVersion,
+                    StringComparison.OrdinalIgnoreCase
+                );
 
-                if (isStrictlyOlder && (inheritedStatus == UpdateStatus.UpToDate || inheritedStatus == UpdateStatus.Unknown))
+                if (
+                    isStrictlyOlder
+                    && (inheritedStatus == UpdateStatus.UpToDate || inheritedStatus == UpdateStatus.Unknown)
+                )
                 {
                     inheritedStatus = UpdateStatus.UpdateAvailable;
                 }
@@ -141,8 +156,8 @@ public sealed class ModEnrichmentService(
                         LatestVersion = latestVer,
                         BlockReason = highestMod.Update.BlockReason,
                         BlockingMods = highestMod.Update.BlockingMods,
-                        IncompatibilityReason = highestMod.Update.IncompatibilityReason
-                    }
+                        IncompatibilityReason = highestMod.Update.IncompatibilityReason,
+                    },
                 };
             }
         }
@@ -150,6 +165,3 @@ public sealed class ModEnrichmentService(
         return modsDict.Values.ToList();
     }
 }
-
-
-

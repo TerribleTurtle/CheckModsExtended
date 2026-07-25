@@ -13,6 +13,7 @@ public class CleanCommandTests
     private sealed class FakeMaintenanceService : IMaintenanceService
     {
         public bool WasCleanCalled { get; private set; }
+
         public Task<bool> CleanAppDataAsync(CancellationToken cancellationToken = default)
         {
             WasCleanCalled = true;
@@ -27,7 +28,7 @@ public class CleanCommandTests
         var fakeService = new FakeMaintenanceService();
         var command = new CleanCommand(fakeService);
         var settings = new GlobalSettings();
-        
+
         // Act
         var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
 

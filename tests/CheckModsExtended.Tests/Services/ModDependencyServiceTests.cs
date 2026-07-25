@@ -189,7 +189,7 @@ public sealed class ModDependencyServiceTests
         var d = Dep("com.d", "D");
         var a = Dep("com.a", "A", nested: [d]);
         var b = Dep("com.b", "B", nested: [d]);
-        
+
         var api = new FakeModUpdateClient { OnGetModDependencies = _ => new List<ModDependency> { a, b } };
 
         var result = await CreateService(api)
@@ -197,11 +197,11 @@ public sealed class ModDependencyServiceTests
 
         var root = Assert.Single(result.Result.RootMods);
         Assert.Equal(2, root.Children.Count);
-        
+
         var nodeA = root.Children.First(c => c.DependencyInfo?.Guid == "com.a");
         var nodeAChild = Assert.Single(nodeA.Children);
         Assert.Equal("com.d", nodeAChild.DependencyInfo?.Guid);
-        
+
         var nodeB = root.Children.First(c => c.DependencyInfo?.Guid == "com.b");
         var nodeBChild = Assert.Single(nodeB.Children);
         Assert.Equal("com.d", nodeBChild.DependencyInfo?.Guid);

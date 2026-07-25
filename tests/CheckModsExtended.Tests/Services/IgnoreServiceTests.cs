@@ -29,10 +29,18 @@ public class IgnoreServiceTests
     public async Task AddIgnoreAsync_ExistingIgnore_ReturnsFalseAndDoesNotDuplicate()
     {
         var store = new FakeIgnoredUpdateStore();
-        await store.SaveAsync(new[]
-        {
-            new IgnoredUpdate(123, "1.0.0", "1.1.0", Source: IgnoreSource.User, DismissedUtc: DateTimeOffset.UtcNow)
-        });
+        await store.SaveAsync(
+            new[]
+            {
+                new IgnoredUpdate(
+                    123,
+                    "1.0.0",
+                    "1.1.0",
+                    Source: IgnoreSource.User,
+                    DismissedUtc: DateTimeOffset.UtcNow
+                ),
+            }
+        );
         var service = new IgnoreService(store);
 
         var result = await service.AddIgnoreAsync(123, "1.0.0", "1.1.0");
@@ -46,11 +54,25 @@ public class IgnoreServiceTests
     public async Task RemoveIgnoreAsync_ExistingIgnore_ReturnsCountAndRemoves()
     {
         var store = new FakeIgnoredUpdateStore();
-        await store.SaveAsync(new[]
-        {
-            new IgnoredUpdate(123, "1.0.0", "1.1.0", Source: IgnoreSource.User, DismissedUtc: DateTimeOffset.UtcNow),
-            new IgnoredUpdate(456, "2.0.0", "2.1.0", Source: IgnoreSource.User, DismissedUtc: DateTimeOffset.UtcNow)
-        });
+        await store.SaveAsync(
+            new[]
+            {
+                new IgnoredUpdate(
+                    123,
+                    "1.0.0",
+                    "1.1.0",
+                    Source: IgnoreSource.User,
+                    DismissedUtc: DateTimeOffset.UtcNow
+                ),
+                new IgnoredUpdate(
+                    456,
+                    "2.0.0",
+                    "2.1.0",
+                    Source: IgnoreSource.User,
+                    DismissedUtc: DateTimeOffset.UtcNow
+                ),
+            }
+        );
         var service = new IgnoreService(store);
 
         var result = await service.RemoveIgnoreAsync(123);
@@ -65,10 +87,18 @@ public class IgnoreServiceTests
     public async Task GetIgnoresAsync_ReturnsIgnoresFromStore()
     {
         var store = new FakeIgnoredUpdateStore();
-        await store.SaveAsync(new[]
-        {
-            new IgnoredUpdate(123, "1.0.0", "1.1.0", Source: IgnoreSource.User, DismissedUtc: DateTimeOffset.UtcNow)
-        });
+        await store.SaveAsync(
+            new[]
+            {
+                new IgnoredUpdate(
+                    123,
+                    "1.0.0",
+                    "1.1.0",
+                    Source: IgnoreSource.User,
+                    DismissedUtc: DateTimeOffset.UtcNow
+                ),
+            }
+        );
         var service = new IgnoreService(store);
 
         var result = await service.GetIgnoresAsync();

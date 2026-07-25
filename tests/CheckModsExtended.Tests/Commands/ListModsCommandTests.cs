@@ -1,13 +1,13 @@
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Commands;
-using CheckModsExtended.Tests.Fakes;
-using Spectre.Console.Cli;
-using Xunit;
-using Microsoft.Extensions.DependencyInjection;
-using CheckModsExtended.Utils;
-using Spectre.Console.Testing;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Tests.Fakes;
+using CheckModsExtended.Utils;
+using Microsoft.Extensions.DependencyInjection;
+using Spectre.Console.Cli;
+using Spectre.Console.Testing;
+using Xunit;
 
 namespace CheckModsExtended.Tests.Commands;
 
@@ -19,7 +19,7 @@ public class ListModsCommandTests
         var initService = new FakeInitializationService { ValidatedSptPathToReturn = "C:\\SPT" };
         var scannerService = new FakeModScannerService();
         var reporter = new FakeModCheckReporter();
-        
+
         var services = new ServiceCollection();
         services.AddSingleton<IInitializationService>(initService);
         services.AddSingleton<IModScannerService>(scannerService);
@@ -30,14 +30,14 @@ public class ListModsCommandTests
 
         Assert.Equal(0, exitCode);
     }
-    
+
     [Fact]
     public async Task ExecuteAsync_WhenPathInvalid_ReturnsError()
     {
         var initService = new FakeInitializationService { ValidatedSptPathToReturn = null };
         var scannerService = new FakeModScannerService();
         var reporter = new FakeModCheckReporter();
-        
+
         var services = new ServiceCollection();
         services.AddSingleton<IInitializationService>(initService);
         services.AddSingleton<IModScannerService>(scannerService);

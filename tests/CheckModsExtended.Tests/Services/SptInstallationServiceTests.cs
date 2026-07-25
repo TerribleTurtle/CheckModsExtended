@@ -76,7 +76,6 @@ public sealed class SptInstallationServiceTests : IDisposable
         Assert.Null(result);
     }
 
-
     [Fact]
     public async Task GetAndValidateSptVersionAsync_FileExistsThrowsUnauthorizedAccess_ReturnsNullAndLogsError()
     {
@@ -89,7 +88,7 @@ public sealed class SptInstallationServiceTests : IDisposable
         Assert.Contains(_reporter.Errors, e => e.Contains("Could not access SPT core files"));
     }
 
-        [Fact]
+    [Fact]
     public async Task GetAndValidateSptVersionAsync_FileExistsThrowsIOException_ReturnsNullAndLogsError()
     {
         var coreDllPath = Path.Combine(_sptPath, "SPTarkov.Server.Core.dll");
@@ -106,5 +105,3 @@ public sealed class SptInstallationServiceTests : IDisposable
         _fixture.Dispose();
     }
 }
-
-

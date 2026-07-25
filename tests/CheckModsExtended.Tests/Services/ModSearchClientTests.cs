@@ -19,7 +19,8 @@ public sealed class ModSearchClientTests
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken
+        )
         {
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
         }
@@ -84,7 +85,8 @@ public sealed class ModSearchClientTests
     [Fact]
     public async Task GetModByGuidAsync_ReturnsMod_OnSuccess()
     {
-        var body = @"{""success"":true,""data"":[{""name"":""TestMod"",""slug"":""test-slug"",""versions"":[{""version"":""1.0.0"", ""spt_version_constraint"":""3.8.0""}]}]}";
+        var body =
+            @"{""success"":true,""data"":[{""name"":""TestMod"",""slug"":""test-slug"",""versions"":[{""version"":""1.0.0"", ""spt_version_constraint"":""3.8.0""}]}]}";
         var client = CreateClient(HttpStatusCode.OK, body);
 
         var sptVersion = SemanticVersioning.Version.Parse("3.8.0");
@@ -97,7 +99,8 @@ public sealed class ModSearchClientTests
     [Fact]
     public async Task GetModByGuidAsync_ReturnsNoCompatibleVersion()
     {
-        var body = @"{""success"":true,""data"":[{""name"":""TestMod"",""slug"":""test-slug"",""versions"":[{""version"":""1.0.0"", ""spt_version"":""3.9.0""}]}]}";
+        var body =
+            @"{""success"":true,""data"":[{""name"":""TestMod"",""slug"":""test-slug"",""versions"":[{""version"":""1.0.0"", ""spt_version"":""3.9.0""}]}]}";
         var client = CreateClient(HttpStatusCode.OK, body);
 
         var sptVersion = SemanticVersioning.Version.Parse("3.8.0");
@@ -118,4 +121,3 @@ public sealed class ModSearchClientTests
         Assert.True(result.IsT1);
     }
 }
-

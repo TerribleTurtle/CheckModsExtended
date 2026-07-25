@@ -18,7 +18,8 @@ public sealed class SptVersionClientTests
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken
+        )
         {
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
         }
@@ -35,7 +36,8 @@ public sealed class SptVersionClientTests
     [Fact]
     public async Task ValidateSptVersionAsync_ReturnsTrue_OnSuccess()
     {
-        var body = @"{""success"":true,""data"":[{""version"":""3.8.0"",""publish_date"":""2024-01-01"",""is_stable"":true}]}";
+        var body =
+            @"{""success"":true,""data"":[{""version"":""3.8.0"",""publish_date"":""2024-01-01"",""is_stable"":true}]}";
         var client = CreateClient(HttpStatusCode.OK, body);
 
         var result = await client.ValidateSptVersionAsync("3.8.0");
@@ -58,7 +60,8 @@ public sealed class SptVersionClientTests
     [Fact]
     public async Task GetAllSptVersionsAsync_ReturnsData_OnSuccess()
     {
-        var body = @"{""success"":true,""data"":[{""version"":""3.8.0"",""publish_date"":""2024-01-01"",""is_stable"":true}]}";
+        var body =
+            @"{""success"":true,""data"":[{""version"":""3.8.0"",""publish_date"":""2024-01-01"",""is_stable"":true}]}";
         var client = CreateClient(HttpStatusCode.OK, body);
 
         var result = await client.GetAllSptVersionsAsync();

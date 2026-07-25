@@ -51,5 +51,4 @@ public sealed record MisplacedModReport(
     {
         get { return WrongFolder.Count > 0 || CrossInstalled.Count > 0; }
     }
-
 }

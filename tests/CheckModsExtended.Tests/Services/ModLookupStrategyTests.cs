@@ -17,11 +17,23 @@ public class ModLookupStrategyTests
         var expectedResult = new ModSearchResult(1, null, "Test Mod", "slug", null, null, 0, null, null, null, null);
         fakeClient.OnGetModByGuid = guid =>
         {
-            if (guid == "test.guid") return expectedResult;
+            if (guid == "test.guid")
+                return expectedResult;
             return new NoCompatibleVersion(expectedResult);
         };
         var strategy = new ModLookupStrategy(fakeClient);
-        var mod = new Mod { Local = new LocalModIdentity { Guid = "test.guid", LocalName = "Test", FilePath = "", LocalAuthor = "", IsServerMod = false, LocalVersion = "1.0" } };
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "test.guid",
+                LocalName = "Test",
+                FilePath = "",
+                LocalAuthor = "",
+                IsServerMod = false,
+                LocalVersion = "1.0",
+            },
+        };
         var sptVersion = new SemanticVersioning.Version("3.9.0");
 
         // Act
@@ -32,7 +44,7 @@ public class ModLookupStrategyTests
         Assert.Equal(expectedResult, result!.Value.Match);
         Assert.Equal(100, result.Value.ConfidenceScore);
     }
-    
+
     [Fact]
     public async Task LookupModAsync_WhenSearchHasExactNameMatch_ReturnsMatchAnd100Confidence()
     {
@@ -41,11 +53,23 @@ public class ModLookupStrategyTests
         var expectedResult = new ModSearchResult(1, null, "Test Mod", "slug", null, null, 0, null, null, null, null);
         fakeClient.OnSearch = term =>
         {
-            if (term == "Test Mod") return new List<ModSearchResult> { expectedResult };
+            if (term == "Test Mod")
+                return new List<ModSearchResult> { expectedResult };
             return new List<ModSearchResult>();
         };
         var strategy = new ModLookupStrategy(fakeClient);
-        var mod = new Mod { Local = new LocalModIdentity { Guid = "unmatched.guid", LocalName = "Test Mod", FilePath = "", LocalAuthor = "", IsServerMod = false, LocalVersion = "1.0" } };
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "unmatched.guid",
+                LocalName = "Test Mod",
+                FilePath = "",
+                LocalAuthor = "",
+                IsServerMod = false,
+                LocalVersion = "1.0",
+            },
+        };
         var sptVersion = new SemanticVersioning.Version("3.9.0");
 
         // Act

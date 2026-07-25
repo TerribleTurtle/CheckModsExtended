@@ -17,7 +17,12 @@ public sealed class ModEnrichmentServiceTests
 
     public ModEnrichmentServiceTests()
     {
-        _service = new ModEnrichmentService(_forgeApiService, _gitHubClient, _logger, new CheckModsExtended.Services.ModLinkResolverService());
+        _service = new ModEnrichmentService(
+            _forgeApiService,
+            _gitHubClient,
+            _logger,
+            new CheckModsExtended.Services.ModLinkResolverService()
+        );
     }
 
     [Fact]
@@ -127,6 +132,7 @@ public sealed class ModEnrichmentServiceTests
         Assert.Equal("http://download", matchedMod.Update.DownloadLink);
         Assert.Equal(UpdateStatus.UpdateAvailable, matchedMod.Update.UpdateStatus);
     }
+
     [Fact]
     public async Task Falls_back_to_local_url_when_api_source_code_url_is_missing()
     {
@@ -141,7 +147,7 @@ public sealed class ModEnrichmentServiceTests
                 LocalName = "Test Mod",
                 LocalAuthor = "Author",
                 LocalVersion = "1.0.0",
-                Url = "https://github.com/author/testmod"
+                Url = "https://github.com/author/testmod",
             },
         };
         matchedMod = matchedMod.WithApiMatch(
@@ -151,13 +157,17 @@ public sealed class ModEnrichmentServiceTests
         _forgeApiService.OnGetModUpdates = () =>
             new ModUpdatesData(null, null, [new UpToDateMod(null, 123, null, null, "1.0.0", null)], null);
 
-        _gitHubClient.OnTryGetLatestReleaseAssetUrlAsync = _ => "https://github.com/author/testmod/releases/download/v1.0.0/testmod.zip";
+        _gitHubClient.OnTryGetLatestReleaseAssetUrlAsync = _ =>
+            "https://github.com/author/testmod/releases/download/v1.0.0/testmod.zip";
 
         // Act
         var result = (await _service.EnrichAllWithVersionDataAsync([matchedMod], _sptVersion))[0];
 
         // Assert
-        Assert.Equal("https://github.com/author/testmod/releases/download/v1.0.0/testmod.zip", result.Update.DownloadLink);
+        Assert.Equal(
+            "https://github.com/author/testmod/releases/download/v1.0.0/testmod.zip",
+            result.Update.DownloadLink
+        );
     }
 
     [Fact]
@@ -174,7 +184,7 @@ public sealed class ModEnrichmentServiceTests
                 LocalName = "Test Mod",
                 LocalAuthor = "Author",
                 LocalVersion = "1.0.0",
-                Url = "not a valid url format!!"
+                Url = "not a valid url format!!",
             },
         };
         matchedMod = matchedMod.WithApiMatch(
@@ -194,5 +204,3 @@ public sealed class ModEnrichmentServiceTests
         Assert.Null(result.Update.DownloadLink);
     }
 }
-
-

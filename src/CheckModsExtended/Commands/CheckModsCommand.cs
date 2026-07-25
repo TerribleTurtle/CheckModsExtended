@@ -39,7 +39,8 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
         IUpdateWorkflowOrchestrator orchestrator,
         IIgnoredUpdateWorkflow ignoredUpdateWorkflow,
         IPluginScanCache pluginScanCache,
-        ICacheManager cacheManager)
+        ICacheManager cacheManager
+    )
     {
         _orchestrator = orchestrator;
         _ignoredUpdateWorkflow = ignoredUpdateWorkflow;

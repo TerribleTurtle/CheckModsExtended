@@ -13,9 +13,9 @@ public class WebManagerHostTests
     public void build_app_creates_app_with_headless_config()
     {
         var args = Array.Empty<string>();
-        
+
         var app = WebManagerHost.BuildApp(args);
-        
+
         var config = app.Services.GetRequiredService<RuntimeConfig>();
         Assert.True(config.IsHeadless);
         Assert.False(config.IsVerbose);
@@ -26,9 +26,9 @@ public class WebManagerHostTests
     public void build_app_sets_verbose_and_debug_from_args()
     {
         var args = new[] { "-v", "--debug" };
-        
+
         var app = WebManagerHost.BuildApp(args);
-        
+
         var config = app.Services.GetRequiredService<RuntimeConfig>();
         Assert.True(config.IsHeadless);
         Assert.True(config.IsVerbose);

@@ -216,8 +216,9 @@ public sealed class ModUpdateMethodsTests
         var mod = NewMod();
 
         mod = mod.WithIncompatible(
-            new IncompatibleMod(null, 2471, "com.author.coolmod", "Cool Mod", "1.0.0", "no_version_for_spt", null)
-        , null);
+            new IncompatibleMod(null, 2471, "com.author.coolmod", "Cool Mod", "1.0.0", "no_version_for_spt", null),
+            null
+        );
 
         Assert.Equal("no_version_for_spt", mod.Update.IncompatibilityReason);
         Assert.Equal(UpdateStatus.Incompatible, mod.Update.UpdateStatus);

@@ -16,19 +16,17 @@ public sealed class DependencyInjectionTests
     public void DependencyInjection_resolves_all_critical_services()
     {
         // Arrange
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection()
-            .Build();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
 
         var runtimeConfig = new RuntimeConfig
         {
             IsHeadless = true,
             IsVerbose = false,
-            IsDebug = false
+            IsDebug = false,
         };
 
         var services = new ServiceCollection();
-        
+
         // Emulate what WebManagerHost does to configure services
         services.AddCheckModsExtendedServices(configuration, runtimeConfig);
         services.AddSingleton(runtimeConfig);
@@ -41,7 +39,7 @@ public sealed class DependencyInjectionTests
         // Act & Assert - Ensure we can resolve critical orchestration and root services
         // If any dependencies are missing (e.g. IScanCacheService is required by IModScannerService),
         // GetRequiredService will throw an InvalidOperationException.
-        
+
         var orchestrator = serviceProvider.GetRequiredService<IUpdateWorkflowOrchestrator>();
         Assert.NotNull(orchestrator);
 
@@ -53,7 +51,7 @@ public sealed class DependencyInjectionTests
 
         var cacheService = serviceProvider.GetRequiredService<IScanCacheService>();
         Assert.NotNull(cacheService);
-        
+
         var pluginCache = serviceProvider.GetRequiredService<IPluginScanCache>();
         Assert.NotNull(pluginCache);
     }

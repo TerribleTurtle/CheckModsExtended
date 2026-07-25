@@ -33,7 +33,9 @@ public sealed class GuiFrontendEndToEndTests
         // Usually `playwright install` must be run.
 
         // Arrange
-        var server = WireMockServer.Start(new WireMock.Settings.WireMockServerSettings { Urls = new[] { "http://127.0.0.1:0" } });
+        var server = WireMockServer.Start(
+            new WireMock.Settings.WireMockServerSettings { Urls = new[] { "http://127.0.0.1:0" } }
+        );
         var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         var sptRoot = Path.Combine(tempDir, "SPT");
 
@@ -102,68 +104,83 @@ public sealed class GuiFrontendEndToEndTests
 
             server
                 .Given(Request.Create().WithPath("/mods").UsingGet())
-                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
-                    """
-                    {
-                      "success": true,
-                      "data": [
-                        {
-                          "id": 1,
-                          "name": "FakeMod",
-                          "slug": "fakemod",
-                          "downloads": 0,
-                          "owner": {
-                            "id": 1,
-                            "name": "FakeAuthor"
-                          },
-                          "versions": [
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
                             {
-                              "id": 1,
-                              "mod_id": 1,
-                              "version": "1.0.0",
-                              "spt_versions": ["3.8.0"]
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "name": "FakeMod",
+                                  "slug": "fakemod",
+                                  "downloads": 0,
+                                  "owner": {
+                                    "id": 1,
+                                    "name": "FakeAuthor"
+                                  },
+                                  "versions": [
+                                    {
+                                      "id": 1,
+                                      "mod_id": 1,
+                                      "version": "1.0.0",
+                                      "spt_versions": ["3.8.0"]
+                                    }
+                                  ]
+                                }
+                              ]
                             }
-                          ]
-                        }
-                      ]
-                    }
-                    """
-                ));
+                            """
+                        )
+                );
 
             server
                 .Given(Request.Create().WithPath("/mods/updates").UsingGet())
-                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
-                    """
-                    {
-                      "success": true,
-                      "data": {
-                        "updates": [
-                          {
-                            "current_version": {
-                              "mod_id": 1,
-                              "version": "1.0.0"
-                            },
-                            "recommended_version": {
-                              "mod_id": 1,
-                              "version": "1.0.1"
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "updates": [
+                                  {
+                                    "current_version": {
+                                      "mod_id": 1,
+                                      "version": "1.0.0"
+                                    },
+                                    "recommended_version": {
+                                      "mod_id": 1,
+                                      "version": "1.0.1"
+                                    }
+                                  }
+                                ]
+                              }
                             }
-                          }
-                        ]
-                      }
-                    }
-                    """
-                ));
+                            """
+                        )
+                );
 
             server
                 .Given(Request.Create().WithPath("/mods/dependencies").UsingGet())
-                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
-                    """
-                    {
-                      "success": true,
-                      "data": []
-                    }
-                    """
-                ));
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": []
+                            }
+                            """
+                        )
+                );
 
             // 3. Start Web Manager
             var launcher = new TestBrowserLauncher();
@@ -172,35 +189,41 @@ public sealed class GuiFrontendEndToEndTests
             var webArgs = new[] { sptRoot };
 
             var fakeCacheService = new FakeScanCacheService();
-            await fakeCacheService.SaveCacheAsync(new ScanCacheRecord(
-                DateTimeOffset.UtcNow,
-                null,
-                new ScanResponse(
-                    new List<ModDto>
-                    {
-                        new ModDto(
-                            1,
-                            "FakeMod",
-                            "FakeMod",
-                            "FakeAuthor",
-                            "1.0.0",
-                            "1.0.0",
-                            "ok",
-                            false,
-                            null,
-                            null
-                        )
-                    },
+            await fakeCacheService.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
                     null,
-                    "3.8.0"
+                    new ScanResponse(
+                        new List<ModDto>
+                        {
+                            new ModDto(
+                                1,
+                                "FakeMod",
+                                "FakeMod",
+                                "FakeAuthor",
+                                "1.0.0",
+                                "1.0.0",
+                                "ok",
+                                false,
+                                null,
+                                null
+                            ),
+                        },
+                        null,
+                        "3.8.0"
+                    )
                 )
-            ));
+            );
 
-            var runTask = WebManagerHost.RunAsync(webArgs, cts.Token, services =>
-            {
-                services.AddSingleton<IBrowserLauncher>(launcher);
-                services.AddSingleton<IScanCacheService>(fakeCacheService);
-            });
+            var runTask = WebManagerHost.RunAsync(
+                webArgs,
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IScanCacheService>(fakeCacheService);
+                }
+            );
 
             // 4. Wait for the URL
             var urlTask = launcher.WaitForUrlAsync();
@@ -215,7 +238,9 @@ public sealed class GuiFrontendEndToEndTests
             {
                 // 5. Run Playwright
                 using var playwright = await Playwright.CreateAsync();
-                await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
 
                 var page = await browser.NewPageAsync();
                 page.Console += (_, msg) => Console.WriteLine($"BROWSER: {msg.Text}");
@@ -235,7 +260,9 @@ public sealed class GuiFrontendEndToEndTests
                 var skipButton = page.Locator("button", new PageLocatorOptions { HasText = "No, skip" });
                 try
                 {
-                    await skipButton.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 2000 });
+                    await skipButton.WaitForAsync(
+                        new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 2000 }
+                    );
                     await skipButton.ClickAsync();
                 }
                 catch (TimeoutException) { }
@@ -246,7 +273,9 @@ public sealed class GuiFrontendEndToEndTests
 
                 // Wait for the toast to indicate the manual scan finished
                 var toastContainer = page.Locator("#toast-container");
-                await toastContainer.Filter(new LocatorFilterOptions { HasText = "Scan complete." }).WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await toastContainer
+                    .Filter(new LocatorFilterOptions { HasText = "Scan complete." })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Wait for the table to populate with the FakeMod
                 var modRow = page.Locator("text='FakeMod'");
@@ -255,7 +284,7 @@ public sealed class GuiFrontendEndToEndTests
                 // Wait for version 1.0.1 (from the mocked API) to appear
                 var versionCell = page.Locator("text='v1.0.1'");
                 await versionCell.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-                
+
                 // Cleanup
                 await browser.CloseAsync();
             }
@@ -283,10 +312,10 @@ public sealed class GuiFrontendEndToEndTests
 
             if (Directory.Exists(tempDir))
             {
-                try 
-                { 
-                    Directory.Delete(tempDir, true); 
-                } 
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }

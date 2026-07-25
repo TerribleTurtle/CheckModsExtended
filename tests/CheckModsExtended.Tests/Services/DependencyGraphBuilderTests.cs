@@ -16,14 +16,24 @@ public class DependencyGraphBuilderTests
         var conflicts = new List<DependencyConflict>();
         var visited = new HashSet<string> { "circular.guid" };
         var dep = new ModDependency(
-            1, "circular.guid", "Circ", "circ",
-            new DependencyVersionInfo(1, "1.0", null, null, null), false, null
+            1,
+            "circular.guid",
+            "Circ",
+            "circ",
+            new DependencyVersionInfo(1, "1.0", null, null, null),
+            false,
+            null
         );
 
         // Act
         var result = DependencyGraphBuilder.BuildDependencySubtree(
-            dep, new Dictionary<string, Mod>(), new Dictionary<int, Mod>(), new HashSet<string>(),
-            missingDeps, conflicts, visited
+            dep,
+            new Dictionary<string, Mod>(),
+            new Dictionary<int, Mod>(),
+            new HashSet<string>(),
+            missingDeps,
+            conflicts,
+            visited
         );
 
         // Assert
@@ -38,14 +48,24 @@ public class DependencyGraphBuilderTests
         var conflicts = new List<DependencyConflict>();
         var visited = new HashSet<string>();
         var dep = new ModDependency(
-            1, "test.guid", "TestDep", "test-dep",
-            new DependencyVersionInfo(1, "1.0", null, null, null), false, null
+            1,
+            "test.guid",
+            "TestDep",
+            "test-dep",
+            new DependencyVersionInfo(1, "1.0", null, null, null),
+            false,
+            null
         );
 
         // Act
         var result = DependencyGraphBuilder.BuildDependencySubtree(
-            dep, new Dictionary<string, Mod>(), new Dictionary<int, Mod>(), new HashSet<string>(),
-            missingDeps, conflicts, visited
+            dep,
+            new Dictionary<string, Mod>(),
+            new Dictionary<int, Mod>(),
+            new HashSet<string>(),
+            missingDeps,
+            conflicts,
+            visited
         );
 
         // Assert
@@ -62,24 +82,36 @@ public class DependencyGraphBuilderTests
         // Arrange
         var installedDeps = new List<ModDependency>
         {
-            new ModDependency(1, "dep.1", "Dep 1", "dep-1", null, false, null)
+            new ModDependency(1, "dep.1", "Dep 1", "dep-1", null, false, null),
         };
-        
-        var targetDeps = new List<ModDependency>
-        {
-            new ModDependency(2, "dep.2", "Dep 2", "dep-2", null, false, null)
-        };
+
+        var targetDeps = new List<ModDependency> { new ModDependency(2, "dep.2", "Dep 2", "dep-2", null, false, null) };
 
         var modByGuid = new Dictionary<string, Mod>
         {
-            ["dep.1"] = new Mod { Local = new LocalModIdentity { Guid = "dep.1", FilePath = "", LocalName = "", LocalAuthor = "", IsServerMod = false, LocalVersion = "1.0" } }
+            ["dep.1"] = new Mod
+            {
+                Local = new LocalModIdentity
+                {
+                    Guid = "dep.1",
+                    FilePath = "",
+                    LocalName = "",
+                    LocalAuthor = "",
+                    IsServerMod = false,
+                    LocalVersion = "1.0",
+                },
+            },
         };
         var modById = new Dictionary<int, Mod>();
         var installedGuids = new HashSet<string> { "dep.1" };
 
         // Act
         var result = DependencyGraphBuilder.BuildUpdateDependencyDelta(
-            installedDeps, targetDeps, modByGuid, modById, installedGuids
+            installedDeps,
+            targetDeps,
+            modByGuid,
+            modById,
+            installedGuids
         );
 
         // Assert

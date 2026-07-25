@@ -21,9 +21,9 @@ public sealed class CheckModsInterceptor : ICommandInterceptor
 
     /// <summary>
     /// Intercepts the command execution to apply global settings.
-    /// This includes setting up the implicit headless mode side-effect: 
-    /// when outputting machine-readable formats (e.g., json, markdown), 
-    /// headless mode is implicitly enforced to prevent interactive prompts 
+    /// This includes setting up the implicit headless mode side-effect:
+    /// when outputting machine-readable formats (e.g., json, markdown),
+    /// headless mode is implicitly enforced to prevent interactive prompts
     /// from polluting the structured output stream.
     /// </summary>
     /// <param name="context">The command context.</param>

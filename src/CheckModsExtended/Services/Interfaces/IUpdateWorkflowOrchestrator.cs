@@ -16,5 +16,8 @@ public interface IUpdateWorkflowOrchestrator
     /// <param name="args">The command line arguments.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The workflow context, which contains the processed mods.</returns>
-    Task<CheckModsExtended.Models.Pipeline.UpdateWorkflowContext> RunPipelineAsync(string[] args, CancellationToken cancellationToken = default);
+    Task<CheckModsExtended.Models.Pipeline.UpdateWorkflowContext> RunPipelineAsync(
+        string[] args,
+        CancellationToken cancellationToken = default
+    );
 }

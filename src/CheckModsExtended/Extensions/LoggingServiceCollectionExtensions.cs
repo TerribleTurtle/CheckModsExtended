@@ -10,7 +10,11 @@ namespace CheckModsExtended.Extensions;
 
 public static class LoggingServiceCollectionExtensions
 {
-    public static IServiceCollection AddInfrastructureLogging(this IServiceCollection services, IConfiguration configuration, RuntimeConfig runtimeConfig)
+    public static IServiceCollection AddInfrastructureLogging(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        RuntimeConfig runtimeConfig
+    )
     {
         services.AddLogging(builder =>
         {

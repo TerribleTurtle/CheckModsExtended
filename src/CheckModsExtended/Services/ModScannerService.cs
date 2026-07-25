@@ -197,7 +197,7 @@ public sealed class ModScannerService(
         {
             Path.Combine(sptPath, "SPT.Server.exe"),
             Path.Combine(sptPath, "SPTarkov.Server.Core.dll"),
-            Path.Combine(sptPath, "Aki.Server.exe")
+            Path.Combine(sptPath, "Aki.Server.exe"),
         };
 
         foreach (var path in possiblePaths)
@@ -237,5 +237,3 @@ public sealed class ModScannerService(
         return await misplacedDetector.DetectMisplacedModsAsync(sptPath, cancellationToken);
     }
 }
-
-

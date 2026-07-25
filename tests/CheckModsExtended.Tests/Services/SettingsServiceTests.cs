@@ -47,7 +47,7 @@ public sealed class SettingsServiceTests
 
         Assert.True(result.IsT0);
         Assert.NotNull(result.AsT0.Message);
-        
+
         string writtenContent = await _fileSystem.ReadAllTextAsync("appsettings.json");
         Assert.Equal(validJson, writtenContent);
     }

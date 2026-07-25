@@ -32,7 +32,10 @@ public sealed class UpdateWorkflowOrchestrator : IUpdateWorkflowOrchestrator
     private static readonly SemaphoreSlim _pipelineLock = new(1, 1);
 
     /// <inheritdoc />
-    public async Task<UpdateWorkflowContext> RunPipelineAsync(string[] args, CancellationToken cancellationToken = default)
+    public async Task<UpdateWorkflowContext> RunPipelineAsync(
+        string[] args,
+        CancellationToken cancellationToken = default
+    )
     {
         await _pipelineLock.WaitAsync(cancellationToken);
         try

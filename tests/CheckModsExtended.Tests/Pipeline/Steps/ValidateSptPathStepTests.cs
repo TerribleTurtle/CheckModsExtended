@@ -17,10 +17,7 @@ public class ValidateSptPathStepTests
         var logger = new FakeLogger<ValidateSptPathStep>();
         var step = new ValidateSptPathStep(initService, logger);
 
-        var context = new UpdateWorkflowContext
-        {
-            Args = []
-        };
+        var context = new UpdateWorkflowContext { Args = [] };
 
         await step.ExecuteAsync(context, CancellationToken.None);
 
@@ -35,10 +32,7 @@ public class ValidateSptPathStepTests
         var logger = new FakeLogger<ValidateSptPathStep>();
         var step = new ValidateSptPathStep(initService, logger);
 
-        var context = new UpdateWorkflowContext
-        {
-            Args = []
-        };
+        var context = new UpdateWorkflowContext { Args = [] };
 
         await step.ExecuteAsync(context, CancellationToken.None);
 

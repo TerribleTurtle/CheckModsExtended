@@ -3,11 +3,11 @@ using System.Threading.Tasks;
 using CheckModsExtended.Commands;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Tests.Fakes;
-using Spectre.Console.Cli;
-using Xunit;
-using Microsoft.Extensions.DependencyInjection;
 using CheckModsExtended.Utils;
+using Microsoft.Extensions.DependencyInjection;
+using Spectre.Console.Cli;
 using Spectre.Console.Testing;
+using Xunit;
 
 namespace CheckModsExtended.Tests.Commands;
 
@@ -17,15 +17,24 @@ public class IgnoreAddCommandTests
     {
         public bool AddCalled { get; private set; }
         public bool ReturnValue { get; set; } = true;
-        
-        public Task<bool> AddIgnoreAsync(int apiModId, string localVersion, string latestVersion, CancellationToken cancellationToken = default)
+
+        public Task<bool> AddIgnoreAsync(
+            int apiModId,
+            string localVersion,
+            string latestVersion,
+            CancellationToken cancellationToken = default
+        )
         {
             AddCalled = true;
             return Task.FromResult(ReturnValue);
         }
 
-        public Task<System.Collections.Generic.IReadOnlyList<CheckModsExtended.Models.IgnoredUpdate>> GetIgnoresAsync(CancellationToken cancellationToken = default) => throw new System.NotImplementedException();
-        public Task<int> RemoveIgnoreAsync(int apiModId, CancellationToken cancellationToken = default) => throw new System.NotImplementedException();
+        public Task<System.Collections.Generic.IReadOnlyList<CheckModsExtended.Models.IgnoredUpdate>> GetIgnoresAsync(
+            CancellationToken cancellationToken = default
+        ) => throw new System.NotImplementedException();
+
+        public Task<int> RemoveIgnoreAsync(int apiModId, CancellationToken cancellationToken = default) =>
+            throw new System.NotImplementedException();
     }
 
     [Fact]
@@ -33,7 +42,7 @@ public class IgnoreAddCommandTests
     {
         var fakeService = new FakeIgnoreService { ReturnValue = true };
         var fakeReporter = new FakeModCheckReporter();
-        
+
         var services = new ServiceCollection();
         services.AddSingleton<IIgnoreService>(fakeService);
         services.AddSingleton<IModCheckReporter>(fakeReporter);

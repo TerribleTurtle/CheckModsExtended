@@ -13,6 +13,10 @@ namespace CheckModsExtended.Services;
 
 public sealed class SpectreModCheckReporter : IModCheckReporter
 {
+    public bool IsInteractive
+    {
+        get { return !System.Console.IsInputRedirected; }
+    }
     private readonly ITextRenderer _textRenderer;
     private readonly IVersionTableUiRenderer _versionTableRenderer;
     private readonly IReconciliationUiRenderer _reconciliationRenderer;
@@ -111,7 +115,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
-        public void ApiError(ApiError error)
+    public void ApiError(ApiError error)
     {
         if (ShouldRender())
         {
@@ -165,9 +169,9 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         CancellationToken cancellationToken = default
     )
     {
-        Func<Action<int>, Task> wrappedWork = async innerSet => 
+        Func<Action<int>, Task> wrappedWork = async innerSet =>
         {
-            await work(current => 
+            await work(current =>
             {
                 if (total > 0)
                 {
@@ -190,9 +194,9 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         CancellationToken cancellationToken = default
     )
     {
-        Func<Action<int>, Task<T>> wrappedWork = async innerSet => 
+        Func<Action<int>, Task<T>> wrappedWork = async innerSet =>
         {
-            return await work(current => 
+            return await work(current =>
             {
                 if (total > 0)
                 {
@@ -459,6 +463,3 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 }
-
-
-

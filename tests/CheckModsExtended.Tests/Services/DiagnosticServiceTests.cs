@@ -12,7 +12,7 @@ namespace CheckModsExtended.Tests.Services;
 public class DiagnosticServiceTests : IDisposable
 {
     private readonly string _testBaseDir;
-    
+
     public DiagnosticServiceTests()
     {
         _testBaseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());

@@ -19,7 +19,6 @@ namespace CheckModsExtended.Services.Web;
 public static class WebEndpoints
 {
     private static readonly SemaphoreSlim _statusLock = new(1, 1);
-    
 
     /// <summary>
     /// Maps the Web Manager endpoints to the provided application.
@@ -28,7 +27,6 @@ public static class WebEndpoints
     /// <param name="args">Command line arguments.</param>
     public static void MapEndpoints(WebApplication app)
     {
-
         RouteGroupBuilder api = app.MapGroup("/api");
 
         api.MapGet("/status", GetStatusAsync);
@@ -47,7 +45,8 @@ public static class WebEndpoints
     private static async Task GetScanProgressAsync(
         [FromServices] CheckModsExtended.Services.UI.IWebProgressTracker progressTracker,
         HttpContext context,
-        CancellationToken token)
+        CancellationToken token
+    )
     {
         context.Response.Headers.Append("Content-Type", "text/event-stream");
         context.Response.Headers.Append("Cache-Control", "no-cache");
@@ -55,7 +54,10 @@ public static class WebEndpoints
 
         await foreach (var progress in progressTracker.SubscribeAsync(token))
         {
-            var data = System.Text.Json.JsonSerializer.Serialize(progress, CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ScanProgress);
+            var data = System.Text.Json.JsonSerializer.Serialize(
+                progress,
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ScanProgress
+            );
             await context.Response.WriteAsync($"data: {data}\n\n", token);
             await context.Response.Body.FlushAsync(token);
         }
@@ -66,24 +68,29 @@ public static class WebEndpoints
         [FromServices] IUpdateCheckService updateCheck,
         [FromServices] IInitializationService initService,
         [FromServices] CommandLineArgs cmdArgs,
-        CancellationToken token)
+        CancellationToken token
+    )
     {
         await _statusLock.WaitAsync(token);
         try
         {
-            string path = initService.GetValidatedSptPath(cmdArgs.Args) ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
-            SemanticVersioning.Version? sptVer = await sptInstall.GetAndValidateSptVersionAsync(path, token);
+            var path =
+                initService.GetValidatedSptPath(cmdArgs.Args)
+                ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
+            var sptVer = await sptInstall.GetAndValidateSptVersionAsync(path, token);
 
             bool updateAvailable = false;
             string? latestAppVersion = null;
             if (sptVer != null)
             {
-                CheckModsExtendedUpdateResult updateInfo = await updateCheck.CheckAsync(sptVer, token);
+                var updateInfo = await updateCheck.CheckAsync(sptVer, token);
                 updateAvailable = updateInfo.Status == CheckModsExtendedUpdateStatus.UpdateAvailable;
                 latestAppVersion = updateInfo.LatestVersion;
             }
 
-            return Results.Ok(new StatusResponse("running", VersionInfo.SemVer, sptVer?.ToString(), latestAppVersion, updateAvailable));
+            return Results.Ok(
+                new StatusResponse("running", VersionInfo.SemVer, sptVer?.ToString(), latestAppVersion, updateAvailable)
+            );
         }
         catch (Exception ex)
         {
@@ -95,7 +102,10 @@ public static class WebEndpoints
         }
     }
 
-    private static async Task<IResult> GetCacheAsync([FromServices] IScanCacheService cacheService, CancellationToken token)
+    private static async Task<IResult> GetCacheAsync(
+        [FromServices] IScanCacheService cacheService,
+        CancellationToken token
+    )
     {
         try
         {
@@ -112,7 +122,13 @@ public static class WebEndpoints
         }
     }
 
-        private static async Task<IResult> GetLocalScanAsync([FromServices] IInitializationService initService, [FromServices] IModScannerService scannerService, [FromServices] IModReconciliationService reconciliationService, [FromServices] CommandLineArgs cmdArgs, CancellationToken token)
+    private static async Task<IResult> GetLocalScanAsync(
+        [FromServices] IInitializationService initService,
+        [FromServices] IModScannerService scannerService,
+        [FromServices] IModReconciliationService reconciliationService,
+        [FromServices] CommandLineArgs cmdArgs,
+        CancellationToken token
+    )
     {
         try
         {
@@ -122,10 +138,10 @@ public static class WebEndpoints
             {
                 return Results.Ok(new LocalScanResponse(new System.Collections.Generic.List<ModDto>()));
             }
-            
+
             var (serverMods, clientMods) = await scannerService.ScanAllModsAsync(sptPath, token);
             var result = reconciliationService.ReconcileMods(serverMods, clientMods);
-            
+
             return Results.Ok(new LocalScanResponse(result.Mods.Select(m => m.ToDto()).ToList()));
         }
         catch (Exception ex)
@@ -140,16 +156,17 @@ public static class WebEndpoints
         [FromServices] IPluginScanCache pluginScanCache,
         [FromServices] ICacheManager cacheManager,
         [FromServices] IPendingScanState pendingScanState,
-        CancellationToken token)
+        CancellationToken token
+    )
     {
         try
         {
             pluginScanCache.Clear();
             cacheManager.Clear();
 
-            UpdateWorkflowContext context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
+            var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
             pendingScanState.UpdateState(context.Mods, context.PendingConfirmations);
-            ScanResponse response = ScanResponseMapper.Map(context);
+            var response = ScanResponseMapper.Map(context);
             return Results.Ok(response);
         }
         catch (Exception ex)
@@ -158,14 +175,25 @@ public static class WebEndpoints
         }
     }
 
-    private static async Task<IResult> PostIgnoreAsync([FromServices] IIgnoreService ignoreService, HttpRequest request, CancellationToken token)
+    private static async Task<IResult> PostIgnoreAsync(
+        [FromServices] IIgnoreService ignoreService,
+        HttpRequest request,
+        CancellationToken token
+    )
     {
         try
         {
-            IgnoreRequest? req = await request.ReadFromJsonAsync(
-                CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest, 
-                cancellationToken: token) as IgnoreRequest;
-            if (req != null && req.Id > 0 && !string.IsNullOrEmpty(req.LocalVersion) && !string.IsNullOrEmpty(req.LatestVersion))
+            IgnoreRequest? req =
+                await request.ReadFromJsonAsync(
+                    CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest,
+                    cancellationToken: token
+                ) as IgnoreRequest;
+            if (
+                req != null
+                && req.Id > 0
+                && !string.IsNullOrEmpty(req.LocalVersion)
+                && !string.IsNullOrEmpty(req.LatestVersion)
+            )
             {
                 await ignoreService.AddIgnoreAsync(req.Id, req.LocalVersion, req.LatestVersion, token);
                 return Results.Ok(new MessageResponse($"Ignored {req.Id}"));
@@ -178,11 +206,16 @@ public static class WebEndpoints
         }
     }
 
-    private static async Task<IResult> GetIgnoresAsync([FromServices] IIgnoreService ignoreService, CancellationToken token)
+    private static async Task<IResult> GetIgnoresAsync(
+        [FromServices] IIgnoreService ignoreService,
+        CancellationToken token
+    )
     {
         try
         {
-            System.Collections.Generic.IReadOnlyList<IgnoredUpdate> existing = await ignoreService.GetIgnoresAsync(token);
+            System.Collections.Generic.IReadOnlyList<IgnoredUpdate> existing = await ignoreService.GetIgnoresAsync(
+                token
+            );
             return Results.Ok(existing);
         }
         catch (Exception ex)
@@ -191,7 +224,11 @@ public static class WebEndpoints
         }
     }
 
-    private static async Task<IResult> DeleteIgnoreAsync(int modId, [FromServices] IIgnoreService ignoreService, CancellationToken token)
+    private static async Task<IResult> DeleteIgnoreAsync(
+        int modId,
+        [FromServices] IIgnoreService ignoreService,
+        CancellationToken token
+    )
     {
         try
         {
@@ -211,13 +248,16 @@ public static class WebEndpoints
         [FromServices] IScanCacheService cacheService,
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IInitializationService initService,
-        CancellationToken token)
+        CancellationToken token
+    )
     {
         try
         {
-            var req = await request.ReadFromJsonAsync(
-                CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest,
-                cancellationToken: token) as ConfirmMatchRequest;
+            var req =
+                await request.ReadFromJsonAsync(
+                    CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest,
+                    cancellationToken: token
+                ) as ConfirmMatchRequest;
 
             if (req == null || string.IsNullOrWhiteSpace(req.LocalGuid))
             {
@@ -248,15 +288,17 @@ public static class WebEndpoints
             pendingState.RemoveConfirmation(req.LocalGuid);
             pendingState.UpdateMod(mod);
 
-            string path = initService.GetValidatedSptPath(cmdArgs.Args) ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
-            var contextForMap = new UpdateWorkflowContext 
-            { 
+            var path =
+                initService.GetValidatedSptPath(cmdArgs.Args)
+                ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
+            var contextForMap = new UpdateWorkflowContext
+            {
                 Args = cmdArgs.Args,
                 Mods = pendingState.Mods.ToList(),
                 PendingConfirmations = pendingState.PendingConfirmations.ToList(),
-                SptPath = path
+                SptPath = path,
             };
-            
+
             var scanResponse = ScanResponseMapper.Map(contextForMap);
             await cacheService.SaveCacheAsync(new ScanCacheRecord(DateTimeOffset.UtcNow, path, scanResponse), token);
 
@@ -267,8 +309,6 @@ public static class WebEndpoints
             return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
         }
     }
-
-
 
     private static IResult PostSystemOpen(OpenSystemRequest req, [FromServices] IBrowserLauncher browserLauncher)
     {
@@ -284,4 +324,3 @@ public static class WebEndpoints
         );
     }
 }
-

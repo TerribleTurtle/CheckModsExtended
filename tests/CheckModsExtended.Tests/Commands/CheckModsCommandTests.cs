@@ -14,7 +14,12 @@ namespace CheckModsExtended.Tests.Commands;
 
 public class CheckModsCommandTests
 {
-    private Task<int> RunExecuteAsync(CheckModsCommand command, CommandContext context, CheckModsCommand.Settings settings, CancellationToken cancellationToken)
+    private Task<int> RunExecuteAsync(
+        CheckModsCommand command,
+        CommandContext context,
+        CheckModsCommand.Settings settings,
+        CancellationToken cancellationToken
+    )
     {
         var method = typeof(CheckModsCommand).GetMethod("ExecuteAsync", BindingFlags.NonPublic | BindingFlags.Instance);
         return (Task<int>)method!.Invoke(command, new object[] { context, settings, cancellationToken })!;
@@ -31,7 +36,7 @@ public class CheckModsCommandTests
 
         var command = new CheckModsCommand(fakeOrchestrator, fakeWorkflow, fakeScanCache, fakeCacheManager);
         var settings = new CheckModsCommand.Settings { SptPath = "test/path" };
-        
+
         // Act
         var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
 
@@ -44,10 +49,10 @@ public class CheckModsCommandTests
     {
         // Arrange
         var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
-        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext 
-        { 
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
             Args = Array.Empty<string>(),
-            Mods = new List<Mod>()
+            Mods = new List<Mod>(),
         };
 
         var fakeScanCache = new FakePluginScanCache();
@@ -56,7 +61,7 @@ public class CheckModsCommandTests
 
         var command = new CheckModsCommand(fakeOrchestrator, customWorkflow, fakeScanCache, fakeCacheManager);
         var settings = new CheckModsCommand.Settings();
-        
+
         // Act
         var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
 
@@ -71,10 +76,10 @@ public class CheckModsCommandTests
     {
         // Arrange
         var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
-        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext 
-        { 
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
             Args = Array.Empty<string>(),
-            Mods = new List<Mod>()
+            Mods = new List<Mod>(),
         };
 
         var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.LaunchWebGui };
@@ -83,7 +88,7 @@ public class CheckModsCommandTests
 
         var command = new CheckModsCommand(fakeOrchestrator, fakeWorkflow, fakeScanCache, fakeCacheManager);
         var settings = new CheckModsCommand.Settings();
-        
+
         // Act
         var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
 
@@ -100,7 +105,7 @@ public class CheckModsCommandTests
             CallCount++;
             if (CallCount == 1)
                 return Task.FromResult(EndOfRunChoice.Rescan);
-            
+
             return Task.FromResult(EndOfRunChoice.Exit);
         }
     }

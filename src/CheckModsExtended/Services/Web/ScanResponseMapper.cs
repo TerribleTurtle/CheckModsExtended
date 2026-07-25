@@ -18,43 +18,52 @@ public static class ScanResponseMapper
         if (context.MisplacedReport != null && context.MisplacedReport.Any)
         {
             misplacedReportDto = new MisplacedModReportDto(
-                WrongFolder: context.MisplacedReport.WrongFolder.Select(m => new MisplacedModDto(
-                    Name: m.Name,
-                    Version: m.Version,
-                    FilePath: m.FilePath,
-                    IsServerMod: m.IsServerMod
-                )).ToList(),
-                CrossInstalled: context.MisplacedReport.CrossInstalled.Select(d => new CrossInstalledDirectoryDto(
-                    Directory: d.Directory,
-                    Mods: d.Mods.Select(m => new MisplacedModDto(
+                WrongFolder: context
+                    .MisplacedReport.WrongFolder.Select(m => new MisplacedModDto(
                         Name: m.Name,
                         Version: m.Version,
                         FilePath: m.FilePath,
                         IsServerMod: m.IsServerMod
-                    )).ToList(),
-                    Ambiguous: d.Ambiguous
-                )).ToList()
+                    ))
+                    .ToList(),
+                CrossInstalled: context
+                    .MisplacedReport.CrossInstalled.Select(d => new CrossInstalledDirectoryDto(
+                        Directory: d.Directory,
+                        Mods: d.Mods.Select(m => new MisplacedModDto(
+                                Name: m.Name,
+                                Version: m.Version,
+                                FilePath: m.FilePath,
+                                IsServerMod: m.IsServerMod
+                            ))
+                            .ToList(),
+                        Ambiguous: d.Ambiguous
+                    ))
+                    .ToList()
             );
         }
 
-        return new ScanResponse(response, misplacedReportDto, context.SptVersion?.ToString(), context.PendingConfirmations.Count);
+        return new ScanResponse(
+            response,
+            misplacedReportDto,
+            context.SptVersion?.ToString(),
+            context.PendingConfirmations.Count
+        );
     }
 
     public static MisplacedModDto ToDto(this MisplacedMod m)
     {
-        return new MisplacedModDto(
-            Name: m.Name,
-            Version: m.Version,
-            FilePath: m.FilePath,
-            IsServerMod: m.IsServerMod
-        );
+        return new MisplacedModDto(Name: m.Name, Version: m.Version, FilePath: m.FilePath, IsServerMod: m.IsServerMod);
     }
 
-    public static ModDto ToDto(this Mod m, System.Collections.Generic.IReadOnlyList<PendingConfirmation>? pendingConfirmations = null)
+    public static ModDto ToDto(
+        this Mod m,
+        System.Collections.Generic.IReadOnlyList<PendingConfirmation>? pendingConfirmations = null
+    )
     {
-        var confirmation = pendingConfirmations?.FirstOrDefault(c => 
-            c.OriginalMod.Local.Guid == m.Local.Guid || 
-            (c.OriginalMod.Local.LocalName != null && c.OriginalMod.Local.LocalName == m.Local.LocalName));
+        var confirmation = pendingConfirmations?.FirstOrDefault(c =>
+            c.OriginalMod.Local.Guid == m.Local.Guid
+            || (c.OriginalMod.Local.LocalName != null && c.OriginalMod.Local.LocalName == m.Local.LocalName)
+        );
 
         return new ModDto(
             Id: m.Api.ApiModId,
@@ -71,30 +80,33 @@ public static class ScanResponseMapper
             CompatibleVersion: m.Update.CompatibleVersionString,
             BlockReason: m.Update.BlockReason,
             BlockingMods: m.Update.BlockingMods?.Select(b => new BlockingModDto(
-                ModId: b.ModId,
-                Name: b.Name,
-                Constraint: b.Constraint
-            )).ToList(),
+                    ModId: b.ModId,
+                    Name: b.Name,
+                    Constraint: b.Constraint
+                ))
+                .ToList(),
             AddedDependencies: m.Update.UpdateDependencyChanges?.Added.Select(d => new DependencyChangeDto(
-                ModId: d.ModId,
-                Slug: d.Slug ?? string.Empty,
-                Name: d.Name,
-                RecommendedVersion: d.RecommendedVersion,
-                InstalledVersion: d.InstalledVersion,
-                InstallState: d.InstallState.ToString(),
-                Conflict: d.Conflict,
-                DownloadLink: d.DownloadLink
-            )).ToList(),
+                    ModId: d.ModId,
+                    Slug: d.Slug ?? string.Empty,
+                    Name: d.Name,
+                    RecommendedVersion: d.RecommendedVersion,
+                    InstalledVersion: d.InstalledVersion,
+                    InstallState: d.InstallState.ToString(),
+                    Conflict: d.Conflict,
+                    DownloadLink: d.DownloadLink
+                ))
+                .ToList(),
             RemovedDependencies: m.Update.UpdateDependencyChanges?.Removed.Select(d => new DependencyChangeDto(
-                ModId: d.ModId,
-                Slug: d.Slug ?? string.Empty,
-                Name: d.Name,
-                RecommendedVersion: d.RecommendedVersion,
-                InstalledVersion: d.InstalledVersion,
-                InstallState: d.InstallState.ToString(),
-                Conflict: d.Conflict,
-                DownloadLink: d.DownloadLink
-            )).ToList(),
+                    ModId: d.ModId,
+                    Slug: d.Slug ?? string.Empty,
+                    Name: d.Name,
+                    RecommendedVersion: d.RecommendedVersion,
+                    InstalledVersion: d.InstalledVersion,
+                    InstallState: d.InstallState.ToString(),
+                    Conflict: d.Conflict,
+                    DownloadLink: d.DownloadLink
+                ))
+                .ToList(),
             SourceCodeUrl: m.Api.ApiSourceCodeUrl,
             LocalSptVersion: m.Local.LocalSptVersion,
             HasWarnings: m.HasWarnings,
@@ -120,14 +132,14 @@ public static class ScanResponseMapper
         {
             Local = new LocalModIdentity
             {
-                Guid = dto.Id?.ToString() ?? Guid.NewGuid().ToString(),
+                Guid = dto.LocalGuid ?? dto.Id?.ToString() ?? Guid.NewGuid().ToString(),
                 LocalName = dto.LocalName ?? dto.Name,
                 LocalAuthor = dto.Author,
                 LocalVersion = dto.LocalVersion,
                 IsServerMod = dto.IsServerMod,
                 FilePath = dto.LocalDirectory != null ? System.IO.Path.Combine(dto.LocalDirectory, "package.json") : "",
                 LocalSptVersion = dto.LocalSptVersion,
-                PairedComponentPath = dto.IsPaired ? "paired" : null
+                PairedComponentPath = dto.IsPaired ? "paired" : null,
             },
             Api = new ForgeApiMetadata
             {
@@ -135,7 +147,7 @@ public static class ScanResponseMapper
                 ApiName = dto.Name,
                 ApiAuthor = new CheckModsExtended.Models.ModAuthor(0, dto.Author, null),
                 ApiUrl = dto.ModUrl,
-                ApiSourceCodeUrl = dto.SourceCodeUrl
+                ApiSourceCodeUrl = dto.SourceCodeUrl,
             },
             Update = new ModUpdateState
             {
@@ -146,11 +158,18 @@ public static class ScanResponseMapper
                 CompatibleVersionString = dto.CompatibleVersion,
                 BlockReason = dto.BlockReason,
                 UpdateSuppressed = dto.IsIgnored,
-                UpdateSuppressedSource = Enum.TryParse<CheckModsExtended.Models.IgnoreSource>(dto.IgnoreSource, out var igSource) ? igSource : null
+                UpdateSuppressedSource = Enum.TryParse<CheckModsExtended.Models.IgnoreSource>(
+                    dto.IgnoreSource,
+                    out var igSource
+                )
+                    ? igSource
+                    : null,
             },
-            Status = Enum.TryParse<UpdateStatus>(dto.Status, out _) ? ModStatus.Verified : ModStatus.NoMatch,
+            Status = dto.NeedsConfirmation
+                ? ModStatus.NeedsConfirmation
+                : (Enum.TryParse<UpdateStatus>(dto.Status, out _) ? ModStatus.Verified : ModStatus.NoMatch),
             IsDuplicate = dto.IsDuplicate,
-            LoadWarnings = dto.LoadWarnings ?? []
+            LoadWarnings = dto.LoadWarnings ?? [],
         };
     }
 }

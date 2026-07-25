@@ -1,8 +1,6 @@
 using System;
-
 using System.Threading;
 using System.Threading.Tasks;
-
 using CheckModsExtended.Services.Interfaces;
 using Spectre.Console;
 using Spectre.Console.Cli;

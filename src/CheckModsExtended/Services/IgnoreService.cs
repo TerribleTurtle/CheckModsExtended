@@ -17,7 +17,12 @@ public class IgnoreService : IIgnoreService
         _store = store;
     }
 
-    public async Task<bool> AddIgnoreAsync(int apiModId, string localVersion, string latestVersion, CancellationToken cancellationToken = default)
+    public async Task<bool> AddIgnoreAsync(
+        int apiModId,
+        string localVersion,
+        string latestVersion,
+        CancellationToken cancellationToken = default
+    )
     {
         var ignores = (await _store.LoadAsync(cancellationToken)).ToList();
         var newIgnore = new IgnoredUpdate(
@@ -28,9 +33,13 @@ public class IgnoreService : IIgnoreService
             DismissedUtc: DateTimeOffset.UtcNow
         );
 
-        if (ignores.Any(i => i.ApiModId == apiModId && 
-            CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.LocalVersion, localVersion) && 
-            CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.IgnoredLatestVersion, latestVersion)))
+        if (
+            ignores.Any(i =>
+                i.ApiModId == apiModId
+                && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.LocalVersion, localVersion)
+                && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.IgnoredLatestVersion, latestVersion)
+            )
+        )
         {
             return false;
         }

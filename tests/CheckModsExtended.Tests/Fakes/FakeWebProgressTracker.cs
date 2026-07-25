@@ -23,7 +23,9 @@ public class FakeWebProgressTracker : IWebProgressTracker
         ReportProgressCallCount++;
     }
 
-    public async IAsyncEnumerable<ScanProgress> SubscribeAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+    public async IAsyncEnumerable<ScanProgress> SubscribeAsync(
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token
+    )
     {
         await System.Threading.Tasks.Task.Yield();
         yield break;

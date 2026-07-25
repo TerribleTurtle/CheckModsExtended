@@ -48,7 +48,11 @@ public static class ModExtensions
     /// <returns>A new <see cref="Mod"/> instance with the available update details.</returns>
     public static Mod WithSafeToUpdate(this Mod mod, SafeToUpdateMod update)
     {
-        var isActuallyUpToDate = string.Equals(mod.Local.LocalVersion, update.RecommendedVersion?.Version, StringComparison.OrdinalIgnoreCase);
+        var isActuallyUpToDate = string.Equals(
+            mod.Local.LocalVersion,
+            update.RecommendedVersion?.Version,
+            StringComparison.OrdinalIgnoreCase
+        );
 
         return mod with
         {
@@ -97,7 +101,7 @@ public static class ModExtensions
             {
                 LatestVersion = upToDate.Version,
                 DownloadLink = downloadLink,
-                UpdateStatus = UpdateStatus.UpToDate
+                UpdateStatus = UpdateStatus.UpToDate,
             },
         };
     }

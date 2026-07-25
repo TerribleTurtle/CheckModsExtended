@@ -30,9 +30,9 @@ public class SecurityHelperTests
         var basePath = Environment.CurrentDirectory;
         var input = "test.txt";
         var expected = Path.GetFullPath("test.txt", basePath);
-        
+
         var result = SecurityHelper.GetSafePath(input, basePath);
-        
+
         Assert.Equal(expected, result);
     }
 
@@ -41,9 +41,9 @@ public class SecurityHelperTests
     {
         var basePath = Path.Combine(Environment.CurrentDirectory, "AppBase");
         var input = "../outside.txt";
-        
+
         var result = SecurityHelper.GetSafePath(input, basePath);
-        
+
         Assert.Null(result);
     }
 
@@ -52,9 +52,9 @@ public class SecurityHelperTests
     {
         var basePath = Path.Combine(Environment.CurrentDirectory, "AppBase");
         var input = Path.Combine(Path.GetPathRoot(Environment.CurrentDirectory)!, "Windows", "System32", "cmd.exe");
-        
+
         var result = SecurityHelper.GetSafePath(input, basePath);
-        
+
         Assert.Null(result);
     }
 
@@ -63,9 +63,9 @@ public class SecurityHelperTests
     {
         var basePath = Path.Combine(Environment.CurrentDirectory, "AppBase");
         var input = "subfolder/../test.txt";
-        
+
         var result = SecurityHelper.GetSafePath(input, basePath);
-        
+
         Assert.NotNull(result);
         var expected = Path.GetFullPath(Path.Combine(basePath, "test.txt"));
         Assert.Equal(expected, result);

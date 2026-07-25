@@ -12,6 +12,7 @@ public class DiagCommandTests
     private sealed class FakeDiagnosticService : IDiagnosticService
     {
         public bool WasExportCalled { get; private set; }
+
         public Task<string?> ExportLogsAsync(CancellationToken cancellationToken = default)
         {
             WasExportCalled = true;
@@ -26,7 +27,7 @@ public class DiagCommandTests
         var fakeService = new FakeDiagnosticService();
         var command = new DiagCommand(fakeService);
         var settings = new GlobalSettings();
-        
+
         // Act
         var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
 

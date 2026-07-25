@@ -17,22 +17,22 @@ using Xunit;
 namespace CheckModsExtended.Tests.Services.Web;
 
 [Collection("Sequential")]
-public class ConfirmEndpointTests
+public sealed class ConfirmEndpointTests
 {
     private PendingConfirmation CreateTestConfirmation(string guid, int apiModId)
     {
         var mod = new Mod
         {
-            Local = new LocalModIdentity 
-            { 
-                Guid = guid, 
-                LocalName = "Test Mod", 
-                FilePath = "", 
-                IsServerMod = false, 
-                LocalAuthor = "Author", 
-                LocalVersion = "1.0.0" 
+            Local = new LocalModIdentity
+            {
+                Guid = guid,
+                LocalName = "Test Mod",
+                FilePath = "",
+                IsServerMod = false,
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
             },
-            Status = ModStatus.NeedsConfirmation
+            Status = ModStatus.NeedsConfirmation,
         };
         var apiMatch = new ModSearchResult(
             Id: apiModId,
@@ -58,42 +58,51 @@ public class ConfirmEndpointTests
         var pendingState = new PendingScanState();
         var conf = CreateTestConfirmation(guid, apiModId);
         pendingState.UpdateState([conf.OriginalMod], [conf]);
-        
+
         var confirmedStore = new FakeConfirmedMatchStore();
         var cacheService = new FakeScanCacheService();
         var launcher = new TestBrowserLauncher();
-        
+
         using var cts = new CancellationTokenSource();
-        var runTask = WebManagerHost.RunAsync(new string[0], cts.Token, services =>
-        {
-            services.AddSingleton<IPendingScanState>(pendingState);
-            services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
-            services.AddSingleton<IScanCacheService>(cacheService);
-            services.AddSingleton<IBrowserLauncher>(launcher);
-        });
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
 
         var url = await launcher.WaitForUrlAsync();
         using var client = new HttpClient();
-        
+
         var request = new ConfirmMatchRequest(guid, true);
         var response = await client.PostAsJsonAsync($"{url}/api/confirm", request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        
+
         var returnedModDto = await response.Content.ReadFromJsonAsync<ModDto>(
-            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModDto);
-            
+            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModDto
+        );
+
         Assert.NotNull(returnedModDto);
         Assert.False(returnedModDto.NeedsConfirmation);
         Assert.Equal(apiModId, returnedModDto.Id);
         Assert.Equal(UpdateStatus.Unknown.ToString(), returnedModDto.Status); // Note: mapper sets status string based on mod.Update.UpdateStatus which defaults to Unknown
-        
+
         var stateMod = pendingState.Mods.First();
         Assert.Equal(ModStatus.Verified, stateMod.Status);
         Assert.Equal(apiModId, stateMod.Api.ApiModId);
 
         cts.Cancel();
-        try { await runTask; } catch (System.OperationCanceledException) { }
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
     }
 
     [Fact]
@@ -104,34 +113,42 @@ public class ConfirmEndpointTests
         var pendingState = new PendingScanState();
         var conf = CreateTestConfirmation(guid, apiModId);
         pendingState.UpdateState([conf.OriginalMod], [conf]);
-        
+
         var confirmedStore = new FakeConfirmedMatchStore();
         var cacheService = new FakeScanCacheService();
         var launcher = new TestBrowserLauncher();
-        
+
         using var cts = new CancellationTokenSource();
-        var runTask = WebManagerHost.RunAsync(new string[0], cts.Token, services =>
-        {
-            services.AddSingleton<IPendingScanState>(pendingState);
-            services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
-            services.AddSingleton<IScanCacheService>(cacheService);
-            services.AddSingleton<IBrowserLauncher>(launcher);
-        });
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
 
         var url = await launcher.WaitForUrlAsync();
         using var client = new HttpClient();
-        
+
         var request = new ConfirmMatchRequest(guid, false);
         var response = await client.PostAsJsonAsync($"{url}/api/confirm", request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        
+
         var stateMod = pendingState.Mods.First();
         Assert.Equal(ModStatus.NoMatch, stateMod.Status);
         Assert.Null(stateMod.Api.ApiModId);
 
         cts.Cancel();
-        try { await runTask; } catch (System.OperationCanceledException) { }
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
     }
 
     [Fact]
@@ -142,34 +159,42 @@ public class ConfirmEndpointTests
         var pendingState = new PendingScanState();
         var conf = CreateTestConfirmation(guid, apiModId);
         pendingState.UpdateState([conf.OriginalMod], [conf]);
-        
+
         var confirmedStore = new FakeConfirmedMatchStore();
         var cacheService = new FakeScanCacheService();
         var launcher = new TestBrowserLauncher();
-        
+
         using var cts = new CancellationTokenSource();
-        var runTask = WebManagerHost.RunAsync(new string[0], cts.Token, services =>
-        {
-            services.AddSingleton<IPendingScanState>(pendingState);
-            services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
-            services.AddSingleton<IScanCacheService>(cacheService);
-            services.AddSingleton<IBrowserLauncher>(launcher);
-        });
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
 
         var url = await launcher.WaitForUrlAsync();
         using var client = new HttpClient();
-        
+
         var request = new ConfirmMatchRequest(guid, true);
         var response = await client.PostAsJsonAsync($"{url}/api/confirm", request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        
+
         // Assert that the store saved it
         Assert.True(confirmedStore.Matches.ContainsKey(guid));
         Assert.Equal(apiModId, confirmedStore.Matches[guid]);
 
         cts.Cancel();
-        try { await runTask; } catch (System.OperationCanceledException) { }
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
     }
 
     [Fact]
@@ -177,29 +202,37 @@ public class ConfirmEndpointTests
     {
         var pendingState = new PendingScanState();
         pendingState.UpdateState([], []);
-        
+
         var confirmedStore = new FakeConfirmedMatchStore();
         var cacheService = new FakeScanCacheService();
         var launcher = new TestBrowserLauncher();
-        
+
         using var cts = new CancellationTokenSource();
-        var runTask = WebManagerHost.RunAsync(new string[0], cts.Token, services =>
-        {
-            services.AddSingleton<IPendingScanState>(pendingState);
-            services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
-            services.AddSingleton<IScanCacheService>(cacheService);
-            services.AddSingleton<IBrowserLauncher>(launcher);
-        });
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
 
         var url = await launcher.WaitForUrlAsync();
         using var client = new HttpClient();
-        
+
         var request = new ConfirmMatchRequest("non-existent-guid", true);
         var response = await client.PostAsJsonAsync($"{url}/api/confirm", request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         cts.Cancel();
-        try { await runTask; } catch (System.OperationCanceledException) { }
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
     }
 }

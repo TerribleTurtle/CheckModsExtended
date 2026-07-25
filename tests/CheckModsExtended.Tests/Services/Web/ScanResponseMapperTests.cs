@@ -18,7 +18,7 @@ public class ScanResponseMapperTests
             Mods = new List<Mod>(),
             SptVersion = null,
             SptPath = "C:\\SPT",
-            MisplacedReport = null
+            MisplacedReport = null,
         };
 
         // Act
@@ -40,24 +40,15 @@ public class ScanResponseMapperTests
             Args = [],
             SptVersion = new SemanticVersioning.Version("3.9.0"),
             MisplacedReport = new MisplacedModReport(
-                new List<MisplacedMod>
-                {
-                    new MisplacedMod(false, "guid1", "BadMod", "1.0", "wrong/path")
-                },
+                new List<MisplacedMod> { new MisplacedMod(false, "guid1", "BadMod", "1.0", "wrong/path") },
                 new List<CrossInstalledDirectory>
                 {
                     new CrossInstalledDirectory(
                         "cross/dir",
-                        new List<MisplacedMod>
-                        {
-                            new MisplacedMod(true, "guid2", "CrossMod", "1.0", "cross/dir/mod")
-                        },
-                        new List<MisplacedMod>
-                        {
-                            new MisplacedMod(true, "guid2", "CrossMod", "1.0", "cross/dir/mod")
-                        },
+                        new List<MisplacedMod> { new MisplacedMod(true, "guid2", "CrossMod", "1.0", "cross/dir/mod") },
+                        new List<MisplacedMod> { new MisplacedMod(true, "guid2", "CrossMod", "1.0", "cross/dir/mod") },
                         true
-                    )
+                    ),
                 }
             ),
             Mods = new List<Mod>
@@ -71,13 +62,9 @@ public class ScanResponseMapperTests
                         LocalAuthor = "Author",
                         LocalVersion = "1.0.0",
                         IsServerMod = true,
-                        FilePath = "path/to/mod"
+                        FilePath = "path/to/mod",
                     },
-                    Api = new ForgeApiMetadata
-                    {
-                        ApiModId = 123,
-                        ApiUrl = "http://example.com"
-                    },
+                    Api = new ForgeApiMetadata { ApiModId = 123, ApiUrl = "http://example.com" },
                     Update = new ModUpdateState
                     {
                         LatestVersion = "2.0.0",
@@ -95,15 +82,15 @@ public class ScanResponseMapperTests
                                     RecommendedVersion = "1.0",
                                     InstallState = DependencyInstallState.NotInstalled,
                                     Conflict = false,
-                                    DownloadLink = "http://dl"
-                                }
+                                    DownloadLink = "http://dl",
+                                },
                             },
                             new List<DependencyChange>()
-                        )
+                        ),
                     },
-                    Status = ModStatus.Verified
-                }
-            }
+                    Status = ModStatus.Verified,
+                },
+            },
         };
 
         // Act
@@ -112,16 +99,16 @@ public class ScanResponseMapperTests
         // Assert
         Assert.NotNull(result);
         Assert.Equal("3.9.0", result.SptVersion);
-        
+
         Assert.NotNull(result.MisplacedMods);
         Assert.Single(result.MisplacedMods.WrongFolder);
         Assert.Equal("BadMod", result.MisplacedMods.WrongFolder[0].Name);
-        
+
         Assert.Single(result.MisplacedMods.CrossInstalled);
         Assert.Equal("cross/dir", result.MisplacedMods.CrossInstalled[0].Directory);
         Assert.Single(result.MisplacedMods.CrossInstalled[0].Mods);
         Assert.True(result.MisplacedMods.CrossInstalled[0].Ambiguous);
-        
+
         Assert.Single(result.Mods);
         var mappedMod = result.Mods[0];
         Assert.Equal(123, mappedMod.Id);
@@ -144,19 +131,39 @@ public class ScanResponseMapperTests
         // Arrange
         var mod = new Mod
         {
-            Local = new LocalModIdentity { Guid = "needs-guid", LocalName = "NeedsName", FilePath = "package.json", IsServerMod = true, LocalAuthor = "author", LocalVersion = "1.0.0" },
+            Local = new LocalModIdentity
+            {
+                Guid = "needs-guid",
+                LocalName = "NeedsName",
+                FilePath = "package.json",
+                IsServerMod = true,
+                LocalAuthor = "author",
+                LocalVersion = "1.0.0",
+            },
             Status = ModStatus.NeedsConfirmation,
             Api = new ForgeApiMetadata(),
-            Update = new ModUpdateState()
+            Update = new ModUpdateState(),
         };
-        var apiMatch = new ModSearchResult(555, null, "CandName", "cand-slug", null, null, 0, null, null, new ModAuthor(0, "CandAuthor", null), null);
+        var apiMatch = new ModSearchResult(
+            555,
+            null,
+            "CandName",
+            "cand-slug",
+            null,
+            null,
+            0,
+            null,
+            null,
+            new ModAuthor(0, "CandAuthor", null),
+            null
+        );
         var pending = new PendingConfirmation(mod, apiMatch, 85);
-        
+
         var context = new UpdateWorkflowContext
         {
             Args = [],
             Mods = new List<Mod> { mod },
-            PendingConfirmations = new List<PendingConfirmation> { pending }
+            PendingConfirmations = new List<PendingConfirmation> { pending },
         };
 
         // Act
@@ -179,20 +186,40 @@ public class ScanResponseMapperTests
         // Arrange
         var mod = new Mod
         {
-            Local = new LocalModIdentity { Guid = "needs-guid", LocalName = "NeedsName", FilePath = "package.json", IsServerMod = true, LocalAuthor = "author", LocalVersion = "1.0.0" },
+            Local = new LocalModIdentity
+            {
+                Guid = "needs-guid",
+                LocalName = "NeedsName",
+                FilePath = "package.json",
+                IsServerMod = true,
+                LocalAuthor = "author",
+                LocalVersion = "1.0.0",
+            },
             Status = ModStatus.NeedsConfirmation,
             Api = new ForgeApiMetadata(),
-            Update = new ModUpdateState()
+            Update = new ModUpdateState(),
         };
-        var apiMatch = new ModSearchResult(555, null, "CandName", "cand-slug", null, null, 0, null, null, new ModAuthor(0, "CandAuthor", null), null);
+        var apiMatch = new ModSearchResult(
+            555,
+            null,
+            "CandName",
+            "cand-slug",
+            null,
+            null,
+            0,
+            null,
+            null,
+            new ModAuthor(0, "CandAuthor", null),
+            null
+        );
         var pending = new PendingConfirmation(mod, apiMatch, 85);
         var pending2 = new PendingConfirmation(mod, apiMatch, 80);
-        
+
         var context = new UpdateWorkflowContext
         {
             Args = [],
             Mods = new List<Mod> { mod },
-            PendingConfirmations = new List<PendingConfirmation> { pending, pending2 }
+            PendingConfirmations = new List<PendingConfirmation> { pending, pending2 },
         };
 
         // Act
@@ -208,17 +235,25 @@ public class ScanResponseMapperTests
         // Arrange
         var mod = new Mod
         {
-            Local = new LocalModIdentity { Guid = "normal-guid", LocalName = "NormalName", FilePath = "package.json", IsServerMod = true, LocalAuthor = "author", LocalVersion = "1.0.0" },
+            Local = new LocalModIdentity
+            {
+                Guid = "normal-guid",
+                LocalName = "NormalName",
+                FilePath = "package.json",
+                IsServerMod = true,
+                LocalAuthor = "author",
+                LocalVersion = "1.0.0",
+            },
             Status = ModStatus.Verified,
             Api = new ForgeApiMetadata(),
-            Update = new ModUpdateState()
+            Update = new ModUpdateState(),
         };
-        
+
         var context = new UpdateWorkflowContext
         {
             Args = [],
             Mods = new List<Mod> { mod },
-            PendingConfirmations = new List<PendingConfirmation>()
+            PendingConfirmations = new List<PendingConfirmation>(),
         };
 
         // Act

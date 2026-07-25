@@ -113,7 +113,7 @@ public sealed class IgnoredUpdateStore(
     )
     {
         await LoadAsync(cancellationToken);
-        
+
         var key = MakeKey(apiModId, localVersion, latestVersion);
         var exactMatch = _cache?.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase));
         if (exactMatch is not null)
@@ -121,10 +121,10 @@ public sealed class IgnoredUpdateStore(
             return exactMatch;
         }
 
-        return _cache?.FirstOrDefault(x => 
-            x.ApiModId == apiModId &&
-            SemVer.AreVersionsEquivalent(x.LocalVersion, localVersion) &&
-            SemVer.AreVersionsEquivalent(x.IgnoredLatestVersion, latestVersion)
+        return _cache?.FirstOrDefault(x =>
+            x.ApiModId == apiModId
+            && SemVer.AreVersionsEquivalent(x.LocalVersion, localVersion)
+            && SemVer.AreVersionsEquivalent(x.IgnoredLatestVersion, latestVersion)
         );
     }
 

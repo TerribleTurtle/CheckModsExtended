@@ -7,8 +7,8 @@ using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Pipeline.Steps;
 using CheckModsExtended.Tests.Fakes;
 using SemanticVersioning;
-using Version = SemanticVersioning.Version;
 using Xunit;
+using Version = SemanticVersioning.Version;
 
 namespace CheckModsExtended.Tests.Pipeline.Steps;
 
@@ -26,8 +26,22 @@ public class MatchModsWithApiStepTests
         var context = new UpdateWorkflowContext
         {
             Args = [],
-            Mods = new List<Mod> { new Mod { Local = new LocalModIdentity { Guid = "test", FilePath = "t", IsServerMod = false, LocalName = "t", LocalAuthor = "t", LocalVersion = "1" } } },
-            SptVersion = new Version("3.9.0")
+            Mods = new List<Mod>
+            {
+                new Mod
+                {
+                    Local = new LocalModIdentity
+                    {
+                        Guid = "test",
+                        FilePath = "t",
+                        IsServerMod = false,
+                        LocalName = "t",
+                        LocalAuthor = "t",
+                        LocalVersion = "1",
+                    },
+                },
+            },
+            SptVersion = new Version("3.9.0"),
         };
 
         await step.ExecuteAsync(context, CancellationToken.None);
@@ -38,13 +52,25 @@ public class MatchModsWithApiStepTests
     [Fact]
     public async Task ExecuteAsync_sets_pending_confirmations_on_context()
     {
-        var mod = new Mod { Local = new LocalModIdentity { Guid = "test", FilePath = "t", IsServerMod = false, LocalName = "t", LocalAuthor = "t", LocalVersion = "1" } };
-        var pendingConfirmation = new PendingConfirmation(mod, new ModSearchResult(1, null, "Api Mod", "api-mod", null, null, 0, null, "url", null, null), 50);
-
-        var service = new FakeModMatchingService
+        var mod = new Mod
         {
-            PendingConfirmationsToReturn = { pendingConfirmation }
+            Local = new LocalModIdentity
+            {
+                Guid = "test",
+                FilePath = "t",
+                IsServerMod = false,
+                LocalName = "t",
+                LocalAuthor = "t",
+                LocalVersion = "1",
+            },
         };
+        var pendingConfirmation = new PendingConfirmation(
+            mod,
+            new ModSearchResult(1, null, "Api Mod", "api-mod", null, null, 0, null, "url", null, null),
+            50
+        );
+
+        var service = new FakeModMatchingService { PendingConfirmationsToReturn = { pendingConfirmation } };
         var reporter = new FakeModCheckReporter();
         var logger = new FakeLogger<MatchModsWithApiStep>();
         var step = new MatchModsWithApiStep(service, reporter, logger);
@@ -53,7 +79,7 @@ public class MatchModsWithApiStepTests
         {
             Args = [],
             Mods = new List<Mod> { mod },
-            SptVersion = new Version("3.9.0")
+            SptVersion = new Version("3.9.0"),
         };
 
         await step.ExecuteAsync(context, CancellationToken.None);

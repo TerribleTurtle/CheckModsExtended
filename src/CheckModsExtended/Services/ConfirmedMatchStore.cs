@@ -20,12 +20,9 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
     private readonly ILogger<ConfirmedMatchStore> _logger;
     private readonly string _resolvedFilePath;
     private readonly SemaphoreSlim _lock = new(1, 1);
-    private IReadOnlyDictionary<string, int>? _cachedConfirmedMatches;
+    private volatile IReadOnlyDictionary<string, int>? _cachedConfirmedMatches;
 
-    public ConfirmedMatchStore(
-        IFileSystem fileSystem,
-        ILogger<ConfirmedMatchStore> logger,
-        IOptions<AppPaths> appPaths)
+    public ConfirmedMatchStore(IFileSystem fileSystem, ILogger<ConfirmedMatchStore> logger, IOptions<AppPaths> appPaths)
     {
         _fileSystem = fileSystem;
         _logger = logger;
@@ -55,16 +52,19 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
             }
 
             var json = await _fileSystem.ReadAllTextAsync(_resolvedFilePath, cancellationToken);
-            _cachedConfirmedMatches = JsonSerializer.Deserialize(
-                json,
-                CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32
-            ) ?? new Dictionary<string, int>();
+            _cachedConfirmedMatches =
+                JsonSerializer.Deserialize(json, CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32)
+                ?? new Dictionary<string, int>();
 
             return _cachedConfirmedMatches;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            _logger.LogWarning(ex, "Could not read confirmed matches file at {Path}; treating as empty", _resolvedFilePath);
+            _logger.LogWarning(
+                ex,
+                "Could not read confirmed matches file at {Path}; treating as empty",
+                _resolvedFilePath
+            );
             _cachedConfirmedMatches = new Dictionary<string, int>();
             return _cachedConfirmedMatches;
         }
@@ -75,13 +75,17 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task SaveConfirmationAsync(string localGuid, int apiModId, CancellationToken cancellationToken = default)
+    public async Task SaveConfirmationAsync(
+        string localGuid,
+        int apiModId,
+        CancellationToken cancellationToken = default
+    )
     {
         await _lock.WaitAsync(cancellationToken);
         try
         {
             var matches = new Dictionary<string, int>();
-            
+
             if (_cachedConfirmedMatches != null)
             {
                 foreach (var kvp in _cachedConfirmedMatches)
@@ -108,12 +112,15 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
                 {
-                    _logger.LogWarning(ex, "Could not read confirmed matches file at {Path} before saving; overwriting", _resolvedFilePath);
+                    _logger.LogWarning(
+                        ex,
+                        "Could not read confirmed matches file at {Path} before saving; overwriting",
+                        _resolvedFilePath
+                    );
                 }
             }
 
             matches[localGuid] = apiModId;
-            _cachedConfirmedMatches = matches;
 
             var directory = Path.GetDirectoryName(_resolvedFilePath);
             if (!string.IsNullOrEmpty(directory))
@@ -129,6 +136,8 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
             var tempPath = _resolvedFilePath + ".tmp";
             await _fileSystem.WriteAllTextAsync(tempPath, outJson, cancellationToken);
             _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
+
+            _cachedConfirmedMatches = matches;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

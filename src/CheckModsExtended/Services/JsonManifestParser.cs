@@ -11,13 +11,13 @@ namespace CheckModsExtended.Services;
 [Injectable(InjectionType.Transient)]
 public class JsonManifestParser(IFileSystem fileSystem) : IJsonManifestParser
 {
-    public async Task<ServerModManifestInfo?> ParseServerModManifestAsync(string packagePath, CancellationToken cancellationToken = default)
+    public async Task<ServerModManifestInfo?> ParseServerModManifestAsync(
+        string packagePath,
+        CancellationToken cancellationToken = default
+    )
     {
         using var packageStream = fileSystem.OpenRead(packagePath);
-        using var packageDocument = await JsonDocument.ParseAsync(
-            packageStream,
-            cancellationToken: cancellationToken
-        );
+        using var packageDocument = await JsonDocument.ParseAsync(packageStream, cancellationToken: cancellationToken);
         var root = packageDocument.RootElement;
 
         var name = GetStringPropertyFromJson(root, "name");
@@ -44,4 +44,3 @@ public class JsonManifestParser(IFileSystem fileSystem) : IJsonManifestParser
         };
     }
 }
-

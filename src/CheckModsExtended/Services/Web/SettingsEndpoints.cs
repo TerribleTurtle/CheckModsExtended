@@ -27,7 +27,10 @@ public static class SettingsEndpoints
         api.MapPost("/settings", PostSettingsAsync);
     }
 
-    private static async Task<IResult> GetSettingsAsync([FromServices] ISettingsService settingsService, CancellationToken token)
+    private static async Task<IResult> GetSettingsAsync(
+        [FromServices] ISettingsService settingsService,
+        CancellationToken token
+    )
     {
         try
         {
@@ -40,13 +43,17 @@ public static class SettingsEndpoints
         }
     }
 
-    private static async Task<IResult> PostSettingsAsync(HttpRequest request, [FromServices] ISettingsService settingsService, CancellationToken token)
+    private static async Task<IResult> PostSettingsAsync(
+        HttpRequest request,
+        [FromServices] ISettingsService settingsService,
+        CancellationToken token
+    )
     {
         try
         {
             using StreamReader reader = new StreamReader(request.Body);
             string content = await reader.ReadToEndAsync(token);
-            
+
             OneOf<MessageResponse, ApiError> result = await settingsService.UpdateSettingsAsync(content, token);
 
             return result.Match(

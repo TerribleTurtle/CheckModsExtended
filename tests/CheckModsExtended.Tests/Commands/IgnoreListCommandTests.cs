@@ -2,11 +2,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Commands;
 using CheckModsExtended.Tests.Fakes;
-using Spectre.Console.Cli;
-using Xunit;
-using Microsoft.Extensions.DependencyInjection;
 using CheckModsExtended.Utils;
+using Microsoft.Extensions.DependencyInjection;
+using Spectre.Console.Cli;
 using Spectre.Console.Testing;
+using Xunit;
 
 namespace CheckModsExtended.Tests.Commands;
 
@@ -17,7 +17,7 @@ public class IgnoreListCommandTests
     {
         var store = new FakeIgnoredUpdateStore();
         var reporter = new FakeModCheckReporter();
-        
+
         var services = new ServiceCollection();
         services.AddSingleton<CheckModsExtended.Services.Interfaces.IIgnoredUpdateStore>(store);
         services.AddSingleton<CheckModsExtended.Services.Interfaces.IModCheckReporter>(reporter);

@@ -17,13 +17,24 @@ public class ApplyIgnoredUpdatesStepTests
     public async Task ExecuteAsync_AppliesIgnoredUpdates_MutatesContext()
     {
         var ignoredUpdateStore = new FakeIgnoredUpdateStore();
-        var mod = new Mod 
-        { 
-            Local = new LocalModIdentity { Guid = "test", FilePath = "test", IsServerMod = false, LocalName = "test", LocalAuthor = "test", LocalVersion = "1.0.0" },
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "test",
+                FilePath = "test",
+                IsServerMod = false,
+                LocalName = "test",
+                LocalAuthor = "test",
+                LocalVersion = "1.0.0",
+            },
             Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpdateAvailable, LatestVersion = "2.0.0" },
-            Api = new ForgeApiMetadata { ApiModId = 123 }
+            Api = new ForgeApiMetadata { ApiModId = 123 },
         };
-        ignoredUpdateStore.Store = new List<IgnoredUpdate> { new IgnoredUpdate(123, "1.0.0", "2.0.0", "test", "test", IgnoreSource.User, null) };
+        ignoredUpdateStore.Store = new List<IgnoredUpdate>
+        {
+            new IgnoredUpdate(123, "1.0.0", "2.0.0", "test", "test", IgnoreSource.User, null),
+        };
 
         var orchestrationService = new UpdateOrchestrationService(
             new FakeSptInstallationService(),
@@ -38,7 +49,7 @@ public class ApplyIgnoredUpdatesStepTests
         var context = new UpdateWorkflowContext
         {
             Args = [],
-            Mods = new List<Mod> { mod }
+            Mods = new List<Mod> { mod },
         };
 
         await step.ExecuteAsync(context, CancellationToken.None);

@@ -40,7 +40,7 @@ public class WebProgressTrackerTests
 
         // Act & Assert
         var iterator = tracker.SubscribeAsync(cts.Token).GetAsyncEnumerator(cts.Token);
-        
+
         // Initial state
         await iterator.MoveNextAsync();
         Assert.Equal(string.Empty, iterator.Current.Text);
@@ -61,4 +61,3 @@ public class WebProgressTrackerTests
         cts.Cancel();
     }
 }
-

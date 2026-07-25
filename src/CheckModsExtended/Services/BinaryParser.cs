@@ -58,7 +58,9 @@ public class BinaryParser(IFileSystem fileSystem) : IBinaryParser
         return null;
     }
 
-    public (BepInPluginAttribute? Plugin, string? AssemblyName, HashSet<string>? ReferencedNames) ReadPluginDllInfo(string dllPath)
+    public (BepInPluginAttribute? Plugin, string? AssemblyName, HashSet<string>? ReferencedNames) ReadPluginDllInfo(
+        string dllPath
+    )
     {
         var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         ModuleDefinition module;

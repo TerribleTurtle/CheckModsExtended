@@ -14,9 +14,7 @@ public sealed record StatusResponse(
 /// <summary>
 /// Response returned from the local scan API endpoint.
 /// </summary>
-public sealed record LocalScanResponse(
-    List<ModDto> Mods
-);
+public sealed record LocalScanResponse(List<ModDto> Mods);
 
 /// <summary>
 /// Response returned from the scan API endpoint.
@@ -31,7 +29,16 @@ public sealed record ScanResponse(
 /// <summary>
 /// Represents a required or removed dependency for a mod update.
 /// </summary>
-public sealed record DependencyChangeDto(int ModId, string Slug, string Name, string RecommendedVersion, string? InstalledVersion, string InstallState, bool Conflict, string? DownloadLink);
+public sealed record DependencyChangeDto(
+    int ModId,
+    string Slug,
+    string Name,
+    string RecommendedVersion,
+    string? InstalledVersion,
+    string InstallState,
+    bool Conflict,
+    string? DownloadLink
+);
 
 /// <summary>
 /// Represents a mod that is blocking an update.
@@ -78,11 +85,7 @@ public sealed record ModDto(
 
 public sealed record MisplacedModDto(string Name, string Version, string FilePath, bool IsServerMod);
 
-public sealed record CrossInstalledDirectoryDto(
-    string Directory,
-    IReadOnlyList<MisplacedModDto> Mods,
-    bool Ambiguous
-);
+public sealed record CrossInstalledDirectoryDto(string Directory, IReadOnlyList<MisplacedModDto> Mods, bool Ambiguous);
 
 public sealed record MisplacedModReportDto(
     IReadOnlyList<MisplacedModDto> WrongFolder,

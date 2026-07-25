@@ -102,9 +102,10 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
             var latestVersionDisplay = FormatVersionDisplay(mod);
             var nameDisplay = UiFormattingUtility.FormatModLink(displayName, mod.Api.ApiUrl);
 
-            var typeDisplay = mod.Local.PairedComponentPath != null
-                ? "[green]Server[/] & [cyan]Client[/]"
-                : (mod.Local.IsServerMod ? "[green]Server[/]" : "[cyan]Client[/]");
+            var typeDisplay =
+                mod.Local.PairedComponentPath != null
+                    ? "[green]Server[/] & [cyan]Client[/]"
+                    : (mod.Local.IsServerMod ? "[green]Server[/]" : "[cyan]Client[/]");
 
             table.AddRow(
                 nameDisplay,
@@ -233,17 +234,11 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
             .AddColumn("[white]Current Version[/]")
             .AddColumn("[white]Latest Version[/]");
 
-        var sortedMods = mods
-            .OrderBy(m => GetDtoStatusSortScore(m.Status, m.IsIgnored))
-            .ThenBy(m => m.Name)
-            .ToList();
+        var sortedMods = mods.OrderBy(m => GetDtoStatusSortScore(m.Status, m.IsIgnored)).ThenBy(m => m.Name).ToList();
 
         foreach (var mod in sortedMods)
         {
-            var (displayName, displayAuthor) = UiFormattingUtility.FormatModDisplayStrings(
-                mod.Name,
-                mod.Author
-            );
+            var (displayName, displayAuthor) = UiFormattingUtility.FormatModDisplayStrings(mod.Name, mod.Author);
 
             var latestVersionDisplay = mod.Status switch
             {
@@ -251,7 +246,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
                 "UpdateAvailable" => $"[red]{mod.LatestVersion?.EscapeMarkup()}[/]",
                 "UpdateBlocked" => $"[darkorange]{mod.LatestVersion?.EscapeMarkup()}[/]",
                 "NewerInstalled" => $"[blue]{mod.LatestVersion?.EscapeMarkup()}[/]",
-                _ => mod.LatestVersion?.EscapeMarkup() ?? "[grey]Unknown[/]"
+                _ => mod.LatestVersion?.EscapeMarkup() ?? "[grey]Unknown[/]",
             };
 
             if (mod.IsIgnored)
@@ -300,7 +295,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
             {
                 IgnoreSource.User => $"[grey]{latestVersion.EscapeMarkup()} (Ignored by You)[/]",
                 IgnoreSource.Remote => $"[grey]{latestVersion.EscapeMarkup()} (Ignored by Community)[/]",
-                _ => $"[grey]{latestVersion.EscapeMarkup()} (ignored)[/]"
+                _ => $"[grey]{latestVersion.EscapeMarkup()} (ignored)[/]",
             };
         }
 
@@ -390,7 +385,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
             UpdateStatus.UpToDate => 3,
             UpdateStatus.NoVersionsFound => 4,
             UpdateStatus.Unknown => 5,
-            _ => 9
+            _ => 9,
         };
     }
 
@@ -411,7 +406,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
             "NoVersionsFound" => 5,
             "Error" => 6,
             "Unknown" => 7,
-            _ => 9
+            _ => 9,
         };
     }
 }

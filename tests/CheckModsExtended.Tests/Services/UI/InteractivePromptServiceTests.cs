@@ -24,7 +24,7 @@ public class InteractivePromptServiceTests
             IsServerMod = false,
             LocalName = "Test",
             LocalAuthor = "TestAuthor",
-            LocalVersion = "1.0.0"
+            LocalVersion = "1.0.0",
         };
     }
 
@@ -50,9 +50,21 @@ public class InteractivePromptServiceTests
         var service = CreateService();
         var candidates = new List<Mod>
         {
-            new Mod { Local = CreateDummyLocal(), Api = new ForgeApiMetadata { ApiModId = 1 } },
-            new Mod { Local = CreateDummyLocal(), Api = new ForgeApiMetadata { ApiModId = 2 } },
-            new Mod { Local = CreateDummyLocal(), Api = new ForgeApiMetadata { ApiModId = 3 } }
+            new Mod
+            {
+                Local = CreateDummyLocal(),
+                Api = new ForgeApiMetadata { ApiModId = 1 },
+            },
+            new Mod
+            {
+                Local = CreateDummyLocal(),
+                Api = new ForgeApiMetadata { ApiModId = 2 },
+            },
+            new Mod
+            {
+                Local = CreateDummyLocal(),
+                Api = new ForgeApiMetadata { ApiModId = 3 },
+            },
         };
         var preIgnored = new HashSet<int> { 1, 3 };
 

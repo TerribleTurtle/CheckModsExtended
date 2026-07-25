@@ -83,7 +83,10 @@ public static class SemVer
         }
 
         // Try SemanticVersioning if System.Version fails (handles 1.0.0-beta)
-        if (SemanticVersioning.Version.TryParse(aClean, out var sva) && SemanticVersioning.Version.TryParse(bClean, out var svb))
+        if (
+            SemanticVersioning.Version.TryParse(aClean, out var sva)
+            && SemanticVersioning.Version.TryParse(bClean, out var svb)
+        )
         {
             return sva == svb;
         }

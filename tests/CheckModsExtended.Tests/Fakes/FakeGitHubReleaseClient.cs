@@ -16,7 +16,11 @@ public sealed class FakeGitHubReleaseClient : IGitHubReleaseClient
 
     public Func<string, string, (string? Version, string? Url)>? OnGetLatestReleaseVersionAsync;
 
-    public Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(string owner, string repo, CancellationToken token = default)
+    public Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(
+        string owner,
+        string repo,
+        CancellationToken token = default
+    )
     {
         if (OnGetLatestReleaseVersionAsync != null)
         {

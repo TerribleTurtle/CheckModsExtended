@@ -11,11 +11,18 @@ namespace CheckModsExtended.Tests.Pipeline.Steps;
 
 public class MaybeFetchRemoteIgnoresStepTests
 {
-    private sealed class FakeOptionsSnapshot<T> : IOptionsSnapshot<T> where T : class
+    private sealed class FakeOptionsSnapshot<T> : IOptionsSnapshot<T>
+        where T : class
     {
         private readonly T _value;
-        public FakeOptionsSnapshot(T value) { _value = value; }
+
+        public FakeOptionsSnapshot(T value)
+        {
+            _value = value;
+        }
+
         public T Value => _value;
+
         public T Get(string? name) => _value;
     }
 
@@ -33,7 +40,7 @@ public class MaybeFetchRemoteIgnoresStepTests
         var context = new UpdateWorkflowContext { Args = [] };
 
         await step.ExecuteAsync(context, CancellationToken.None);
-        
-        Assert.NotNull(context); 
+
+        Assert.NotNull(context);
     }
 }

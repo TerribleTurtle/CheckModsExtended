@@ -46,18 +46,18 @@ public sealed class Program
     /// runs the application, and handles any unhandled exceptions globally.
     /// </summary>
     /// <param name="args">
-    /// Command line arguments passed to the application. 
-    /// 
+    /// Command line arguments passed to the application.
+    ///
     /// Global Options:
     ///   -v, --verbose           Enables verbose logging output.
     ///   -d, --debug             Enables debug logging output, including full stack traces.
     ///   -y, --no-prompt         Runs in headless mode, skipping interactive prompts and inferring defaults.
     ///   -f, --format <TYPE>     Sets the output format (table, json, csv). Defaults to table.
-    /// 
+    ///
     /// Execution Modes:
     ///   gui [args]              Launches the local web UI dashboard. If specified, this must be the first argument.
     ///   cli [args]              Explicitly runs the application in CLI mode.
-    /// 
+    ///
     /// Commands:
     ///   [SptPath]               (Default Command) Checks for mod updates in the specified SPT path (or current directory).
     ///   list [SptPath]          Lists locally installed mods without checking for updates.
@@ -134,9 +134,10 @@ public sealed class Program
 
             if (runGui)
             {
-                var webArgs = args.Length > 0 && args[0].Equals("gui", StringComparison.OrdinalIgnoreCase) 
-                    ? args.Skip(1).ToArray() 
-                    : args;
+                var webArgs =
+                    args.Length > 0 && args[0].Equals("gui", StringComparison.OrdinalIgnoreCase)
+                        ? args.Skip(1).ToArray()
+                        : args;
                 await WebManagerHost.RunAsync(webArgs, CancellationToken);
             }
             else
@@ -178,7 +179,9 @@ public sealed class Program
                             ignore.SetDescription("Manage the ignored updates list.");
                             ignore.AddCommand<IgnoreListCommand>("list").WithDescription("List all ignored updates.");
                             ignore.AddCommand<IgnoreAddCommand>("add").WithDescription("Manually ignore an update.");
-                            ignore.AddCommand<IgnoreRemoveCommand>("remove").WithDescription("Remove an ignored update.");
+                            ignore
+                                .AddCommand<IgnoreRemoveCommand>("remove")
+                                .WithDescription("Remove an ignored update.");
                         }
                     );
 

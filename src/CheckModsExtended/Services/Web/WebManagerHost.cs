@@ -88,7 +88,11 @@ public static class WebManagerHost
     /// <summary>
     /// Starts the Web UI and blocks until the application exits.
     /// </summary>
-    public static async Task RunAsync(string[] args, CancellationToken cancellationToken, Action<IServiceCollection>? configureTestServices = null)
+    public static async Task RunAsync(
+        string[] args,
+        CancellationToken cancellationToken,
+        Action<IServiceCollection>? configureTestServices = null
+    )
     {
         AnsiConsole.MarkupLine("[grey]Starting CheckModsExtended Web Manager...[/]");
 
@@ -98,7 +102,8 @@ public static class WebManagerHost
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
-            var serverAddresses = server.Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>();
+            var serverAddresses =
+                server.Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>();
             string actualUrl = serverAddresses?.Addresses.FirstOrDefault() ?? $"http://127.0.0.1:{BasePort}";
 
             if (args.Contains("--from-cli"))

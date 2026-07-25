@@ -20,16 +20,25 @@ public class CheckModDependenciesStepTests
         var logger = new FakeLogger<CheckModDependenciesStep>();
         var step = new CheckModDependenciesStep(dependencyService, reporter, logger);
 
-        var mod = new Mod { 
-            Status = ModStatus.Verified, 
-            Local = new LocalModIdentity { Guid = "test", FilePath = "t", IsServerMod = false, LocalName = "t", LocalAuthor = "t", LocalVersion = "1" },
-            Api = new ForgeApiMetadata { ApiModId = 123 }
+        var mod = new Mod
+        {
+            Status = ModStatus.Verified,
+            Local = new LocalModIdentity
+            {
+                Guid = "test",
+                FilePath = "t",
+                IsServerMod = false,
+                LocalName = "t",
+                LocalAuthor = "t",
+                LocalVersion = "1",
+            },
+            Api = new ForgeApiMetadata { ApiModId = 123 },
         };
 
         var context = new UpdateWorkflowContext
         {
             Args = [],
-            Mods = new List<Mod> { mod }
+            Mods = new List<Mod> { mod },
         };
 
         await step.ExecuteAsync(context, CancellationToken.None);

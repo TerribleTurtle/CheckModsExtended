@@ -65,7 +65,7 @@ public sealed class TextRenderer : ITextRenderer
         AnsiConsole.MarkupLine($"[yellow]{text.EscapeMarkup()}[/]");
     }
 
-        public void ApiError(CheckModsExtended.Models.ApiError error)
+    public void ApiError(CheckModsExtended.Models.ApiError error)
     {
         if (error.StatusCode == 429)
         {

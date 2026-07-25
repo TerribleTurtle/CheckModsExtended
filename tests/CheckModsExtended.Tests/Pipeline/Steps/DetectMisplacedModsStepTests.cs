@@ -21,11 +21,7 @@ public class DetectMisplacedModsStepTests
         var logger = new FakeLogger<DetectMisplacedModsStep>();
         var step = new DetectMisplacedModsStep(modScannerService, reporter, logger);
 
-        var context = new UpdateWorkflowContext
-        {
-            Args = [],
-            SptPath = "C:\\SPT"
-        };
+        var context = new UpdateWorkflowContext { Args = [], SptPath = "C:\\SPT" };
 
         await step.ExecuteAsync(context, CancellationToken.None);
 

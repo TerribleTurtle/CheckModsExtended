@@ -10,7 +10,8 @@ using Microsoft.Extensions.Logging;
 
 namespace CheckModsExtended.Services;
 
-public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubReleaseClient> logger) : IGitHubReleaseClient
+public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubReleaseClient> logger)
+    : IGitHubReleaseClient
 {
     internal sealed record GitHubReleaseResponse(
         [property: JsonPropertyName("tag_name")] string? TagName,
@@ -30,8 +31,10 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
             return null;
         }
 
-        if (!Uri.TryCreate(sourceCodeUrl, UriKind.Absolute, out var uri) ||
-            !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        if (
+            !Uri.TryCreate(sourceCodeUrl, UriKind.Absolute, out var uri)
+            || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+        )
         {
             return null;
         }
@@ -72,7 +75,8 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
 
             var release = await response.Content.ReadFromJsonAsync(
                 CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.GitHubReleaseResponse,
-                cancellationToken: token);
+                cancellationToken: token
+            );
             if (release?.Assets == null)
             {
                 return null;
@@ -80,10 +84,13 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
 
             // Find an asset that looks like an archive
             var asset = release.Assets.FirstOrDefault(a =>
-                !string.IsNullOrWhiteSpace(a.Name) &&
-                (a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
-                 a.Name.EndsWith(".7z", StringComparison.OrdinalIgnoreCase) ||
-                 a.Name.EndsWith(".rar", StringComparison.OrdinalIgnoreCase)));
+                !string.IsNullOrWhiteSpace(a.Name)
+                && (
+                    a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                    || a.Name.EndsWith(".7z", StringComparison.OrdinalIgnoreCase)
+                    || a.Name.EndsWith(".rar", StringComparison.OrdinalIgnoreCase)
+                )
+            );
 
             return asset?.BrowserDownloadUrl;
         }
@@ -99,7 +106,11 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
         }
     }
 
-    public async Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(string owner, string repo, CancellationToken token = default)
+    public async Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(
+        string owner,
+        string repo,
+        CancellationToken token = default
+    )
     {
         var apiUrl = $"https://api.github.com/repos/{owner}/{repo}/releases/latest";
 
@@ -123,7 +134,8 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
 
             var release = await response.Content.ReadFromJsonAsync(
                 CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.GitHubReleaseResponse,
-                cancellationToken: token);
+                cancellationToken: token
+            );
 
             if (release == null)
             {

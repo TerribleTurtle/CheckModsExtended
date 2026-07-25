@@ -82,6 +82,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICacheManager, CacheManager>();
         services.AddSingleton<IScanCacheService, ScanCacheService>();
         services.AddSingleton<IIgnoredUpdateStore, IgnoredUpdateStore>();
+        services.AddSingleton<IConfirmedMatchStore, ConfirmedMatchStore>();
         services.AddSingleton<IPluginScanCache, PluginScanCache>();
 
         // Parsers
@@ -161,10 +162,9 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IWorkflowStep, CacheResultsStep>();
         services.AddTransient<IWorkflowStep, DisplayResultsStep>();
 
-                var handler = new SPTarkov.DI.DependencyInjectionHandler(services);
+        var handler = new SPTarkov.DI.DependencyInjectionHandler(services);
         handler.AddInjectableTypesFromAssembly(typeof(ServiceCollectionExtensions).Assembly);
         handler.InjectAll();
         return services;
     }
 }
-

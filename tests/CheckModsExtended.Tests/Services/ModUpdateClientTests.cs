@@ -19,7 +19,8 @@ public sealed class ModUpdateClientTests
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken
+        )
         {
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
         }
@@ -36,7 +37,8 @@ public sealed class ModUpdateClientTests
     [Fact]
     public async Task GetModUpdatesAsync_ReturnsData_OnSuccess()
     {
-        var body = @"{""success"":true,""data"":{""updates"":[{""current_version"":{""mod_id"":1,""version"":""1.0.0""}}]}}";
+        var body =
+            @"{""success"":true,""data"":{""updates"":[{""current_version"":{""mod_id"":1,""version"":""1.0.0""}}]}}";
         var client = CreateClient(HttpStatusCode.OK, body);
 
         var sptVersion = SemanticVersioning.Version.Parse("3.8.0");
@@ -81,4 +83,3 @@ public sealed class ModUpdateClientTests
         Assert.True(result.IsT1);
     }
 }
-

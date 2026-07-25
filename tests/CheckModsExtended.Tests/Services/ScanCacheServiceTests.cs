@@ -21,11 +21,7 @@ public class ScanCacheServiceTests
     {
         _fileSystem = new FakeFileSystem();
         var options = Options.Create(new AppPaths { AppDataDirectory = "C:\\AppData" });
-        _service = new ScanCacheService(
-            _fileSystem,
-            NullLogger<ScanCacheService>.Instance,
-            options
-        );
+        _service = new ScanCacheService(_fileSystem, NullLogger<ScanCacheService>.Instance, options);
     }
 
     [Fact]
@@ -71,7 +67,7 @@ public class ScanCacheServiceTests
         _fileSystem.UnauthorizedPaths.Add("C:\\AppData\\scan_cache.json.tmp");
         var response = new ScanResponse(new List<ModDto>(), null, "3.8.0");
         var record = new ScanCacheRecord(TimeProvider.System.GetUtcNow(), null, response);
-        
+
         // Should not throw
         await _service.SaveCacheAsync(record);
     }
@@ -81,7 +77,7 @@ public class ScanCacheServiceTests
     {
         await _fileSystem.WriteAllTextAsync("C:\\AppData\\scan_cache.json", "{}");
         _fileSystem.UnauthorizedPaths.Add("C:\\AppData\\scan_cache.json");
-        
+
         // Should not throw
         var loaded = await _service.LoadCacheAsync();
         Assert.Null(loaded);

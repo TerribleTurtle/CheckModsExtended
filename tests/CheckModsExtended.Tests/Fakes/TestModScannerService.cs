@@ -8,7 +8,10 @@ namespace CheckModsExtended.Tests.Fakes;
 
 public sealed class TestModScannerService(IModScannerService inner) : IModScannerService
 {
-    public Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAllModsAsync(string sptPath, CancellationToken cancellationToken = default)
+    public Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAllModsAsync(
+        string sptPath,
+        CancellationToken cancellationToken = default
+    )
     {
         return inner.ScanAllModsAsync(sptPath, cancellationToken);
     }
@@ -28,7 +31,10 @@ public sealed class TestModScannerService(IModScannerService inner) : IModScanne
         return "3.8.0";
     }
 
-    public Task<MisplacedModReport> DetectMisplacedModsAsync(string sptPath, CancellationToken cancellationToken = default)
+    public Task<MisplacedModReport> DetectMisplacedModsAsync(
+        string sptPath,
+        CancellationToken cancellationToken = default
+    )
     {
         return inner.DetectMisplacedModsAsync(sptPath, cancellationToken);
     }

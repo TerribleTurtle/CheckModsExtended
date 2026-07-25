@@ -108,9 +108,16 @@ public sealed class ScanAndReconcileModsStep(
         logger.LogInformation("Found {ModCount} mods after reconciliation", context.Mods.Count);
     }
 
-    private static List<Mod> ExcludeMisplacedMods(List<Mod> mods, MisplacedModReport report, IMisplacedModAnalyzerService misplacedModAnalyzer)
+    private static List<Mod> ExcludeMisplacedMods(
+        List<Mod> mods,
+        MisplacedModReport report,
+        IMisplacedModAnalyzerService misplacedModAnalyzer
+    )
     {
-        var excludedFiles = new HashSet<string>(misplacedModAnalyzer.GetExcludedFilePaths(report), StringComparer.OrdinalIgnoreCase);
+        var excludedFiles = new HashSet<string>(
+            misplacedModAnalyzer.GetExcludedFilePaths(report),
+            StringComparer.OrdinalIgnoreCase
+        );
         var excludedDirectories = misplacedModAnalyzer.GetExcludedDirectories(report);
 
         return mods.Where(mod =>

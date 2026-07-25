@@ -13,19 +13,27 @@ public sealed class FakeIgnoreService : IIgnoreService
 
     public Task<IReadOnlyList<IgnoredUpdate>> GetIgnoresAsync(CancellationToken cancellationToken = default)
     {
-        if (ShouldThrow) throw new System.Exception("Simulated GetIgnoresAsync exception");
+        if (ShouldThrow)
+            throw new System.Exception("Simulated GetIgnoresAsync exception");
         return Task.FromResult<IReadOnlyList<IgnoredUpdate>>(IgnoresToReturn);
     }
 
-    public Task<bool> AddIgnoreAsync(int apiModId, string localVersion, string ignoredLatestVersion, CancellationToken cancellationToken = default)
+    public Task<bool> AddIgnoreAsync(
+        int apiModId,
+        string localVersion,
+        string ignoredLatestVersion,
+        CancellationToken cancellationToken = default
+    )
     {
-        if (ShouldThrow) throw new System.Exception("Simulated AddIgnoreAsync exception");
+        if (ShouldThrow)
+            throw new System.Exception("Simulated AddIgnoreAsync exception");
         return Task.FromResult(true);
     }
 
     public Task<int> RemoveIgnoreAsync(int apiModId, CancellationToken cancellationToken = default)
     {
-        if (ShouldThrow) throw new System.Exception("Simulated RemoveIgnoreAsync exception");
+        if (ShouldThrow)
+            throw new System.Exception("Simulated RemoveIgnoreAsync exception");
         return Task.FromResult(1);
     }
 }

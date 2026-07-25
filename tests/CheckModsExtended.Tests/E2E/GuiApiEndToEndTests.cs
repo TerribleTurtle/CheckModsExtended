@@ -102,68 +102,83 @@ public sealed class GuiApiEndToEndTests
 
             server
                 .Given(Request.Create().WithPath("/mods").UsingGet())
-                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
-                    """
-                    {
-                      "success": true,
-                      "data": [
-                        {
-                          "id": 1,
-                          "name": "FakeMod",
-                          "slug": "fakemod",
-                          "downloads": 0,
-                          "owner": {
-                            "id": 1,
-                            "name": "FakeAuthor"
-                          },
-                          "versions": [
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
                             {
-                              "id": 1,
-                              "mod_id": 1,
-                              "version": "1.0.0",
-                              "spt_versions": ["3.8.0"]
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "name": "FakeMod",
+                                  "slug": "fakemod",
+                                  "downloads": 0,
+                                  "owner": {
+                                    "id": 1,
+                                    "name": "FakeAuthor"
+                                  },
+                                  "versions": [
+                                    {
+                                      "id": 1,
+                                      "mod_id": 1,
+                                      "version": "1.0.0",
+                                      "spt_versions": ["3.8.0"]
+                                    }
+                                  ]
+                                }
+                              ]
                             }
-                          ]
-                        }
-                      ]
-                    }
-                    """
-                ));
+                            """
+                        )
+                );
 
             server
                 .Given(Request.Create().WithPath("/mods/updates").UsingGet())
-                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
-                    """
-                    {
-                      "success": true,
-                      "data": {
-                        "updates": [
-                          {
-                            "current_version": {
-                              "mod_id": 1,
-                              "version": "1.0.0"
-                            },
-                            "recommended_version": {
-                              "mod_id": 1,
-                              "version": "1.0.1"
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "updates": [
+                                  {
+                                    "current_version": {
+                                      "mod_id": 1,
+                                      "version": "1.0.0"
+                                    },
+                                    "recommended_version": {
+                                      "mod_id": 1,
+                                      "version": "1.0.1"
+                                    }
+                                  }
+                                ]
+                              }
                             }
-                          }
-                        ]
-                      }
-                    }
-                    """
-                ));
+                            """
+                        )
+                );
 
             server
                 .Given(Request.Create().WithPath("/mods/dependencies").UsingGet())
-                .RespondWith(Response.Create().WithStatusCode(200).WithBody(
-                    """
-                    {
-                      "success": true,
-                      "data": []
-                    }
-                    """
-                ));
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": []
+                            }
+                            """
+                        )
+                );
 
             // 3. Start Web Manager
             var launcher = new TestBrowserLauncher();
@@ -172,10 +187,14 @@ public sealed class GuiApiEndToEndTests
             // Program.Main strips "gui", so we pass what WebManagerHost expects
             var webArgs = new[] { sptRoot };
 
-            var runTask = WebManagerHost.RunAsync(webArgs, cts.Token, services =>
-            {
-                services.AddSingleton<IBrowserLauncher>(launcher);
-            });
+            var runTask = WebManagerHost.RunAsync(
+                webArgs,
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                }
+            );
 
             // 4. Wait for the URL
             var urlTask = launcher.WaitForUrlAsync();

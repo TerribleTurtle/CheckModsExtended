@@ -59,7 +59,12 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
         CancellationToken cancellationToken
     )
     {
-        var added = await _ignoreService.AddIgnoreAsync(settings.ApiModId, settings.LocalVersion, settings.LatestVersion, cancellationToken);
+        var added = await _ignoreService.AddIgnoreAsync(
+            settings.ApiModId,
+            settings.LocalVersion,
+            settings.LatestVersion,
+            cancellationToken
+        );
 
         if (!added)
         {

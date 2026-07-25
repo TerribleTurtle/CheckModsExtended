@@ -26,7 +26,8 @@ public sealed class FakeSptInstallationService : ISptInstallationService
     /// <inheritdoc />
     public Task<Version?> GetAndValidateSptVersionAsync(string sptPath, CancellationToken cancellationToken = default)
     {
-        if (ThrowsException) throw new System.Exception("Simulated exception from FakeSptInstallationService");
+        if (ThrowsException)
+            throw new System.Exception("Simulated exception from FakeSptInstallationService");
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(ValidatedVersion);
     }

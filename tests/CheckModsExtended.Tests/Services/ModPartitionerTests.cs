@@ -25,7 +25,7 @@ public class ModPartitionerTests
         var plugins = new List<PluginDll>
         {
             CreatePluginDll("ModA", "com.author1.mod1"),
-            CreatePluginDll("ModB", "com.author2.mod2")
+            CreatePluginDll("ModB", "com.author2.mod2"),
         };
 
         var partitions = _sut.PartitionByRelatedness(plugins);
@@ -41,7 +41,7 @@ public class ModPartitionerTests
         var plugins = new List<PluginDll>
         {
             CreatePluginDll("ModA", "com.author1.moda"),
-            CreatePluginDll("ModB", "com.author2.modb", "ModA")
+            CreatePluginDll("ModB", "com.author2.modb", "ModA"),
         };
 
         var partitions = _sut.PartitionByRelatedness(plugins);
@@ -56,7 +56,7 @@ public class ModPartitionerTests
         var plugins = new List<PluginDll>
         {
             CreatePluginDll("ModA", "com.specificauthor.mod1"),
-            CreatePluginDll("ModB", "com.specificauthor.mod2")
+            CreatePluginDll("ModB", "com.specificauthor.mod2"),
         };
 
         var partitions = _sut.PartitionByRelatedness(plugins);
@@ -71,7 +71,7 @@ public class ModPartitionerTests
         var plugins = new List<PluginDll>
         {
             CreatePluginDll("ModA", "com.author1"),
-            CreatePluginDll("ModB", "com.author2")
+            CreatePluginDll("ModB", "com.author2"),
         };
 
         var partitions = _sut.PartitionByRelatedness(plugins);
@@ -82,11 +82,7 @@ public class ModPartitionerTests
     [Fact]
     public void PartitionByRelatedness_IgnoresNullGuids()
     {
-        var plugins = new List<PluginDll>
-        {
-            CreatePluginDll("ModA", null!),
-            CreatePluginDll("ModB", null!)
-        };
+        var plugins = new List<PluginDll> { CreatePluginDll("ModA", null!), CreatePluginDll("ModB", null!) };
 
         var partitions = _sut.PartitionByRelatedness(plugins);
 
