@@ -421,7 +421,6 @@
          :class="{'hidden': !ui.showConfirmModal}"
          @click.self="closeModals()"
          @keydown.escape.window="ui.showConfirmModal && closeModals()">
-        <template x-if="ui.showConfirmModal || ui.showIgnoreModal || ui.showCommunityListModal || ui.showSettingsModal">
         <div class="modal-content">
             <div class="modal-header glass-header">
                 <h2>Confirm Mod Match</h2>
@@ -475,10 +474,8 @@
         </div>
     </div>
     
-    </template>
     <!-- Modal for Ignored Mods -->
     <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showIgnoreModal}" @click.self="closeModals()">
-        <template x-if="ui.showConfirmModal || ui.showIgnoreModal || ui.showCommunityListModal || ui.showSettingsModal">
         <div class="modal-content">
             <div class="modal-header glass-header">
                 <h2>Manage Ignore List</h2>
@@ -507,10 +504,8 @@
         </div>
     </div>
 
-    </template>
     <!-- Modal for Community Ignore List -->
     <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showCommunityListModal}" @click.self="ui.showCommunityListModal = false">
-        <template x-if="ui.showConfirmModal || ui.showIgnoreModal || ui.showCommunityListModal || ui.showSettingsModal">
         <div class="modal-content">
             <div class="modal-header glass-header">
                 <h2>Community Ignore List Setup</h2>
@@ -530,10 +525,8 @@
         </div>
     </div>
 
-    </template>
     <!-- Modal for Settings -->
     <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showSettingsModal}" @click.self="closeModals()">
-        <template x-if="ui.showConfirmModal || ui.showIgnoreModal || ui.showCommunityListModal || ui.showSettingsModal">
         <div class="modal-content modal-lg">
             <div class="modal-header glass-header">
                 <h2>Edit Settings</h2>
@@ -594,7 +587,6 @@
         </div>
     </div>
 
-    </template>
     <!-- Toasts -->
     <div id="toast-container" class="toast-container">
         <template x-for="toast in ui.toasts" :key="toast.id">
@@ -605,3 +597,4 @@
     
 </body>
 </html>
+
