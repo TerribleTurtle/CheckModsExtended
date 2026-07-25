@@ -115,3 +115,10 @@ public sealed record MessageResponse(string Message);
 public sealed record ErrorResponse(string Error);
 
 public sealed record OpenSystemRequest(string Target);
+
+/// <summary>
+/// Request body for the mod match confirmation endpoint.
+/// </summary>
+/// <param name="LocalGuid">The local GUID of the mod to confirm or reject.</param>
+/// <param name="Accept">True to confirm the match, false to reject it.</param>
+public sealed record ConfirmMatchRequest(string LocalGuid, bool Accept);

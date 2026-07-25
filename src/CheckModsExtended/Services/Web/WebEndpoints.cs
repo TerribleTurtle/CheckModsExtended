@@ -39,6 +39,7 @@ public static class WebEndpoints
         api.MapPost("/ignore", PostIgnoreAsync);
         api.MapGet("/ignores", GetIgnoresAsync);
         api.MapDelete("/ignore/{modId}", DeleteIgnoreAsync);
+        api.MapPost("/confirm", PostConfirmAsync);
         SettingsEndpoints.MapSettingsEndpoints(api);
         app.MapPost("/api/system/open", PostSystemOpen);
     }
@@ -138,6 +139,7 @@ public static class WebEndpoints
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IPluginScanCache pluginScanCache,
         [FromServices] ICacheManager cacheManager,
+        [FromServices] IPendingScanState pendingScanState,
         CancellationToken token)
     {
         try
@@ -146,6 +148,7 @@ public static class WebEndpoints
             cacheManager.Clear();
 
             UpdateWorkflowContext context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
+            pendingScanState.UpdateState(context.Mods, context.PendingConfirmations);
             ScanResponse response = ScanResponseMapper.Map(context);
             return Results.Ok(response);
         }
@@ -194,6 +197,70 @@ public static class WebEndpoints
         {
             await ignoreService.RemoveIgnoreAsync(modId, token);
             return Results.Ok(new MessageResponse($"Removed ignore for {modId}"));
+        }
+        catch (Exception ex)
+        {
+            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    private static async Task<IResult> PostConfirmAsync(
+        HttpRequest request,
+        [FromServices] IPendingScanState pendingState,
+        [FromServices] IConfirmedMatchStore confirmedStore,
+        [FromServices] IScanCacheService cacheService,
+        [FromServices] CommandLineArgs cmdArgs,
+        [FromServices] IInitializationService initService,
+        CancellationToken token)
+    {
+        try
+        {
+            var req = await request.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest,
+                cancellationToken: token) as ConfirmMatchRequest;
+
+            if (req == null || string.IsNullOrWhiteSpace(req.LocalGuid))
+            {
+                return Results.BadRequest(new ErrorResponse("Invalid request"));
+            }
+
+            if (!pendingState.TryGetConfirmation(req.LocalGuid, out var confirmation) || confirmation == null)
+            {
+                return Results.NotFound(new ErrorResponse("Pending confirmation not found"));
+            }
+
+            var mod = pendingState.Mods.FirstOrDefault(m => m.Local.Guid == req.LocalGuid);
+            if (mod == null)
+            {
+                return Results.NotFound(new ErrorResponse("Mod not found in state"));
+            }
+
+            if (req.Accept)
+            {
+                await confirmedStore.SaveConfirmationAsync(req.LocalGuid, confirmation.ApiMatch.Id, token);
+                mod = mod.WithApiMatch(confirmation.ApiMatch);
+            }
+            else
+            {
+                mod = mod.MarkUnmatched();
+            }
+
+            pendingState.RemoveConfirmation(req.LocalGuid);
+            pendingState.UpdateMod(mod);
+
+            string path = initService.GetValidatedSptPath(cmdArgs.Args) ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
+            var contextForMap = new UpdateWorkflowContext 
+            { 
+                Args = cmdArgs.Args,
+                Mods = pendingState.Mods.ToList(),
+                PendingConfirmations = pendingState.PendingConfirmations.ToList(),
+                SptPath = path
+            };
+            
+            var scanResponse = ScanResponseMapper.Map(contextForMap);
+            await cacheService.SaveCacheAsync(new ScanCacheRecord(DateTimeOffset.UtcNow, path, scanResponse), token);
+
+            return Results.Ok(mod.ToDto(pendingState.PendingConfirmations));
         }
         catch (Exception ex)
         {

@@ -36,6 +36,7 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.MisplacedModReportDto))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.ExportModDto))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.OpenSystemRequest))]
+[JsonSerializable(typeof(CheckModsExtended.Services.Web.ConfirmMatchRequest))]
 [JsonSerializable(typeof(IReadOnlyList<CheckModsExtended.Models.IgnoredUpdate>))]
 [JsonSerializable(typeof(CheckModsExtended.Models.ScanCacheRecord))]
 [JsonSerializable(typeof(CheckModsExtended.Services.GitHubReleaseClient.GitHubReleaseResponse))]
