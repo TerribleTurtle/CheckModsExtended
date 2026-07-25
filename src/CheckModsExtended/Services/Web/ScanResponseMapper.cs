@@ -12,7 +12,7 @@ public static class ScanResponseMapper
 {
     public static ScanResponse Map(UpdateWorkflowContext context)
     {
-        var response = context.Mods.Select(m => m.ToDto()).ToList();
+        var response = context.Mods.Select(m => m.ToDto(context.PendingConfirmations)).ToList();
 
         MisplacedModReportDto? misplacedReportDto = null;
         if (context.MisplacedReport != null && context.MisplacedReport.Any)
@@ -37,7 +37,7 @@ public static class ScanResponseMapper
             );
         }
 
-        return new ScanResponse(response, misplacedReportDto, context.SptVersion?.ToString());
+        return new ScanResponse(response, misplacedReportDto, context.SptVersion?.ToString(), context.PendingConfirmations.Count);
     }
 
     public static MisplacedModDto ToDto(this MisplacedMod m)
@@ -50,8 +50,12 @@ public static class ScanResponseMapper
         );
     }
 
-    public static ModDto ToDto(this Mod m)
+    public static ModDto ToDto(this Mod m, System.Collections.Generic.IReadOnlyList<PendingConfirmation>? pendingConfirmations = null)
     {
+        var confirmation = pendingConfirmations?.FirstOrDefault(c => 
+            c.OriginalMod.Local.Guid == m.Local.Guid || 
+            (c.OriginalMod.Local.LocalName != null && c.OriginalMod.Local.LocalName == m.Local.LocalName));
+
         return new ModDto(
             Id: m.Api.ApiModId,
             Name: m.DisplayName,
@@ -99,7 +103,13 @@ public static class ScanResponseMapper
             IsIgnored: m.Update.UpdateSuppressed,
             IsPaired: m.Local.PairedComponentPath != null,
             LocalDirectory: m.Local.FilePath != null ? System.IO.Path.GetDirectoryName(m.Local.FilePath) : null,
-            IgnoreSource: m.Update.UpdateSuppressedSource?.ToString()
+            IgnoreSource: m.Update.UpdateSuppressedSource?.ToString(),
+            NeedsConfirmation: confirmation != null,
+            ConfidenceScore: confirmation?.ConfidenceScore,
+            CandidateApiModId: confirmation?.ApiMatch.Id,
+            CandidateApiName: confirmation?.ApiMatch.Name,
+            CandidateApiAuthor: confirmation?.ApiMatch.Owner?.Name,
+            CandidateApiSlug: confirmation?.ApiMatch.Slug
         );
     }
 

@@ -137,4 +137,101 @@ public class ScanResponseMapperTests
         Assert.Equal(999, mappedMod.AddedDependencies[0].ModId);
         Assert.Equal("dep-slug", mappedMod.AddedDependencies[0].Slug);
     }
+
+    [Fact]
+    public void Maps_needs_confirmation_fields_when_pending()
+    {
+        // Arrange
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity { Guid = "needs-guid", LocalName = "NeedsName", FilePath = "package.json", IsServerMod = true, LocalAuthor = "author", LocalVersion = "1.0.0" },
+            Status = ModStatus.NeedsConfirmation,
+            Api = new ForgeApiMetadata(),
+            Update = new ModUpdateState()
+        };
+        var apiMatch = new ModSearchResult(555, null, "CandName", "cand-slug", null, null, 0, null, null, new ModAuthor(0, "CandAuthor", null), null);
+        var pending = new PendingConfirmation(mod, apiMatch, 85);
+        
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = new List<Mod> { mod },
+            PendingConfirmations = new List<PendingConfirmation> { pending }
+        };
+
+        // Act
+        var result = ScanResponseMapper.Map(context);
+
+        // Assert
+        Assert.Single(result.Mods);
+        var mappedMod = result.Mods[0];
+        Assert.True(mappedMod.NeedsConfirmation);
+        Assert.Equal(85, mappedMod.ConfidenceScore);
+        Assert.Equal(555, mappedMod.CandidateApiModId);
+        Assert.Equal("CandName", mappedMod.CandidateApiName);
+        Assert.Equal("CandAuthor", mappedMod.CandidateApiAuthor);
+        Assert.Equal("cand-slug", mappedMod.CandidateApiSlug);
+    }
+
+    [Fact]
+    public void Maps_confirmation_count_on_scan_response()
+    {
+        // Arrange
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity { Guid = "needs-guid", LocalName = "NeedsName", FilePath = "package.json", IsServerMod = true, LocalAuthor = "author", LocalVersion = "1.0.0" },
+            Status = ModStatus.NeedsConfirmation,
+            Api = new ForgeApiMetadata(),
+            Update = new ModUpdateState()
+        };
+        var apiMatch = new ModSearchResult(555, null, "CandName", "cand-slug", null, null, 0, null, null, new ModAuthor(0, "CandAuthor", null), null);
+        var pending = new PendingConfirmation(mod, apiMatch, 85);
+        var pending2 = new PendingConfirmation(mod, apiMatch, 80);
+        
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = new List<Mod> { mod },
+            PendingConfirmations = new List<PendingConfirmation> { pending, pending2 }
+        };
+
+        // Act
+        var result = ScanResponseMapper.Map(context);
+
+        // Assert
+        Assert.Equal(2, result.PendingConfirmationCount);
+    }
+
+    [Fact]
+    public void Omits_confirmation_fields_for_normal_mods()
+    {
+        // Arrange
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity { Guid = "normal-guid", LocalName = "NormalName", FilePath = "package.json", IsServerMod = true, LocalAuthor = "author", LocalVersion = "1.0.0" },
+            Status = ModStatus.Verified,
+            Api = new ForgeApiMetadata(),
+            Update = new ModUpdateState()
+        };
+        
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = new List<Mod> { mod },
+            PendingConfirmations = new List<PendingConfirmation>()
+        };
+
+        // Act
+        var result = ScanResponseMapper.Map(context);
+
+        // Assert
+        Assert.Single(result.Mods);
+        var mappedMod = result.Mods[0];
+        Assert.False(mappedMod.NeedsConfirmation);
+        Assert.Null(mappedMod.ConfidenceScore);
+        Assert.Null(mappedMod.CandidateApiModId);
+        Assert.Null(mappedMod.CandidateApiName);
+        Assert.Null(mappedMod.CandidateApiAuthor);
+        Assert.Null(mappedMod.CandidateApiSlug);
+    }
 }

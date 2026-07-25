@@ -24,7 +24,8 @@ public sealed record LocalScanResponse(
 public sealed record ScanResponse(
     List<ModDto> Mods,
     MisplacedModReportDto? MisplacedMods,
-    string? SptVersion
+    string? SptVersion,
+    int PendingConfirmationCount = 0
 );
 
 /// <summary>
@@ -65,7 +66,13 @@ public sealed record ModDto(
     bool IsIgnored = false,
     bool IsPaired = false,
     string? LocalDirectory = null,
-    string? IgnoreSource = null
+    string? IgnoreSource = null,
+    bool NeedsConfirmation = false,
+    int? ConfidenceScore = null,
+    int? CandidateApiModId = null,
+    string? CandidateApiName = null,
+    string? CandidateApiAuthor = null,
+    string? CandidateApiSlug = null
 );
 
 public sealed record MisplacedModDto(string Name, string Version, string FilePath, bool IsServerMod);
