@@ -20,6 +20,7 @@ document.addEventListener('alpine:init', () => {
             showSettingsModal: false,
             showCommunityListModal: false,
             showConfirmModal: false,
+            isConfirming: false,
             loadingIgnores: false,
             loadingSettings: false,
             isScrolledToBottom: false,
@@ -50,7 +51,13 @@ document.addEventListener('alpine:init', () => {
                     const query = this.filters.search.toLowerCase();
                     const matchName = mod.name && mod.name.toLowerCase().includes(query);
                     const matchAuthor = mod.author && mod.author.toLowerCase().includes(query);
-                    if (!matchName && !matchAuthor) return false;
+                    let matchCandidateName = false;
+                    let matchCandidateAuthor = false;
+                    if (mod.needsConfirmation) {
+                        matchCandidateName = mod.candidateApiName && mod.candidateApiName.toLowerCase().includes(query);
+                        matchCandidateAuthor = mod.candidateApiAuthor && mod.candidateApiAuthor.toLowerCase().includes(query);
+                    }
+                    if (!matchName && !matchAuthor && !matchCandidateName && !matchCandidateAuthor) return false;
                 }
                 if (this.filters.status !== 'all') {
                     if (this.filters.status === 'ignored') return mod.isIgnored === true;
@@ -114,7 +121,7 @@ document.addEventListener('alpine:init', () => {
         get updatesAvailable() { return this.activeMods.filter(m => m.status === 'UpdateAvailable'); },
         get updatesBlocked() { return this.activeMods.filter(m => m.status === 'UpdateBlocked'); },
         get incompatibleMods() { return this.activeMods.filter(m => m.status === 'Incompatible'); },
-        get attentionMods() { return this.activeMods.filter(m => ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(m.status)); },
+        get attentionMods() { return this.activeMods.filter(m => m.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(m.status)); },
         get upToDateMods() { return this.activeMods.filter(m => ['UpToDate', 'NewerInstalled'].includes(m.status)); },
         get downloadableUpdates() { return this.updatesAvailable.filter(m => m.downloadUrl); },
         get pageUpdates() { return this.updatesAvailable.filter(m => m.modUrl); },
@@ -487,11 +494,12 @@ document.addEventListener('alpine:init', () => {
         },
 
         async confirmMatch(mod, accept) {
+            this.ui.isConfirming = true;
             try {
-                const updatedDto = await confirmModMatch(mod.local?.guid || mod.localGuid, accept);
+                const updatedDto = await confirmModMatch(mod.localGuid, accept);
                 const idx = this.mods.findIndex(m => m.localName === mod.localName);
                 if (idx >= 0) {
-                    this.mods[idx] = updatedDto;
+                    this.mods.splice(idx, 1, updatedDto);
                 }
                 this.closeModals();
                 this.selectedMod = updatedDto;
@@ -499,6 +507,8 @@ document.addEventListener('alpine:init', () => {
                 this.updateFilteredMods();
             } catch (err) {
                 this.showToast(`Confirmation failed: ${err.message}`, 'error');
+            } finally {
+                this.ui.isConfirming = false;
             }
         },
 
@@ -512,7 +522,7 @@ document.addEventListener('alpine:init', () => {
             this.ui.showSettingsModal = false;
             this.ui.showCommunityListModal = false;
             this.ui.showConfirmModal = false;
-            this.confirmTarget = null;
+            setTimeout(() => { this.confirmTarget = null; }, 200);
             if (this.ui.lastFocus) {
                 this.ui.lastFocus.focus();
                 this.ui.lastFocus = null;

@@ -417,10 +417,11 @@
     </div>
     
     <!-- Confirm Match Modal -->
-    <div class="modal-overlay glass-modal"
+    <div class="modal-overlay glass-modal" x-cloak
          :class="{'hidden': !ui.showConfirmModal}"
          @click.self="closeModals()"
          @keydown.escape.window="ui.showConfirmModal && closeModals()">
+        <template x-if="ui.showConfirmModal || ui.showIgnoreModal || ui.showCommunityListModal || ui.showSettingsModal">
         <div class="modal-content">
             <div class="modal-header glass-header">
                 <h2>Confirm Mod Match</h2>
@@ -463,10 +464,10 @@
                 </div>
     
                 <div class="confirm-actions">
-                    <button class="btn-confirm-accept" @click="confirmMatch(confirmTarget, true)">
+                    <button class="btn-confirm-accept" @click="confirmMatch(confirmTarget, true)" :disabled="ui.isConfirming">
                         ✓ Yes, same mod
                     </button>
-                    <button class="btn-confirm-reject" @click="confirmMatch(confirmTarget, false)">
+                    <button class="btn-confirm-reject" @click="confirmMatch(confirmTarget, false)" :disabled="ui.isConfirming">
                         ✗ Not a match
                     </button>
                 </div>
@@ -474,8 +475,10 @@
         </div>
     </div>
     
+    </template>
     <!-- Modal for Ignored Mods -->
-    <div class="modal-overlay glass-modal" :class="{'hidden': !ui.showIgnoreModal}" @click.self="closeModals()">
+    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showIgnoreModal}" @click.self="closeModals()">
+        <template x-if="ui.showConfirmModal || ui.showIgnoreModal || ui.showCommunityListModal || ui.showSettingsModal">
         <div class="modal-content">
             <div class="modal-header glass-header">
                 <h2>Manage Ignore List</h2>
@@ -504,8 +507,10 @@
         </div>
     </div>
 
+    </template>
     <!-- Modal for Community Ignore List -->
-    <div class="modal-overlay glass-modal" :class="{'hidden': !ui.showCommunityListModal}" @click.self="ui.showCommunityListModal = false">
+    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showCommunityListModal}" @click.self="ui.showCommunityListModal = false">
+        <template x-if="ui.showConfirmModal || ui.showIgnoreModal || ui.showCommunityListModal || ui.showSettingsModal">
         <div class="modal-content">
             <div class="modal-header glass-header">
                 <h2>Community Ignore List Setup</h2>
@@ -525,8 +530,10 @@
         </div>
     </div>
 
+    </template>
     <!-- Modal for Settings -->
-    <div class="modal-overlay glass-modal" :class="{'hidden': !ui.showSettingsModal}" @click.self="closeModals()">
+    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showSettingsModal}" @click.self="closeModals()">
+        <template x-if="ui.showConfirmModal || ui.showIgnoreModal || ui.showCommunityListModal || ui.showSettingsModal">
         <div class="modal-content modal-lg">
             <div class="modal-header glass-header">
                 <h2>Edit Settings</h2>
@@ -587,6 +594,7 @@
         </div>
     </div>
 
+    </template>
     <!-- Toasts -->
     <div id="toast-container" class="toast-container">
         <template x-for="toast in ui.toasts" :key="toast.id">
