@@ -203,6 +203,13 @@
                                                     <span x-text="mod.name || '&lt;Unnamed Mod&gt;'" :class="{'text-muted italic': !mod.name}"></span>
                                                     <template x-if="mod.hasWarnings"><span title="Mod has warnings. Check details pane." class="text-warning ml-1 text-sm">⚠️</span></template>
                                                     <template x-if="mod.isDuplicate"><span class="status-badge badge badge-warning ml-2">DUPLICATE</span></template>
+                                                    <template x-if="mod.needsConfirmation">
+                                                        <span class="status-badge badge badge-info badge-clickable ml-2"
+                                                              @click.stop="openConfirmModal(mod)"
+                                                              title="Low-confidence match — click to review">
+                                                            CONFIRM?
+                                                        </span>
+                                                    </template>
                                                 </div>
                                                 <div class="mod-card-meta" x-show="mod.author && mod.author !== 'Unknown'" x-text="`by ${mod.author}`"></div>
                                             </div>
@@ -247,6 +254,54 @@
                         <template x-if="selectedMod">
                             <div>
                                 <!-- Alerts -->
+                                <template x-if="selectedMod.needsConfirmation">
+                                    <div class="alert-box alert-warning">
+                                        <h3 class="text-warning mb-2">Match Confirmation Required</h3>
+                                        <p style="color: var(--text-muted); margin-bottom: 1rem;">
+                                            We found a possible match but aren't confident enough to auto-link it.
+                                            Please verify if these are the same mod:
+                                        </p>
+                            
+                                        <div class="confirm-comparison">
+                                            <div class="compare-card">
+                                                <h4>Your Local Mod</h4>
+                                                <div class="compare-value" x-text="selectedMod?.localName"></div>
+                                                <div class="compare-label">Name</div>
+                                                <div class="compare-value" style="margin-top: 0.5rem;" x-text="selectedMod?.author || 'Unknown'"></div>
+                                                <div class="compare-label">Author</div>
+                                            </div>
+                                            <div class="compare-card">
+                                                <h4>Forge API Candidate</h4>
+                                                <div class="compare-value" x-text="selectedMod?.candidateApiName"></div>
+                                                <div class="compare-label">Name</div>
+                                                <div class="compare-value" style="margin-top: 0.5rem;" x-text="selectedMod?.candidateApiAuthor || 'N/A'"></div>
+                                                <div class="compare-label">Author</div>
+                                            </div>
+                                        </div>
+                            
+                                        <!-- Confidence Bar -->
+                                        <div style="margin: 1rem 0;">
+                                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
+                                                <span style="font-size: 0.8rem; color: var(--text-muted);">Match Confidence</span>
+                                                <span style="font-size: 0.9rem; font-weight: 600;" x-text="(selectedMod?.confidenceScore || 0) + '%'"></span>
+                                            </div>
+                                            <div class="confidence-bar-container">
+                                                <div class="confidence-bar"
+                                                     :style="`width: ${selectedMod?.confidenceScore || 0}%; background: hsl(${(selectedMod?.confidenceScore || 0) * 1.2}, 80%, 55%);`">
+                                                </div>
+                                            </div>
+                                        </div>
+                            
+                                        <div class="confirm-actions">
+                                            <button class="btn-confirm-accept" @click="confirmMatch(selectedMod, true)">
+                                                ✓ Yes, same mod
+                                            </button>
+                                            <button class="btn-confirm-reject" @click="confirmMatch(selectedMod, false)">
+                                                ✗ Not a match
+                                            </button>
+                                        </div>
+                                    </div>
+                                </template>
                                 <template x-if="selectedMod.status === 'UpdateBlocked'">
                                     <div class="alert-box alert-error">
                                         <h3 class="text-error mb-2">Update Blocked</h3>
@@ -359,6 +414,64 @@
             </div>
         </main>
 
+    </div>
+    
+    <!-- Confirm Match Modal -->
+    <div class="modal-overlay glass-modal"
+         :class="{'hidden': !ui.showConfirmModal}"
+         @click.self="closeModals()"
+         @keydown.escape.window="ui.showConfirmModal && closeModals()">
+        <div class="modal-content">
+            <div class="modal-header glass-header">
+                <h2>Confirm Mod Match</h2>
+                <button class="btn-close-detail" @click="closeModals()">&times;</button>
+            </div>
+            <div class="modal-body" x-show="confirmTarget">
+                <p style="color: var(--text-muted); margin-bottom: 1rem;">
+                    We found a possible match but aren't confident enough to auto-link it.
+                    Please verify if these are the same mod:
+                </p>
+    
+                <div class="confirm-comparison">
+                    <div class="compare-card">
+                        <h4>Your Local Mod</h4>
+                        <div class="compare-value" x-text="confirmTarget?.localName"></div>
+                        <div class="compare-label">Name</div>
+                        <div class="compare-value" style="margin-top: 0.5rem;" x-text="confirmTarget?.author || 'Unknown'"></div>
+                        <div class="compare-label">Author</div>
+                    </div>
+                    <div class="compare-card">
+                        <h4>Forge API Candidate</h4>
+                        <div class="compare-value" x-text="confirmTarget?.candidateApiName"></div>
+                        <div class="compare-label">Name</div>
+                        <div class="compare-value" style="margin-top: 0.5rem;" x-text="confirmTarget?.candidateApiAuthor || 'N/A'"></div>
+                        <div class="compare-label">Author</div>
+                    </div>
+                </div>
+    
+                <!-- Confidence Bar -->
+                <div style="margin: 1rem 0;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
+                        <span style="font-size: 0.8rem; color: var(--text-muted);">Match Confidence</span>
+                        <span style="font-size: 0.9rem; font-weight: 600;" x-text="(confirmTarget?.confidenceScore || 0) + '%'"></span>
+                    </div>
+                    <div class="confidence-bar-container">
+                        <div class="confidence-bar"
+                             :style="`width: ${confirmTarget?.confidenceScore || 0}%; background: hsl(${(confirmTarget?.confidenceScore || 0) * 1.2}, 80%, 55%);`">
+                        </div>
+                    </div>
+                </div>
+    
+                <div class="confirm-actions">
+                    <button class="btn-confirm-accept" @click="confirmMatch(confirmTarget, true)">
+                        ✓ Yes, same mod
+                    </button>
+                    <button class="btn-confirm-reject" @click="confirmMatch(confirmTarget, false)">
+                        ✗ Not a match
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
     
     <!-- Modal for Ignored Mods -->

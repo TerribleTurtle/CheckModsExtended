@@ -129,3 +129,16 @@ export async function saveSettings(settings) {
     });
     if (!response.ok) throw new Error('Failed to save settings');
 }
+
+export async function confirmModMatch(localGuid, accept) {
+    const res = await fetch('/api/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ localGuid, accept })
+    });
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Confirm failed (${res.status}): ${text}`);
+    }
+    return res.json();
+}

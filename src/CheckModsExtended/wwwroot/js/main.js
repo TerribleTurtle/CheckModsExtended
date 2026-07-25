@@ -1,4 +1,4 @@
-import { fetchStatus, fetchScan, fetchCache, fetchLocalScan, ignoreMod, unignoreMod, systemOpen, fetchIgnores, fetchSettings, saveSettings } from './api.js';
+import { fetchStatus, fetchScan, fetchCache, fetchLocalScan, ignoreMod, unignoreMod, systemOpen, fetchIgnores, fetchSettings, saveSettings, confirmModMatch } from './api.js';
 
 
 document.addEventListener('alpine:init', () => {
@@ -19,6 +19,7 @@ document.addEventListener('alpine:init', () => {
             showIgnoreModal: false,
             showSettingsModal: false,
             showCommunityListModal: false,
+            showConfirmModal: false,
             loadingIgnores: false,
             loadingSettings: false,
             isScrolledToBottom: false,
@@ -36,6 +37,7 @@ document.addEventListener('alpine:init', () => {
         ignores: [],
         settings: null,
         selectedMod: null,
+        confirmTarget: null,
         loaderProgress: 0,
         loaderText: '> Initiating workspace scan…',
         loaderEventSource: null,
@@ -54,7 +56,7 @@ document.addEventListener('alpine:init', () => {
                     if (this.filters.status === 'ignored') return mod.isIgnored === true;
                     if (mod.isIgnored) return false;
                     if (this.filters.status === 'ok') return mod.status === 'UpToDate' || mod.status === 'NewerInstalled';
-                    if (this.filters.status === 'attention') return ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
+                    if (this.filters.status === 'attention') return mod.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
                 }
                 return true;
             });
@@ -67,9 +69,10 @@ document.addEventListener('alpine:init', () => {
                 } else if (this.sort.column === 'status') {
                     if (a.isIgnored && !b.isIgnored) return this.sort.direction === 'asc' ? 1 : -1;
                     if (!a.isIgnored && b.isIgnored) return this.sort.direction === 'asc' ? -1 : 1;
-                    const order = { 'UpdateAvailable': 0, 'UpdateBlocked': 1, 'Incompatible': 2, 'Error': 3, 'NoVersionsFound': 4, 'NewerInstalled': 5, 'UpToDate': 6, 'Unknown': 7 };
-                    valA = order[a.status] !== undefined ? order[a.status] : 8;
-                    valB = order[b.status] !== undefined ? order[b.status] : 8;
+                    const order = { 'UpdateAvailable': 0, 'NeedsConfirmation': 1, 'UpdateBlocked': 2, 'Incompatible': 3, 'Error': 4, 'NoVersionsFound': 5, 'NewerInstalled': 6, 'UpToDate': 7, 'Unknown': 8 };
+                    const getOrder = (m) => m.needsConfirmation ? order['NeedsConfirmation'] : (order[m.status] !== undefined ? order[m.status] : 9);
+                    valA = getOrder(a);
+                    valB = getOrder(b);
                 } else if (this.sort.column === 'version') {
                     const parseVer = v => (v || '').split('-')[0].split('.').map(n => parseInt(n) || 0);
                     const pA = parseVer(a.localVersion);
@@ -483,10 +486,33 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
+        async confirmMatch(mod, accept) {
+            try {
+                const updatedDto = await confirmModMatch(mod.local?.guid || mod.localGuid, accept);
+                const idx = this.mods.findIndex(m => m.localName === mod.localName);
+                if (idx >= 0) {
+                    this.mods[idx] = updatedDto;
+                }
+                this.closeModals();
+                this.selectedMod = updatedDto;
+                this.showToast(accept ? `Confirmed: ${mod.name || mod.localName}` : `Rejected match for ${mod.localName}`, accept ? 'success' : 'info');
+                this.updateFilteredMods();
+            } catch (err) {
+                this.showToast(`Confirmation failed: ${err.message}`, 'error');
+            }
+        },
+
+        openConfirmModal(mod) {
+            this.confirmTarget = mod;
+            this.ui.showConfirmModal = true;
+        },
+
         closeModals() {
             this.ui.showIgnoreModal = false;
             this.ui.showSettingsModal = false;
             this.ui.showCommunityListModal = false;
+            this.ui.showConfirmModal = false;
+            this.confirmTarget = null;
             if (this.ui.lastFocus) {
                 this.ui.lastFocus.focus();
                 this.ui.lastFocus = null;
@@ -507,6 +533,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         getStatusClass(mod) {
+            if (mod.needsConfirmation) return 'status-update';
             if (mod.isIgnored) return 'status-unknown';
             if (mod.status === 'UpToDate') return 'status-ok';
             if (mod.status === 'NewerInstalled') return 'status-newer';
@@ -516,6 +543,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         getPillClass(mod) {
+            if (mod.needsConfirmation) return 'status-pill-confirm';
             if (mod.isIgnored) return 'status-pill-unknown';
             if (mod.status === 'UpToDate') return 'status-pill-ok';
             if (mod.status === 'NewerInstalled') return 'status-pill-newer';
@@ -525,6 +553,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         getPillText(mod) {
+            if (mod.needsConfirmation) return 'CONFIRM?';
             if (mod.isIgnored) return mod.ignoreSource === 'User' ? 'IGNORED (YOU)' : (mod.ignoreSource === 'Remote' ? 'IGNORED (COMMUNITY)' : 'IGNORED');
             if (mod.status === 'UpToDate') return 'UP TO DATE';
             if (mod.status === 'NewerInstalled') return 'NEWER';

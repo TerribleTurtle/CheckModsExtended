@@ -72,7 +72,8 @@ public sealed record ModDto(
     int? CandidateApiModId = null,
     string? CandidateApiName = null,
     string? CandidateApiAuthor = null,
-    string? CandidateApiSlug = null
+    string? CandidateApiSlug = null,
+    string? LocalGuid = null
 );
 
 public sealed record MisplacedModDto(string Name, string Version, string FilePath, bool IsServerMod);

@@ -109,7 +109,8 @@ public static class ScanResponseMapper
             CandidateApiModId: confirmation?.ApiMatch.Id,
             CandidateApiName: confirmation?.ApiMatch.Name,
             CandidateApiAuthor: confirmation?.ApiMatch.Owner?.Name,
-            CandidateApiSlug: confirmation?.ApiMatch.Slug
+            CandidateApiSlug: confirmation?.ApiMatch.Slug,
+            LocalGuid: m.Local.Guid
         );
     }
 
