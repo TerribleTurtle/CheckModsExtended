@@ -87,7 +87,6 @@ public sealed class InitializationService(
             "SPT.Server.exe",
             "SPTarkov.Server.Core.dll",
             "Aki.Server.exe",
-            "EscapeFromTarkov.exe",
         };
 
         // First check the base path for executables
