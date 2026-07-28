@@ -56,6 +56,29 @@ public sealed class MisplacedModDetector(
         }
 
         var pluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
+
+        // Parent-directory fallback for split installations where the SPT server is
+        // nested inside the game directory.
+        if (!fileSystem.DirectoryExists(pluginsDir))
+        {
+            var parentDir = Path.GetDirectoryName(sptPath);
+            if (parentDir is not null)
+            {
+                var isGameRoot =
+                    fileSystem.FileExists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
+                    || fileSystem.DirectoryExists(Path.Combine(parentDir, "BepInEx"));
+
+                if (isGameRoot)
+                {
+                    var parentPluginsDir = Path.Combine(parentDir, "BepInEx", "plugins");
+                    if (fileSystem.DirectoryExists(parentPluginsDir))
+                    {
+                        pluginsDir = parentPluginsDir;
+                    }
+                }
+            }
+        }
+
         if (fileSystem.DirectoryExists(pluginsDir))
         {
             foreach (var dllPath in pluginExtractor.GetValidClientDllFiles(pluginsDir))

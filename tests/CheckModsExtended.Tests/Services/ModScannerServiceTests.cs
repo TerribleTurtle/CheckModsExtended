@@ -116,6 +116,53 @@ public sealed class ModScannerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Scanclientmodsasync_falls_back_to_parent_bepinex_for_split_installations()
+    {
+        // Simulate a split installation: sptPath is a nested subdirectory,
+        // but BepInEx/plugins lives in the parent (game root).
+        var gameRoot = _sptPath;
+        var nestedSptPath = Path.Combine(gameRoot, "SPT");
+        _fixture.FileSystem.CreateDirectory(nestedSptPath);
+
+        // Parent has BepInEx (making it a valid game root for the safety check)
+        var pluginsDir = Path.Combine(gameRoot, "BepInEx", "plugins");
+        _fixture.FileSystem.CreateDirectory(pluginsDir);
+
+        var dllPath = Path.Combine(pluginsDir, "TestClient.dll");
+        _fixture.FileSystem.Files[dllPath] = System.Text.Encoding.UTF8.GetBytes("dummy");
+
+        _pluginExtractor.ValidClientDllFilesToReturn = [dllPath];
+
+        var fakeMod = ModFixture.CreateClientMod("com.client.test", "Test Client Mod", "1.0.0", "client");
+        fakeMod = fakeMod with { Local = fakeMod.Local with { FilePath = "test" } };
+        _pluginExtractor.ProcessedClientMods = [fakeMod];
+
+        // Scan from the nested path — should find mods via parent fallback
+        var mods = await _service.ScanClientModsAsync(nestedSptPath);
+
+        Assert.Single(mods);
+        Assert.Same(fakeMod, mods[0]);
+    }
+
+    [Fact]
+    public async Task Scanclientmodsasync_does_not_use_parent_fallback_without_game_root_indicators()
+    {
+        // Simulate a nested path where the parent is NOT a game root
+        var parentDir = _sptPath;
+        var nestedPath = Path.Combine(parentDir, "SomeSubDir");
+        _fixture.FileSystem.CreateDirectory(nestedPath);
+
+        // Parent has BepInEx/plugins but NO EscapeFromTarkov.exe and NO BepInEx dir indicator
+        // (Note: BepInEx dir itself IS the indicator, so this test verifies that if neither
+        // EscapeFromTarkov.exe nor BepInEx directory exist, fallback is skipped.)
+        // The parent doesn't have BepInEx at all — no fallback should occur.
+
+        var mods = await _service.ScanClientModsAsync(nestedPath);
+
+        Assert.Empty(mods);
+    }
+
+    [Fact]
     public async Task Scanallmodsasync_withmissingdirectories_returnsempty()
     {
         var (serverMods, clientMods) = await _service.ScanAllModsAsync(_sptPath);

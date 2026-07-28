@@ -104,9 +104,24 @@ public sealed class ModScannerService(
         var pluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
         List<Mod> mods = [];
 
+        // If BepInEx/plugins isn't at the resolved path, check the parent directory.
+        // This handles split installations where the SPT server is nested inside the
+        // game directory (e.g. Game/SPT/ has the server, but Game/ has BepInEx/).
         if (!fileSystem.DirectoryExists(pluginsDir))
         {
-            logger.LogInformation("BepInEx plugins directory not found: {PluginsDir}", pluginsDir);
+            var parentPluginsDir = ResolveParentPluginsDir(sptPath);
+            if (parentPluginsDir is not null)
+            {
+                pluginsDir = parentPluginsDir;
+            }
+        }
+
+        if (!fileSystem.DirectoryExists(pluginsDir))
+        {
+            logger.LogInformation(
+                "BepInEx plugins directory not found: {PluginsDir}",
+                pluginsDir
+            );
             reporter.PluginsDirectoryNotFound(pluginsDir);
             return mods;
         }
@@ -223,6 +238,43 @@ public sealed class ModScannerService(
             {
                 reporter.CouldNotReadSptVersion(ex.Message);
             }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Checks whether the parent of <paramref name="sptPath"/> contains a BepInEx/plugins
+    /// directory and is itself a plausible SPT game root (contains EscapeFromTarkov.exe or
+    /// a BepInEx folder). Returns the resolved plugins path, or <c>null</c> if the parent
+    /// is not a valid game root.
+    /// </summary>
+    private string? ResolveParentPluginsDir(string sptPath)
+    {
+        var parentDir = Path.GetDirectoryName(sptPath);
+        if (parentDir is null)
+        {
+            return null;
+        }
+
+        // Safety check: only use the parent if it looks like a real SPT/game root.
+        var isGameRoot =
+            fileSystem.FileExists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
+            || fileSystem.DirectoryExists(Path.Combine(parentDir, "BepInEx"));
+
+        if (!isGameRoot)
+        {
+            return null;
+        }
+
+        var parentPluginsDir = Path.Combine(parentDir, "BepInEx", "plugins");
+        if (fileSystem.DirectoryExists(parentPluginsDir))
+        {
+            logger.LogInformation(
+                "BepInEx plugins found in parent directory: {PluginsDir}",
+                parentPluginsDir
+            );
+            return parentPluginsDir;
         }
 
         return null;
