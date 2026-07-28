@@ -82,12 +82,24 @@ public sealed class InitializationService(
 
     private string ResolveNestedSptPath(string basePath)
     {
-        var possibleExecutables = new[] { "SPT.Server.exe", "SPTarkov.Server.Core.dll", "Aki.Server.exe" };
+        var possibleExecutables = new[] { "SPT.Server.exe", "SPTarkov.Server.Core.dll", "Aki.Server.exe", "EscapeFromTarkov.exe" };
+        var strongIndicators = new[] { "BepInEx", "user" };
 
-        // First check the base path
+        // First check the base path for executables
         foreach (var exe in possibleExecutables)
         {
             if (fileSystem.FileExists(Path.Combine(basePath, exe)))
+            {
+                return basePath;
+            }
+        }
+
+        // Check if the base path has strong SPT directory indicators.
+        // If it does, assume it's the root even without an executable, to prevent
+        // incorrectly diving into a nested backup folder.
+        foreach (var dir in strongIndicators)
+        {
+            if (fileSystem.DirectoryExists(Path.Combine(basePath, dir)))
             {
                 return basePath;
             }
