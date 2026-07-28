@@ -106,7 +106,7 @@ public sealed class ModScannerService(
 
         if (!fileSystem.DirectoryExists(pluginsDir))
         {
-            logger.LogWarning("BepInEx plugins directory not found: {PluginsDir}", pluginsDir);
+            logger.LogInformation("BepInEx plugins directory not found: {PluginsDir}", pluginsDir);
             reporter.PluginsDirectoryNotFound(pluginsDir);
             return mods;
         }

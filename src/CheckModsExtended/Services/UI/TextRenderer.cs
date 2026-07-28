@@ -113,7 +113,7 @@ public sealed class TextRenderer : ITextRenderer
     public void PluginsDirectoryNotFound(string path)
     {
         AnsiConsole.MarkupLine(
-            $"[orange1]Warning:[/] BepInEx plugins directory not found: [grey]{path.EscapeMarkup()}[/]"
+            $"[grey]BepInEx plugins directory not found (no client mods to scan).[/]"
         );
     }
 
