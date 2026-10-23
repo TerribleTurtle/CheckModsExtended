@@ -5,7 +5,10 @@ using System.Threading.Channels;
 
 namespace CheckModsExtended.Services.UI;
 
-public class WebProgressTracker : IWebProgressTracker
+/// <summary>
+/// Implementation of <see cref="IWebProgressTracker"/>.
+/// </summary>
+public sealed class WebProgressTracker : IWebProgressTracker
 {
     private string _currentText = string.Empty;
     private double? _currentProgress = 0;
@@ -13,6 +16,7 @@ public class WebProgressTracker : IWebProgressTracker
 
     private readonly List<Channel<ScanProgress>> _subscribers = new();
 
+    /// <inheritdoc />
     public void ReportStatus(string text)
     {
         ScanProgress state;
@@ -25,6 +29,7 @@ public class WebProgressTracker : IWebProgressTracker
         Broadcast(state);
     }
 
+    /// <inheritdoc />
     public void ReportProgress(double progress)
     {
         ScanProgress state;
@@ -47,6 +52,7 @@ public class WebProgressTracker : IWebProgressTracker
         }
     }
 
+    /// <inheritdoc />
     public async IAsyncEnumerable<ScanProgress> SubscribeAsync([EnumeratorCancellation] CancellationToken token)
     {
         var channel = Channel.CreateUnbounded<ScanProgress>(

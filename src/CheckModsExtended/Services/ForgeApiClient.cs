@@ -62,6 +62,10 @@ public sealed class ForgeApiClient(HttpClient httpClient, ILogger<ForgeApiClient
             logger.LogError(ex, "Network error during request to {Url}", url);
             return new ApiError("Network error occurred", Exception: ex);
         }
+        catch (System.OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (System.OperationCanceledException ex)
         {
             logger.LogError(ex, "Request to {Url} timed out or was canceled", url);

@@ -8,7 +8,10 @@ using CheckModsExtended.Services.Interfaces;
 
 namespace CheckModsExtended.Services;
 
-public class IgnoreService : IIgnoreService
+/// <summary>
+/// Implementation of <see cref="IIgnoreService"/>.
+/// </summary>
+public sealed class IgnoreService : IIgnoreService
 {
     private readonly IIgnoredUpdateStore _store;
 
@@ -17,6 +20,7 @@ public class IgnoreService : IIgnoreService
         _store = store;
     }
 
+    /// <inheritdoc />
     public async Task<bool> AddIgnoreAsync(
         int apiModId,
         string localVersion,
@@ -49,6 +53,7 @@ public class IgnoreService : IIgnoreService
         return true;
     }
 
+    /// <inheritdoc />
     public async Task<int> RemoveIgnoreAsync(int apiModId, CancellationToken cancellationToken = default)
     {
         var ignores = (await _store.LoadAsync(cancellationToken)).ToList();
@@ -62,6 +67,7 @@ public class IgnoreService : IIgnoreService
         return removedCount;
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<IgnoredUpdate>> GetIgnoresAsync(CancellationToken cancellationToken = default)
     {
         return await _store.LoadAsync(cancellationToken);

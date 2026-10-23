@@ -82,12 +82,7 @@ public sealed class InitializationService(
 
     private string ResolveNestedSptPath(string basePath)
     {
-        var possibleExecutables = new[]
-        {
-            "SPT.Server.exe",
-            "SPTarkov.Server.Core.dll",
-            "Aki.Server.exe",
-        };
+        var possibleExecutables = new[] { "SPT.Server.exe", "SPTarkov.Server.Core.dll", "Aki.Server.exe" };
 
         // First check the base path for executables
         foreach (var exe in possibleExecutables)

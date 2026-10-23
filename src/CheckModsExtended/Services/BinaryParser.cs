@@ -11,6 +11,9 @@ using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// Implementation of <see cref="IBinaryParser"/>.
+/// </summary>
 [Injectable(InjectionType.Transient)]
 [UnconditionalSuppressMessage(
     "Trimming",
@@ -27,8 +30,9 @@ namespace CheckModsExtended.Services;
     "IL2075",
     Justification = "We are inspecting dynamically loaded mod assemblies, not application code."
 )]
-public class BinaryParser(IFileSystem fileSystem) : IBinaryParser
+public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
 {
+    /// <inheritdoc />
     public BepInPluginAttribute? ExtractBepInPlugin(string dllPath)
     {
         var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -58,6 +62,7 @@ public class BinaryParser(IFileSystem fileSystem) : IBinaryParser
         return null;
     }
 
+    /// <inheritdoc />
     public (BepInPluginAttribute? Plugin, string? AssemblyName, HashSet<string>? ReferencedNames) ReadPluginDllInfo(
         string dllPath
     )
@@ -124,6 +129,7 @@ public class BinaryParser(IFileSystem fileSystem) : IBinaryParser
         return new BepInPluginAttribute(guid, name, version);
     }
 
+    /// <inheritdoc />
     public ServerModBinaryInfo? ExtractServerModMetadata(string dllPath)
     {
         var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);

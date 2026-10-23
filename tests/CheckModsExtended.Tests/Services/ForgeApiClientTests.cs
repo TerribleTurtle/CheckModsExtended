@@ -119,4 +119,28 @@ public sealed class ForgeApiClientTests
         Assert.Contains("timed out", result.AsT2.Message);
         Assert.IsType<TaskCanceledException>(result.AsT2.Exception);
     }
+
+    [Fact]
+    public async Task GetFromJsonAsync_rethrows_when_cancellation_requested()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var handler = new StubHandler(
+            (req, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            }
+        );
+        var httpClient = new HttpClient(handler);
+        var client = new ForgeApiClient(httpClient, NullLogger<ForgeApiClient>.Instance);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GetFromJsonAsync(
+                "https://example.com",
+                CheckModsExtendedJsonSerializerContext.Default.ModApiResponse,
+                cts.Token
+            )
+        );
+    }
 }

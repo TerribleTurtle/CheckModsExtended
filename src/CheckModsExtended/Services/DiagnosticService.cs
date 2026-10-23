@@ -9,7 +9,10 @@ using Microsoft.Extensions.Options;
 
 namespace CheckModsExtended.Services;
 
-public class DiagnosticService : IDiagnosticService
+/// <summary>
+/// Implementation of <see cref="IDiagnosticService"/>.
+/// </summary>
+public sealed class DiagnosticService : IDiagnosticService
 {
     private readonly AppPaths _appPaths;
 
@@ -18,6 +21,7 @@ public class DiagnosticService : IDiagnosticService
         _appPaths = appPaths.Value;
     }
 
+    /// <inheritdoc />
     public Task<string?> ExportLogsAsync(CancellationToken cancellationToken = default)
     {
         var logsDir = Path.Combine(_appPaths.AppDataDirectory, "logs");

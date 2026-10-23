@@ -118,10 +118,7 @@ public sealed class ModScannerService(
 
         if (!fileSystem.DirectoryExists(pluginsDir))
         {
-            logger.LogInformation(
-                "BepInEx plugins directory not found: {PluginsDir}",
-                pluginsDir
-            );
+            logger.LogInformation("BepInEx plugins directory not found: {PluginsDir}", pluginsDir);
             reporter.PluginsDirectoryNotFound(pluginsDir);
             return mods;
         }
@@ -270,10 +267,7 @@ public sealed class ModScannerService(
         var parentPluginsDir = Path.Combine(parentDir, "BepInEx", "plugins");
         if (fileSystem.DirectoryExists(parentPluginsDir))
         {
-            logger.LogInformation(
-                "BepInEx plugins found in parent directory: {PluginsDir}",
-                parentPluginsDir
-            );
+            logger.LogInformation("BepInEx plugins found in parent directory: {PluginsDir}", parentPluginsDir);
             return parentPluginsDir;
         }
 

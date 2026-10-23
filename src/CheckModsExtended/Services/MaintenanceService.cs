@@ -7,7 +7,10 @@ using Microsoft.Extensions.Options;
 
 namespace CheckModsExtended.Services;
 
-public class MaintenanceService : IMaintenanceService
+/// <summary>
+/// Implementation of <see cref="IMaintenanceService"/>.
+/// </summary>
+public sealed class MaintenanceService : IMaintenanceService
 {
     private readonly AppPaths _appPaths;
 
@@ -16,6 +19,7 @@ public class MaintenanceService : IMaintenanceService
         _appPaths = appPaths.Value;
     }
 
+    /// <inheritdoc />
     public Task<bool> CleanAppDataAsync(CancellationToken cancellationToken = default)
     {
         if (Directory.Exists(_appPaths.AppDataDirectory))

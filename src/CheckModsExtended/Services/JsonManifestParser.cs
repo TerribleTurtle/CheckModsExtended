@@ -8,9 +8,13 @@ using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// Implementation of <see cref="IJsonManifestParser"/>.
+/// </summary>
 [Injectable(InjectionType.Transient)]
-public class JsonManifestParser(IFileSystem fileSystem) : IJsonManifestParser
+public sealed class JsonManifestParser(IFileSystem fileSystem) : IJsonManifestParser
 {
+    /// <inheritdoc />
     public async Task<ServerModManifestInfo?> ParseServerModManifestAsync(
         string packagePath,
         CancellationToken cancellationToken = default
