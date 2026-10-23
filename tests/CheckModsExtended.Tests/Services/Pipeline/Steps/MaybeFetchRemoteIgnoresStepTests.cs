@@ -7,7 +7,7 @@ using CheckModsExtended.Tests.Fakes;
 using Microsoft.Extensions.Options;
 using Xunit;
 
-namespace CheckModsExtended.Tests.Pipeline.Steps;
+namespace CheckModsExtended.Tests.Services.Pipeline.Steps;
 
 public class MaybeFetchRemoteIgnoresStepTests
 {

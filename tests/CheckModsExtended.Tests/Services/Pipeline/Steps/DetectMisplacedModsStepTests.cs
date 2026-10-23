@@ -7,7 +7,7 @@ using CheckModsExtended.Services.Pipeline.Steps;
 using CheckModsExtended.Tests.Fakes;
 using Xunit;
 
-namespace CheckModsExtended.Tests.Pipeline.Steps;
+namespace CheckModsExtended.Tests.Services.Pipeline.Steps;
 
 public class DetectMisplacedModsStepTests
 {

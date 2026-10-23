@@ -8,7 +8,7 @@ using SemanticVersioning;
 using Xunit;
 using Version = SemanticVersioning.Version;
 
-namespace CheckModsExtended.Tests.Pipeline.Steps;
+namespace CheckModsExtended.Tests.Services.Pipeline.Steps;
 
 public class ValidateSptVersionStepTests
 {
