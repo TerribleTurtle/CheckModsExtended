@@ -9,8 +9,8 @@ This fork builds upon that foundation by modifying the internal architecture and
 - **.NET Standardization:** The project targets `.NET 9.0` with `LangVersion 13`.
 - **Modular Pipeline:** The core scanning logic has been decoupled into discrete modules (`JsonManifestParser`, `PluginMetadataExtractor`, `ServerModExtractor`).
 - **Static Security Analysis:** The original `.NET MetadataLoadContext` implementation has been replaced with `Mono.Cecil` (`BinaryParser.cs`). This allows metadata extraction to occur statically without dynamically loading mod DLLs into memory.
-- **Embedded Web Server:** The application references `Microsoft.AspNetCore.App` as a framework dependency and embeds the `wwwroot` directory into the single-file executable, enabling it to host a local Kestrel web server without external assets.
-- **Automated Zipping:** Custom MSBuild `RoslynCodeTaskFactory` tasks automatically bundle the executable and a Web Manager `.bat` shortcut into a compressed release zip during the publish phase.
+- **Embedded Web Server:** The application references `Microsoft.AspNetCore.App` as a framework dependency and embeds the `wwwroot` directory into the single-file executable, enabling it to host a local Kestrel web server without separate static asset files on disk.
+- **Automated Zipping:** Custom MSBuild `RoslynCodeTaskFactory` tasks automatically compress the published standalone executable into a `.zip` archive during the publish phase.
 
 ## Reliability & Error Handling
 
@@ -30,6 +30,7 @@ This fork builds upon that foundation by modifying the internal architecture and
 ## User Interface & Commands
 
 - **Web GUI (Default):** A locally hosted web dashboard available at `localhost:37194` powered by a cache-then-network architecture for immediate loading. The frontend uses a "Zero-build" architecture with Vanilla CSS and Alpine.js, allowing native UI components without Node.js or bundlers.
+- **Mod Match Confirmation:** Confirm or reject fuzzy Forge API mod matches from the CLI or Web GUI (`POST /api/confirm`), persisted in `confirmed-matches.json`.
 - **Offline CLI Commands:** Built with `Spectre.Console.Cli`, the application acts as a seamless hybrid. If you pass arguments (like a path or a specific command), it automatically switches to CLI mode:
   - `list`: View installed mods locally.
   - `ignore`: Manage the ignore list manually.

@@ -50,7 +50,7 @@ dotnet build
 
 ### Web Manager GUI (Default)
 
-The **Web Manager GUI** is the default execution mode. Simply **double-click** the executable. This will automatically open the beautiful dashboard in your default browser on `http://localhost:37194`.
+The **Web Manager GUI** is the default execution mode. Simply **double-click** the executable. This will automatically open the web dashboard in your default browser on `http://localhost:37194`.
 
 ```bash
 # Windows
@@ -168,6 +168,9 @@ Check Mods keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows) or `~
 
 - **Logs**: `logs\checkmod.log` (within the app data directory)
 - **Ignored updates**: `ignored-updates.json` (within the app data directory)
+- **Confirmed matches**: `confirmed-matches.json` (within the app data directory)
+- **Scan cache**: `mods-cache.json` (within the app data directory)
+- **User configuration**: `appsettings.user.json` (within the app data directory)
 
 > **Note on Telemetry**: When the community shared ignore list is enabled, Check Mods makes a remote HTTP GET request to `https://forge-static.sp-tarkov.com/check-mods/ignored-updates.json` to fetch the latest suppressed updates. You can opt-out by setting the environment variable `IgnoredUpdateOptions__RemoteUrl=""`.
 

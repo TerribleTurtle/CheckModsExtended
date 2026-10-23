@@ -2,8 +2,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
-    <!-- The test project lives under Tests/ and must not be compiled into the main app. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**</DefaultItemExcludes>
     <LangVersion>13</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -31,7 +29,7 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest-Recommended</AnalysisLevel>
-    <PublishDir>$(MSBuildProjectDirectory)\publish\$(RuntimeIdentifier)\</PublishDir>
+    <PublishDir>$(MSBuildProjectDirectory)\..\..\publish\$(RuntimeIdentifier)\</PublishDir>
   </PropertyGroup>
   <Target Name="GetGitHash" BeforeTargets="GetAssemblyAttributes;Publish">
     <!-- Capture the current Git commit hash and set it as a property. -->

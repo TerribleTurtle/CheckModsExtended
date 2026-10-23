@@ -9,18 +9,19 @@ This release incorporates structural changes to the command-line interface, outp
 First, a sincere thank you to Refringe for the foundational work on the original SPT-Check-Mods. This fork builds directly upon that project, expanding it with new architectural changes, performance improvements, and security features.
 
 ### Added
-- **Web Manager GUI**: Added a comprehensive, fully-featured browser-based Graphical User Interface for managing mods. 
-  - To launch, run `Start Web Manager.bat` on Windows, or execute `CheckModsExtended.exe gui` from the terminal.
-  - Features a Tarkov-themed brutalist aesthetic built with modern HTML/CSS/JS.
+- **Web Manager GUI**: Added a browser-based Graphical User Interface for managing mods.
+  - Running the executable without arguments launches the local Web Manager GUI on `http://localhost:37194`, while passing `cli` (or using `run-cli.bat`) or any CLI arguments runs the terminal mode.
+  - Features a Tarkov-themed interface built with HTML/CSS/JS.
   - Safely served over a dynamically bound local Kestrel web server.
-  - Allows easy ignoring of false-positive updates with a single click.
+  - Allows ignoring updates with a single click.
   - Includes integrated links to download mod ZIP files and view mod pages directly.
-- **Instant Cache-then-Network Loading**: Added a persistent disk cache that stores scan results locally. The Web GUI and CLI now load cached data instantly on startup while seamlessly triggering a fresh scan in the background, eliminating long cold-start load times.
-- **End-of-Run Routing**: The CLI now prompts you after a scan finishes, allowing you to instantly launch the Web GUI or trigger a rescan without having to close and reopen the application.
+- **Mod Match Confirmation**: Interactive CLI prompt and Web Manager `CONFIRM?` modal (`POST /api/confirm`) for confirming or rejecting fuzzy Forge API mod matches, stored in `confirmed-matches.json`.
+- **Instant Cache-then-Network Loading**: Added a persistent disk cache that stores scan results locally. The Web GUI and CLI load cached data on startup and trigger a fresh scan in the background.
+- **End-of-Run Routing**: The CLI now prompts after a scan finishes, allowing the user to launch the Web GUI or trigger a rescan without closing the application.
 - **Strict Error Handling**: Enforced strict API response destructuring and specific exception filters across the new Web Endpoints and GitHub Release client to prevent exceptions from being swallowed silently.
-- **Settings Modal**: Added a dedicated settings modal to the Web GUI, allowing users to configure application settings seamlessly.
+- **Settings Modal**: Added a dedicated settings modal to the Web GUI, allowing users to configure application settings.
 - **Robust IO Operations**: The settings persistence layer was rewritten to use atomic file swaps, preventing file corruption if the application exits unexpectedly during a write.
-- **Code Standards**: Enforced `public sealed` composition, explicit typing, and strict exception filtering per `.editorconfig`.
+- **Code Standards**: Enforced `public sealed` composition, explicit typing, and strict exception filtering per the `.editorconfig` standards.
 - **CLI Framework Integration**: The command-line interface is now handled by `Spectre.Console.Cli`. This allows execution via explicit commands rather than relying solely on the default behavior.
   - `check-mods list`: Lists locally installed mods without initiating external network requests to check for updates.
   - `check-mods ignore`: Provides an interactive prompt to manage the ignored updates list.
@@ -31,24 +32,25 @@ First, a sincere thank you to Refringe for the foundational work on the original
 - **Package-Only Server Mod Parsing**: Support is included for parsing server mods that do not contain compiled `.dll` files. The scanner extracts metadata directly from `package.json` payloads on both Linux and Windows environments.
 - **Linux & Steam Deck Support**: Releases continue to provide a pre-compiled Linux binary for running natively on Linux servers, WSL, and the Steam Deck.
 - **Verifiable & Scanned Releases**: All releases are now automatically scanned by over 70 antivirus engines via VirusTotal and cryptographically signed using GitHub Artifact Attestations (Build Provenance). You can view the scan reports directly at the bottom of these release notes.
-- **Custom Icon**: Handcrafted a new SVG/ICO icon for the executable (a dark tactical shield with a green checkmark).
+- **Custom Icon**: Added an SVG/ICO icon for the executable (a dark tactical shield with a green checkmark).
 
 ### Changed
-- **Web UI Detail Pane**: Overhauled the mod detail slider (right-side pane) with a premium aesthetic, including deeper shadows, gradient typography, modernized alert boxes, and elevated dependency cards.
-- **Web UI Polish & Accessibility**: Refactored the Web GUI using a mobile-first responsive architecture. Standardized CSS styling, added non-intrusive Toast notifications for background actions, and improved screen reader accessibility.
-- **CLI Default Execution**: Executing the binary without arguments now defaults to the traditional Command Line Interface (`cli`), preserving the standard workflow for power users.
-- **Removed Helper Scripts**: The `CheckMods-CLI.bat` and `CheckMods-CLI.sh` wrapper scripts no longer pass the `cli` argument since it is now the default behavior.
+- **Web UI Detail Pane**: Redesigned the mod detail slider (right-side pane) with updated styling, alert boxes, and dependency cards.
+- **Web UI Styling & Accessibility**: Refactored the Web GUI using responsive layout. Standardized CSS styling, added toast notifications for background actions, and improved screen reader accessibility.
+- **Default Execution Mode**: Running the executable without arguments launches the local Web Manager GUI on `http://localhost:37194`, while passing `cli` (or using `run-cli.bat`) or any CLI arguments runs the terminal mode.
 - **Automated Rate Limiting and Concurrency**: Network requests utilize a token bucket rate limiter in combination with parallel execution loops. This controls the volume of concurrent outbound requests to the Forge API when parsing large local mod directories.
-- **Modernized Mod Scanning**: We've updated how mod data is read. The tool now analyzes mod files statically rather than dynamically loading them into memory, providing an extra layer of security when checking large mod lists.
-- **Parallel Update Checks**: The update checker has been refactored to fetch mod updates concurrently, which reduces the total time required to process large mod lists.
-- **API Rate Limiting**: Added automated rate-limiting. When checking hundreds of mods, the tool now paces its API requests to prevent the host servers from blocking the connection.
+- **Static Mod Scanning**: Mod files are analyzed statically rather than dynamically loaded into memory, avoiding DLL execution during metadata extraction.
+- **Parallel Update Checks**: The update checker fetches mod updates concurrently, reducing the total time required to process large mod lists.
+- **API Rate Limiting**: Added automated rate-limiting to pace Forge API requests when checking large mod lists.
 - **Pipeline Architecture**: The core codebase has been restructured into discrete, testable workflow steps to make it easier to maintain and extend.
 
 ### Fixed
-- **Web UI Cache Invalidation**: Fixed an issue where clicking the "Scan Local Mods" button in the Web UI would instantly refresh using stale data. The backend memory cache is now properly cleared when a manual scan is triggered.
-- **False Positive Drift Detection**: Fixed an issue where the Web GUI's "Drift Detection" would show false positives. The local scan now properly reconciles matched mod APIs so the hash properties (LocalName and LocalVersion) are symmetrically verified between cache and local disk.
-- **UI Sorting**: Assured the default UI sort places "Status" (needs updating) on top, with a fallback to alphabetical name sort.
-- **Cache Scoping**: Fixed an issue where the global mod cache would prompt you to load results from a different SPT installation when running the CLI. The cache is now strictly bound to the specific SPT installation path it was scanned from.
-- **Immediate Exit**: Fixed an annoyance where selecting "Close Check Mods" at the end of a CLI run would unnecessarily prompt you to "Press any key to exit..." before actually closing.
+- **Headless Confirmation Guard**: Skips interactive terminal confirmation prompts in Web GUI and `--no-prompt` modes.
+- **Split & Nested SPT Path Detection**: Resolves parent `BepInEx` directories and avoids false-positive `EscapeFromTarkov.exe` matches when locating the SPT server executable.
+- **Web UI Cache Invalidation**: Fixed an issue where clicking the "Scan Local Mods" button in the Web UI would refresh using stale data. The backend memory cache is now cleared when a manual scan is triggered.
+- **False Positive Drift Detection**: Fixed an issue where the Web GUI's "Drift Detection" would show false positives. The local scan now reconciles matched mod APIs so the hash properties (LocalName and LocalVersion) are symmetrically verified between cache and local disk.
+- **UI Sorting**: Ensured the default UI sort places "Status" (needs updating) on top, with a fallback to alphabetical name sort.
+- **Cache Scoping**: Fixed an issue where the global mod cache would prompt to load results from a different SPT installation when running the CLI. The cache is now strictly bound to the specific SPT installation path it was scanned from.
+- **Immediate Exit**: Fixed an issue where selecting "Close Check Mods" at the end of a CLI run would prompt "Press any key to exit..." before closing.
 - **Metadata & Licensing**: Added `TerribleTurtle` alongside `Refringe` to the assembly metadata and copyright headers to correctly attribute the fork.
 - **Configuration Safety Adjustments**: The `appsettings.example.json` file has been modified to remove empty string fallbacks for file paths. Relative and rooted paths are resolved through the dependency injection container, preventing logs or data files from being written to unintended working directories.
