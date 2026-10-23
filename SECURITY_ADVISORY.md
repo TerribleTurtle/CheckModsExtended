@@ -1,38 +1,35 @@
-# Security Advisory: Arbitrary Code Execution (RCE) via AssemblyLoadContext
+# Security Advisory: Static Metadata Analysis vs. AssemblyLoadContext
 
 ## Overview
-During an architectural review of the `CheckModsExtended` codebase, a severe Arbitrary Code Execution (RCE) vulnerability was discovered in how third-party server mods were scanned for metadata.
+When scanning third-party server mods for metadata, loading untrusted `.dll` assemblies into the active runtime process can allow arbitrary code execution if a mod assembly contains a module initializer or constructor side effects.
 
-## The Vulnerability
-The original upstream implementation used `AssemblyLoadContext` alongside `Activator.CreateInstance` to dynamically load and inspect third-party `.dll` files in the `user/mods` directory. 
+## Background
+Dynamic assembly inspection using `AssemblyLoadContext` alongside `Activator.CreateInstance` loads the target `.dll` into the application domain and instantiates its metadata class to read properties:
 
-Because `AssemblyLoadContext` actively loads the assembly into the application domain, any malicious code placed inside a module initializer or a constructor would be immediately executed simply by running the `CheckModsExtended` scanner. This effectively turned the mod scanner into an execution vector for untrusted code.
-
-### Vulnerable Code Pattern
 ```csharp
-// DANGEROUS: Executes code during instantiation
+// Dynamic loading pattern: loads and instantiates the assembly in-process
 var context = new CustomAssemblyLoadContext();
 var assembly = context.LoadFromAssemblyPath(dllPath);
-var instance = Activator.CreateInstance(type); // RCE Trigger
+var instance = Activator.CreateInstance(type);
 ```
 
-## The Fix
-To eliminate this vulnerability without sacrificing the ability to read metadata, we replaced dynamic assembly loading with **static IL (Intermediate Language) bytecode analysis** using `Mono.Cecil`.
+Because `Activator.CreateInstance` executes the type's constructor (and any module initializers in the assembly), code inside the scanned `.dll` runs during the metadata check.
 
-`Mono.Cecil` parses the `.dll` as a raw file stream and inspects its Abstract Syntax Tree (AST) rather than loading it into the runtime. 
+## Static Analysis Implementation
+To read mod metadata without executing code from scanned `.dll` files, `CheckModsExtended` uses **static IL (Intermediate Language) bytecode inspection** via `Mono.Cecil` (`BinaryParser.cs`).
 
-### Secured Code Pattern
+`Mono.Cecil` parses the `.dll` as a raw byte stream and inspects custom attributes and constructor IL instructions statically without loading the assembly into the .NET runtime:
+
 ```csharp
-// SECURE: Static analysis, no execution
-using var stream = File.OpenRead(dllPath);
-using var assembly = AssemblyDefinition.ReadAssembly(stream);
+// Static inspection pattern: reads IL instructions without executing the assembly
+using var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+using var module = ModuleDefinition.ReadModule(stream);
 
-// Search IL instructions for properties like ModGuid and Version
-foreach (var instruction in constructor.Body.Instructions) 
+foreach (var instruction in constructor.Body.Instructions)
 {
-    // Extract metadata strings safely
+    // Extract metadata strings statically from IL instructions
 }
 ```
 
-## Recommendation for Upstream/Forks
-If you maintain a fork of this project or upstream tools that scan third-party `.dll` mods, you **must** migrate away from `AssemblyLoadContext` and `Activator.CreateInstance`. Switch to a static analysis library like `System.Reflection.MetadataLoadContext` or `Mono.Cecil` to safely extract metadata without triggering execution.
+## Recommendation for Mod Scanners
+Tools that inspect third-party `.dll` mods should prefer static metadata readers such as `Mono.Cecil` or `System.Reflection.MetadataLoadContext` rather than `AssemblyLoadContext` and `Activator.CreateInstance` so that scanning a directory of mods never executes code inside those assemblies.

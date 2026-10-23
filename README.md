@@ -1,13 +1,13 @@
 # SPT Check Mods Extended
 
-A .NET 9 console application that validates Single Player Tarkov (SPT) mod compatibility using the Forge API.
+A .NET 9 console and web application that validates Single Player Tarkov (SPT) mod compatibility using the Forge API.
 
 <img width="1434" height="870" alt="image" src="https://github.com/user-attachments/assets/d671c4c6-6b92-4dff-ad0f-615f6f87cee2" />
 <img width="1013" height="314" alt="image" src="https://github.com/user-attachments/assets/00878387-024c-4961-b66f-b977f4e550c0" />
 
 ## Acknowledgments
 
-This project is a fork of the original [SPT Check Mods](https://github.com/refringe/SPT-Check-Mods) by Refringe. We are incredibly grateful for their foundational work and continued contributions to the SPT modding community. 
+This project is a fork of the original [SPT Check Mods](https://github.com/refringe/SPT-Check-Mods) by Refringe. We are grateful for their foundational work and continued contributions to the SPT modding community.
 
 For a detailed list of architectural changes and features introduced in this fork, please read [Architectural & Feature Additions](CHANGES_FROM_ORIGINAL.md).
 
@@ -18,39 +18,40 @@ For a detailed list of architectural changes and features introduced in this for
 - **Update Detection**: Identifies mods with available updates and provides download links
 - **Dependency Analysis**: Builds dependency trees, identifies missing dependencies, and detects conflicts
 - **Installation Checks**: Detects mods installed in the wrong folder and excludes them from the rest of the run
+- **Mod Match Confirmation**: Confirm or reject fuzzy Forge API mod matches via the Web Manager or interactive CLI, with confirmed matches saved locally
 - **Dismissable Update Prompts**: Lets you ignore false-positive "update available" prompts for mods whose files are already current, with an optional shared community list
 - **SPT & Self-Update Checking**: Notifies you when new SPT versions or Check Mods app versions are available
-- **Web Manager GUI**: A locally hosted web dashboard that caches previously scanned mods for local loading.
-- **Offline CLI Commands**: Terminal commands allowing you to view and manage your mod list without an internet connection.
-- **Security Analysis**: Statically extracts metadata without executing any underlying mod code.
-- **Parallel Scanning**: Checks mods concurrently while safely respecting Forge API network limits.
-- **Fallback Links**: Attempts to extract fallback GitHub links directly from local files if a mod is missing from the Forge API.
+- **Web Manager GUI**: A locally hosted web dashboard that caches previously scanned mods for local loading
+- **Offline CLI Commands**: Terminal commands allowing you to view and manage your mod list without an internet connection
+- **Security Analysis**: Statically extracts metadata without executing any underlying mod code
+- **Parallel Scanning**: Checks mods concurrently while respecting Forge API network limits
+- **Fallback Links**: Attempts to extract fallback GitHub links directly from local files if a mod is missing from the Forge API
 
 ## Requirements
 
 - A valid SPT 4.0+ installation
-- .NET 9.0 SDK
+- .NET 9.0 SDK (only required when building from source; standalone release binaries are Native AOT compiled)
 
 ## Installation
 
 ### Option 1: Download Release
-Download the latest release for your operating system (`CheckModsExtended-win-x64.exe` or `CheckModsExtended-linux-x64`) from the [Releases](https://github.com/TerribleTurtle/CheckModsExtended/releases) page.
+Download and extract the latest release archive for your operating system (`CheckModsExtended-win-x64.zip`, `CheckModsExtended-linux-x64.zip`, `CheckModsExtended-linux-arm64.zip`, or `CheckModsExtended-osx-arm64.zip`) from the [Releases](https://github.com/TerribleTurtle/CheckModsExtended/releases) page.
 
-- **Windows**: Move the `.exe` into the root of your SPT installation directory.
-- **Linux**: Download `CheckModsExtended-linux-x64`, move it into your SPT directory, and make it executable: `chmod +x CheckModsExtended-linux-x64`.
+- **Windows**: Extract `CheckModsExtended-win-x64.exe` into the root of your SPT installation directory.
+- **Linux / macOS**: Extract the binary into your SPT directory and make it executable: `chmod +x CheckModsExtended-linux-x64`.
 
 ### Option 2: Build from Source
 ```bash
 git clone https://github.com/TerribleTurtle/CheckModsExtended.git
 cd CheckModsExtended
-dotnet build
+dotnet build CheckModsExtended.slnx
 ```
 
 ## Usage
 
 ### Web Manager GUI (Default)
 
-The **Web Manager GUI** is the default execution mode. Simply **double-click** the executable. This will automatically open the web dashboard in your default browser on `http://localhost:37194`.
+The **Web Manager GUI** is the default execution mode. Double-click the executable (or run it without arguments) to open the web dashboard in your default browser on `http://localhost:37194`.
 
 ```bash
 # Windows
@@ -62,7 +63,7 @@ CheckModsExtended-win-x64.exe
 
 ### Command Line Interface (CLI)
 
-The executable acts as a seamless hybrid. If you pass **any** arguments (or explicitly pass `cli`), it will run in terminal mode without launching the web server.
+The executable acts as a hybrid CLI and web server. If you pass **any** arguments (or explicitly pass `cli`), it runs in terminal mode without launching the web server.
 
 To run the default update check in the current directory:
 ```bash
@@ -77,10 +78,10 @@ CheckModsExtended-win-x64.exe "/path/to/spt"
 ./CheckModsExtended-linux-x64 "/path/to/spt"
 ```
 
-If you built from source, use `dotnet run` instead. You must run this command from the `CheckModsExtended` source directory where the `.csproj` is located. The `--` passes the path through to the application rather than to the .NET CLI:
+If you built from source, use `dotnet run --project src/CheckModsExtended` from the repository root. The `--` passes arguments through to the application rather than to the .NET CLI:
 ```bash
 # Run the CLI and point to your SPT installation directory
-dotnet run -- /path/to/spt
+dotnet run --project src/CheckModsExtended -- /path/to/spt
 ```
 
 To run non-interactively (e.g. for CI or scripts), use `--no-prompt`:
@@ -105,7 +106,7 @@ The application supports additional commands for specific tasks:
 
 - **Ignore List Management**: View or manage mods you don't want to receive update notifications for.
   ```bash
-    CheckModsExtended-win-x64.exe ignore list
+  CheckModsExtended-win-x64.exe ignore list
   ```
   Options:
   - `-t`, `--type <TYPE>`: Filter by type (e.g., server, client)
@@ -115,13 +116,13 @@ The application supports additional commands for specific tasks:
   - `--search <SEARCH>`: Search by text
 
   ```bash
-    CheckModsExtended-win-x64.exe ignore add <ApiModId> <LocalVersion> <LatestVersion>
+  CheckModsExtended-win-x64.exe ignore add <ApiModId> <LocalVersion> <LatestVersion>
   ```
   ```bash
-    CheckModsExtended-win-x64.exe ignore remove <ApiModId>
+  CheckModsExtended-win-x64.exe ignore remove <ApiModId>
   ```
 
-- **Clean Up**: Manage local app data (clears configuration overrides, ignored updates, and logs).
+- **Clean Up**: Manage local app data (clears configuration overrides, ignored updates, confirmed matches, scan cache, and logs).
   ```bash
   CheckModsExtended-win-x64.exe clean
   ```
@@ -144,7 +145,7 @@ The application supports additional commands for specific tasks:
 
 ## Troubleshooting
 
-You can override application settings using environment variables. This is particularly useful for debugging or circumventing network issues.
+You can override application settings using environment variables. This is useful for debugging or configuring network behavior.
 
 **Enable Debug Logging:**
 ```bash
@@ -160,7 +161,6 @@ $env:LoggingOptions__MinimumLogLevel="Debug"
 LoggingOptions__MinimumLogLevel=Debug ./CheckModsExtended-linux-x64
 ```
 
-
 ## Configuration
 
 ### Local Storage
@@ -175,26 +175,26 @@ Check Mods keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows) or `~
 > **Note on Telemetry**: When the community shared ignore list is enabled, Check Mods makes a remote HTTP GET request to `https://forge-static.sp-tarkov.com/check-mods/ignored-updates.json` to fetch the latest suppressed updates. You can opt-out by setting the environment variable `IgnoredUpdateOptions__RemoteUrl=""`.
 
 ### Supported Mod Formats
-- **Server Mods**: SPT mods with `AbstractModMetadata` in `SPT/user/mods`
+- **Server Mods**: SPT mods with `AbstractModMetadata` or `package.json` in `SPT/user/mods`
 - **Client Mods**: BepInEx plugins with `BepInPlugin` attribute in `BepInEx/plugins`
 
 ## Issues & Feedback
 
-Bug reports, issues, and suggestions are always welcome via the GitHub Issue tracker! 
+Bug reports, issues, and suggestions are welcome via the GitHub Issue tracker.
 
-However, please note that this is primarily a personal fork. While I appreciate all feedback and community input, I do not maintain a highly active community presence and may not be highly responsive to pull requests or feature ideas. Feel free to use and modify the code as you see fit!
+Please note that this is primarily a personal fork. While feedback and community input are appreciated, I do not maintain an active community presence and may not respond quickly to pull requests or feature ideas. Feel free to use and modify the code as you see fit.
 
 ## Security
 
 **Release Integrity**  
-All binary releases attached to this repository are secured through automated CI checks to guarantee they have not been tampered with:
-- **Build Provenance**: Every release includes a GitHub Artifact Attestation that cryptographically signs the binary, verifying it was built directly from this repository's verified actions.
-- **VirusTotal Scanning**: Every release executable is automatically uploaded to VirusTotal and scanned by 70+ antivirus engines. A link to the clean scan report is automatically appended to the release notes.
+All binary releases attached to this repository are verified through automated CI checks:
+- **Build Provenance**: Every release includes a GitHub Artifact Attestation that cryptographically signs the binary, verifying it was built directly from this repository's actions.
+- **VirusTotal Scanning**: Every release archive is uploaded to VirusTotal and scanned by 70+ antivirus engines. A link to the scan report is appended to the release notes.
 - **Checksums**: SHA256 checksums are generated and provided alongside the releases for manual verification.
 
 For general security concerns, please review our [Security Policy](.github/SECURITY.md).
 
-For details regarding the historical `AssemblyLoadContext` vulnerability and our static analysis patch, please read our [Security Advisory](SECURITY_ADVISORY.md).
+For details regarding static assembly inspection and `AssemblyLoadContext` behavior, please read our [Security Advisory](SECURITY_ADVISORY.md).
 
 ## License
 
