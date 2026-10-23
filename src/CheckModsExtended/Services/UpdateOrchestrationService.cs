@@ -52,7 +52,7 @@ public sealed class UpdateOrchestrationService(
         CancellationToken cancellationToken = default
     )
     {
-        reporter.Heading("Checking for Check Mods updates...");
+        reporter.Heading("Checking for CheckModsExtended updates...");
 
         var result = await updateCheckService.CheckAsync(sptVersion, cancellationToken);
         reporter.CheckModsExtendedUpdate(result, sptVersion);

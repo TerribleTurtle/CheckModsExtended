@@ -36,7 +36,18 @@ public sealed class DisplayResultsStep(
         else if (runtimeConfig.Format.Equals("csv", StringComparison.OrdinalIgnoreCase))
         {
 #pragma warning disable Spectre1000 // Use AnsiConsole instead of System.Console
-            Console.WriteLine("CSV format is not yet implemented.");
+            Console.WriteLine("Name,Status,InstalledVersion,LatestVersion,IsClientMod,IsServerMod,ApiModId");
+            foreach (var mod in context.Mods)
+            {
+                var isClientMod = !mod.Local.IsServerMod;
+                var isServerMod = mod.Local.IsServerMod;
+                var apiModId = mod.Api.ApiModId?.ToString() ?? string.Empty;
+                var latestVersion = mod.Update.LatestVersion ?? string.Empty;
+
+                Console.WriteLine(
+                    $"{EscapeCsv(mod.DisplayName)},{EscapeCsv(mod.Update.UpdateStatus.ToString())},{EscapeCsv(mod.Local.LocalVersion)},{EscapeCsv(latestVersion)},{isClientMod},{isServerMod},{apiModId}"
+                );
+            }
 #pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
         }
         else
@@ -47,5 +58,20 @@ public sealed class DisplayResultsStep(
         logger.LogInformation("Mod check workflow completed successfully");
 
         return Task.CompletedTask;
+    }
+
+    private static string EscapeCsv(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        if (value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n'))
+        {
+            return $"\"{value.Replace("\"", "\"\"")}\"";
+        }
+
+        return value;
     }
 }

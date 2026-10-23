@@ -26,7 +26,7 @@ public sealed class TextRenderer : ITextRenderer
     {
         var tagline = BannerTaglineProvider.GetRandomTagline();
 
-        AnsiConsole.Write(new FigletText("Check Mods").LeftJustified().Color(Color.Blue));
+        AnsiConsole.Write(new FigletText("CheckModsExtended").LeftJustified().Color(Color.Blue));
         AnsiConsole.MarkupLine("[fuchsia]A tool to check for mod issues and updates.[/]");
         AnsiConsole.MarkupLine($"[grey]{tagline}[/]");
         AnsiConsole.MarkupLine("[link]https://forge.sp-tarkov.com[/]");
@@ -160,7 +160,7 @@ public sealed class TextRenderer : ITextRenderer
         {
             case CheckModsExtendedUpdateStatus.UpdateAvailable:
                 AnsiConsole.MarkupLine(
-                    $"[yellow]A new version of Check Mods is available:[/] [bold]v{(result.LatestVersion ?? "?").EscapeMarkup()}[/] [grey](you have v{result.CurrentVersion.EscapeMarkup()})[/]"
+                    $"[yellow]A new version of CheckModsExtended is available:[/] [bold]v{(result.LatestVersion ?? "?").EscapeMarkup()}[/] [grey](you have v{result.CurrentVersion.EscapeMarkup()})[/]"
                 );
                 if (!string.IsNullOrWhiteSpace(result.DownloadLink))
                 {
@@ -170,19 +170,19 @@ public sealed class TextRenderer : ITextRenderer
 
             case CheckModsExtendedUpdateStatus.UpToDate:
                 AnsiConsole.MarkupLine(
-                    $"[green]Check Mods is up to date (v{result.CurrentVersion.EscapeMarkup()}).[/]"
+                    $"[green]CheckModsExtended is up to date (v{result.CurrentVersion.EscapeMarkup()}).[/]"
                 );
                 break;
 
             case CheckModsExtendedUpdateStatus.IncompatibleWithSpt:
                 AnsiConsole.MarkupLine(
-                    $"[grey]A newer version of Check Mods exists but isn't compatible with SPT {sptVersion.ToString().EscapeMarkup()}.[/]"
+                    $"[grey]A newer version of CheckModsExtended exists but isn't compatible with SPT {sptVersion.ToString().EscapeMarkup()}.[/]"
                 );
                 break;
 
             case CheckModsExtendedUpdateStatus.UnrecognizedBuild:
                 AnsiConsole.MarkupLine(
-                    $"[grey]You're running an unrecognized Check Mods build (v{result.CurrentVersion.EscapeMarkup()}). Consider the stable version on the Forge: v{(result.LatestVersion ?? "?").EscapeMarkup()}.[/]"
+                    $"[grey]You're running an unrecognized CheckModsExtended build (v{result.CurrentVersion.EscapeMarkup()}). Consider the stable version on the Forge: v{(result.LatestVersion ?? "?").EscapeMarkup()}.[/]"
                 );
                 if (!string.IsNullOrWhiteSpace(result.DownloadLink))
                 {
@@ -191,7 +191,7 @@ public sealed class TextRenderer : ITextRenderer
                 break;
 
             default:
-                AnsiConsole.MarkupLine("[grey]Could not check for Check Mods updates.[/]");
+                AnsiConsole.MarkupLine("[grey]Could not check for CheckModsExtended updates.[/]");
                 break;
         }
 
@@ -269,7 +269,7 @@ public sealed class TextRenderer : ITextRenderer
 
     public void ApplicationFooter(string version, string hash, string logFilePath)
     {
-        AnsiConsole.MarkupLine($"[grey]Check Mods v{version.EscapeMarkup()} (build {hash.EscapeMarkup()})[/]");
+        AnsiConsole.MarkupLine($"[grey]CheckModsExtended v{version.EscapeMarkup()} (build {hash.EscapeMarkup()})[/]");
         AnsiConsole.MarkupLine($"[grey]Log file: {logFilePath.EscapeMarkup()}[/]");
     }
 

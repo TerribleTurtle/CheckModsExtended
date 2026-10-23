@@ -17,10 +17,10 @@ For a detailed list of architectural changes and features introduced in this for
 - **Version Compatibility**: Checks installed mod versions against SPT version requirements
 - **Update Detection**: Identifies mods with available updates and provides download links
 - **Dependency Analysis**: Builds dependency trees, identifies missing dependencies, and detects conflicts
-- **Installation Checks**: Detects mods installed in the wrong folder and excludes them from the rest of the run
-- **Mod Match Confirmation**: Confirm or reject fuzzy Forge API mod matches via the Web Manager or interactive CLI, with confirmed matches saved locally
+- **Installation Checks**: Detects mods installed in the wrong folder, reports them in the CLI and Web Manager GUI, and excludes them from the rest of the run
+- **Mod Match Confirmation**: Confirm or reject fuzzy Forge API mod matches via the Web Manager or interactive CLI, with confirmed matches saved locally and enriched immediately
 - **Dismissable Update Prompts**: Lets you ignore false-positive "update available" prompts for mods whose files are already current, with an optional shared community list
-- **SPT & Self-Update Checking**: Notifies you when new SPT versions or Check Mods app versions are available
+- **SPT & Self-Update Checking**: Notifies you when new SPT versions or CheckModsExtended app versions are available
 - **Web Manager GUI**: A locally hosted web dashboard that caches previously scanned mods for local loading
 - **Offline CLI Commands**: Terminal commands allowing you to view and manage your mod list without an internet connection
 - **Security Analysis**: Statically extracts metadata without executing any underlying mod code
@@ -164,7 +164,7 @@ LoggingOptions__MinimumLogLevel=Debug ./CheckModsExtended-linux-x64
 ## Configuration
 
 ### Local Storage
-Check Mods keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows) or `~/.config/SptCheckModsExtended` (Linux):
+CheckModsExtended keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows) or `~/.config/SptCheckModsExtended` (Linux):
 
 - **Logs**: `logs\checkmod.log` (within the app data directory)
 - **Ignored updates**: `ignored-updates.json` (within the app data directory)
@@ -172,7 +172,7 @@ Check Mods keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows) or `~
 - **Scan cache**: `mods-cache.json` (within the app data directory)
 - **User configuration**: `appsettings.user.json` (within the app data directory)
 
-> **Note on Telemetry**: When the community shared ignore list is enabled, Check Mods makes a remote HTTP GET request to `https://forge-static.sp-tarkov.com/check-mods/ignored-updates.json` to fetch the latest suppressed updates. You can opt-out by setting the environment variable `IgnoredUpdateOptions__RemoteUrl=""`.
+> **Note on Telemetry**: When the community shared ignore list is enabled, CheckModsExtended makes a remote HTTP GET request to `https://forge-static.sp-tarkov.com/check-mods/ignored-updates.json` to fetch the latest suppressed updates. You can opt-out by setting the environment variable `IgnoredUpdateOptions__RemoteUrl=""`.
 
 ### Supported Mod Formats
 - **Server Mods**: SPT mods with `AbstractModMetadata` or `package.json` in `SPT/user/mods`

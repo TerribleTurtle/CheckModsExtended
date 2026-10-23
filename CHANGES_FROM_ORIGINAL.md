@@ -29,8 +29,8 @@ This fork builds upon that foundation by modifying the internal architecture and
 
 ## User Interface & Commands
 
-- **Web GUI (Default):** A locally hosted web dashboard available at `localhost:37194` using a cache-then-network architecture. The frontend uses Vanilla CSS and Alpine.js without Node.js or bundlers.
-- **Mod Match Confirmation:** Confirm or reject fuzzy Forge API mod matches from the CLI or Web GUI (`POST /api/confirm`), persisted in `confirmed-matches.json`.
+- **Web GUI (Default):** A locally hosted web dashboard available at `localhost:37194` using a cache-then-network architecture, displaying mod update statuses, dependency breakdowns, and misplaced mod warnings. The frontend uses Vanilla CSS and Alpine.js without Node.js or bundlers.
+- **Mod Match Confirmation:** Confirm or reject fuzzy Forge API mod matches from the CLI or Web GUI (`POST /api/confirm`), persisted in `confirmed-matches.json`, with immediate version and dependency enrichment upon confirmation.
 - **Offline CLI Commands:** Built with `Spectre.Console.Cli`, the application switches to CLI mode when passed `cli` or any command-line arguments:
   - `list`: View installed mods locally.
   - `ignore`: Manage the ignore list manually (`list`, `add`, `remove`).

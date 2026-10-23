@@ -15,7 +15,8 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
   - Served over a dynamically bound local Kestrel web server.
   - Allows ignoring updates with a single click.
   - Includes integrated links to download mod ZIP files and view mod pages directly.
-- **Mod Match Confirmation**: Interactive CLI prompt and Web Manager `CONFIRM?` modal (`POST /api/confirm`) for confirming or rejecting fuzzy Forge API mod matches, stored in `confirmed-matches.json`.
+- **Mod Match Confirmation**: Interactive CLI prompt and Web Manager `CONFIRM?` modal (`POST /api/confirm`) for confirming or rejecting fuzzy Forge API mod matches, stored in `confirmed-matches.json`, with immediate version compatibility and dependency enrichment in the Web GUI.
+- **Misplaced Mod Warning Banner**: Displays a collapsible warning banner in the Web GUI when misplaced mod files or folders are detected during a scan.
 - **Cache-then-Network Loading**: Added a persistent disk cache (`mods-cache.json`) that stores scan results locally. The Web GUI and CLI load cached data on startup and trigger a fresh scan in the background.
 - **End-of-Run Routing**: The CLI prompts after a scan finishes, allowing the user to launch the Web GUI or trigger a rescan without closing the application.
 - **Strict Error Handling**: Enforced strict API response destructuring (`OneOf`) and explicit exception filters across the Web Endpoints, Forge API client, and GitHub Release client so exceptions are not swallowed silently and user cancellations rethrow cleanly.
@@ -52,6 +53,6 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **False Positive Drift Detection**: Fixed an issue where the Web GUI's "Drift Detection" would show false positives. The local scan now reconciles matched mod APIs so the hash properties (`LocalName` and `LocalVersion`) are symmetrically verified between cache and local disk.
 - **UI Sorting**: Set the default UI sort to place "Status" (needs updating) on top, with a fallback to alphabetical name sort.
 - **Cache Scoping**: Scoped the mod cache strictly to the specific SPT installation path it was scanned from, preventing prompts to load results from a different SPT installation.
-- **Immediate Exit**: Removed the redundant "Press any key to exit..." prompt after selecting "Close Check Mods" at the end of a CLI run.
+- **Immediate Exit**: Removed the redundant "Press any key to exit..." prompt after selecting "Close CheckModsExtended" at the end of a CLI run or when executing one-shot CLI subcommands (`list`, `clean`, `diag`, `license`, `ignore`).
 - **Metadata & Licensing**: Added `TerribleTurtle` alongside `Refringe` to the assembly metadata and copyright headers to attribute the fork.
 - **Configuration Safety Adjustments**: Modified `appsettings.example.json` to remove empty string fallbacks for file paths. Relative and rooted paths are resolved through the dependency injection container, preventing logs or data files from being written to unintended working directories.

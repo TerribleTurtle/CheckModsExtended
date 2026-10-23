@@ -7,6 +7,8 @@ using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
+using CheckModsExtended.Models.Pipeline;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Web;
 using CheckModsExtended.Tests.Fakes;
@@ -380,6 +382,51 @@ public class WebEndpointsTests
         Assert.StartsWith("data: ", line);
         Assert.Contains("Testing", line);
         Assert.Contains("42.5", line);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Post_scan_preserves_spt_version_and_misplaced_report_in_pending_scan_state()
+    {
+        var sptVersion = new SemanticVersioning.Version(3, 9, 0);
+        var misplacedReport = new MisplacedModReport([], []);
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptVersion = sptVersion,
+                MisplacedReport = misplacedReport,
+            },
+        };
+        var pendingState = new PendingScanState();
+        var launcher = new TestBrowserLauncher();
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IUpdateWorkflowOrchestrator>(orchestrator);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+        var response = await client.PostAsync($"{url}/api/scan", new StringContent(""));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(sptVersion, pendingState.SptVersion);
+        Assert.Equal(misplacedReport, pendingState.MisplacedReport);
 
         cts.Cancel();
         try

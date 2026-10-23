@@ -19,7 +19,7 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
         {
             AnsiConsole.MarkupLine("[yellow]No ignored updates found.[/]");
             AnsiConsole.MarkupLine(
-                "[grey]You can ignore mod updates by running:[/] check-mods ignore add <ApiModId> <LocalVersion>"
+                "[grey]You can ignore mod updates by running:[/] CheckModsExtended ignore add <ApiModId> <LocalVersion> <LatestVersion>"
             );
             AnsiConsole.WriteLine();
             return;

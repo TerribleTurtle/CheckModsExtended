@@ -57,11 +57,32 @@ public sealed class ConfirmEndpointTests
         var apiModId = 123;
         var pendingState = new PendingScanState();
         var conf = CreateTestConfirmation(guid, apiModId);
-        pendingState.UpdateState([conf.OriginalMod], [conf]);
+        var sptVersion = new SemanticVersioning.Version(3, 9, 0);
+        var misplacedReport = new MisplacedModReport(
+            [new MisplacedMod(false, "guid-1", "TestMisplaced", "1.0", "path")],
+            []
+        );
+        pendingState.UpdateState([conf.OriginalMod], [conf], sptVersion, misplacedReport);
 
         var confirmedStore = new FakeConfirmedMatchStore();
         var cacheService = new FakeScanCacheService();
         var launcher = new TestBrowserLauncher();
+        var enrichmentService = new FakeModEnrichmentService
+        {
+            EnrichedModsToReturn =
+            [
+                new Mod
+                {
+                    Local = conf.OriginalMod.Local,
+                    Api = new ForgeApiMetadata { ApiModId = apiModId, ApiName = "API Mod" },
+                    Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, LatestVersion = "1.0.0" },
+                    Status = ModStatus.Verified,
+                },
+            ],
+        };
+        var updateOrchService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService { ValidatedVersion = sptVersion };
 
         using var cts = new CancellationTokenSource();
         var runTask = WebManagerHost.RunAsync(
@@ -73,6 +94,10 @@ public sealed class ConfirmEndpointTests
                 services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
                 services.AddSingleton<IScanCacheService>(cacheService);
                 services.AddSingleton<IBrowserLauncher>(launcher);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
             }
         );
 
@@ -91,11 +116,21 @@ public sealed class ConfirmEndpointTests
         Assert.NotNull(returnedModDto);
         Assert.False(returnedModDto.NeedsConfirmation);
         Assert.Equal(apiModId, returnedModDto.Id);
-        Assert.Equal(UpdateStatus.Unknown.ToString(), returnedModDto.Status); // Note: mapper sets status string based on mod.Update.UpdateStatus which defaults to Unknown
+        Assert.Equal(UpdateStatus.UpToDate.ToString(), returnedModDto.Status);
+        Assert.Equal("1.0.0", returnedModDto.LatestVersion);
+
+        Assert.True(enrichmentService.WasCalled);
+        Assert.True(updateOrchService.ApplyIgnoredUpdatesCalled);
 
         var stateMod = pendingState.Mods.First();
         Assert.Equal(ModStatus.Verified, stateMod.Status);
         Assert.Equal(apiModId, stateMod.Api.ApiModId);
+        Assert.Equal(UpdateStatus.UpToDate, stateMod.Update.UpdateStatus);
+
+        Assert.NotNull(cacheService.SavedRecord);
+        Assert.Equal("3.9.0", cacheService.SavedRecord.Response.SptVersion);
+        Assert.NotNull(cacheService.SavedRecord.Response.MisplacedMods);
+        Assert.Single(cacheService.SavedRecord.Response.MisplacedMods.WrongFolder);
 
         cts.Cancel();
         try
@@ -117,6 +152,10 @@ public sealed class ConfirmEndpointTests
         var confirmedStore = new FakeConfirmedMatchStore();
         var cacheService = new FakeScanCacheService();
         var launcher = new TestBrowserLauncher();
+        var enrichmentService = new FakeModEnrichmentService();
+        var updateOrchService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService();
 
         using var cts = new CancellationTokenSource();
         var runTask = WebManagerHost.RunAsync(
@@ -128,6 +167,10 @@ public sealed class ConfirmEndpointTests
                 services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
                 services.AddSingleton<IScanCacheService>(cacheService);
                 services.AddSingleton<IBrowserLauncher>(launcher);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
             }
         );
 
@@ -163,6 +206,10 @@ public sealed class ConfirmEndpointTests
         var confirmedStore = new FakeConfirmedMatchStore();
         var cacheService = new FakeScanCacheService();
         var launcher = new TestBrowserLauncher();
+        var enrichmentService = new FakeModEnrichmentService();
+        var updateOrchService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService();
 
         using var cts = new CancellationTokenSource();
         var runTask = WebManagerHost.RunAsync(
@@ -174,6 +221,10 @@ public sealed class ConfirmEndpointTests
                 services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
                 services.AddSingleton<IScanCacheService>(cacheService);
                 services.AddSingleton<IBrowserLauncher>(launcher);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
             }
         );
 
@@ -206,6 +257,10 @@ public sealed class ConfirmEndpointTests
         var confirmedStore = new FakeConfirmedMatchStore();
         var cacheService = new FakeScanCacheService();
         var launcher = new TestBrowserLauncher();
+        var enrichmentService = new FakeModEnrichmentService();
+        var updateOrchService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService();
 
         using var cts = new CancellationTokenSource();
         var runTask = WebManagerHost.RunAsync(
@@ -217,6 +272,10 @@ public sealed class ConfirmEndpointTests
                 services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
                 services.AddSingleton<IScanCacheService>(cacheService);
                 services.AddSingleton<IBrowserLauncher>(launcher);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
             }
         );
 
@@ -227,6 +286,84 @@ public sealed class ConfirmEndpointTests
         var response = await client.PostAsJsonAsync($"{url}/api/confirm", request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Confirm_accept_resolves_spt_version_from_installation_service_when_state_version_null()
+    {
+        var guid = "test-guid-fallback";
+        var apiModId = 321;
+        var pendingState = new PendingScanState();
+        var conf = CreateTestConfirmation(guid, apiModId);
+        pendingState.UpdateState([conf.OriginalMod], [conf]); // SptVersion is null
+
+        var confirmedStore = new FakeConfirmedMatchStore();
+        var cacheService = new FakeScanCacheService();
+        var launcher = new TestBrowserLauncher();
+        var fallbackVersion = new SemanticVersioning.Version(3, 8, 3);
+        var enrichmentService = new FakeModEnrichmentService
+        {
+            EnrichedModsToReturn =
+            [
+                new Mod
+                {
+                    Local = conf.OriginalMod.Local,
+                    Api = new ForgeApiMetadata { ApiModId = apiModId, ApiName = "API Mod" },
+                    Update = new ModUpdateState
+                    {
+                        UpdateStatus = UpdateStatus.UpdateAvailable,
+                        LatestVersion = "2.0.0",
+                    },
+                    Status = ModStatus.Verified,
+                },
+            ],
+        };
+        var updateOrchService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService { ValidatedVersion = fallbackVersion };
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new ConfirmMatchRequest(guid, true);
+        var response = await client.PostAsJsonAsync($"{url}/api/confirm", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var returnedModDto = await response.Content.ReadFromJsonAsync<ModDto>(
+            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModDto
+        );
+
+        Assert.NotNull(returnedModDto);
+        Assert.Equal(UpdateStatus.UpdateAvailable.ToString(), returnedModDto.Status);
+        Assert.Equal("2.0.0", returnedModDto.LatestVersion);
+
+        Assert.NotNull(cacheService.SavedRecord);
+        Assert.Equal("3.8.3", cacheService.SavedRecord.Response.SptVersion);
 
         cts.Cancel();
         try

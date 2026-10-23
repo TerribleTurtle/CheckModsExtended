@@ -1,6 +1,16 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services;
+using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.UI;
+using CheckModsExtended.Tests.Fakes;
 using CheckModsExtended.Utils;
+using Microsoft.Extensions.Options;
+using Xunit;
 
 namespace CheckModsExtended.Tests.Services;
 
@@ -10,6 +20,169 @@ namespace CheckModsExtended.Tests.Services;
 /// </summary>
 public sealed class IgnoredUpdateWorkflowTests
 {
+    private sealed class TrackingReporter : IModCheckReporter
+    {
+        public int ApplicationFooterCallCount { get; private set; }
+
+        public bool IsInteractive
+        {
+            get { return true; }
+        }
+
+        public void ApplicationFooter(string version, string hash, string logFilePath)
+        {
+            ApplicationFooterCallCount++;
+        }
+
+        public EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates)
+        {
+            return EndOfRunChoice.Exit;
+        }
+
+        public async Task RunForgeQueryProgressAsync(
+            int total,
+            Func<Action<int>, Task> work,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await work(_ => { });
+        }
+
+        public async Task<T> RunForgeQueryProgressAsync<T>(
+            int total,
+            Func<Action<int>, Task<T>> work,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return await work(_ => { });
+        }
+
+        public void Banner() { }
+
+        public void Rule() { }
+
+        public void Blank() { }
+
+        public void Heading(string text) { }
+
+        public void Status(string text) { }
+
+        public void Success(string text) { }
+
+        public void Warning(string text) { }
+
+        public void Error(string text) { }
+
+        public void Exception(Exception ex) { }
+
+        public void ApiError(ApiError error) { }
+
+        public void CouldNotReadModDll(string fileName, string reason) { }
+
+        public void CouldNotReadSptVersion(string reason) { }
+
+        public void PluginsDirectoryNotFound(string path) { }
+
+        public void UsingPath(string path) { }
+
+        public void DirectoryDoesNotExist(string path) { }
+
+        public void ValidatingSptVersion(string version) { }
+
+        public void SptVersionValidated(string version) { }
+
+        public void SptUpdateAvailable(SptVersionResult latest) { }
+
+        public void CheckModsExtendedUpdate(
+            CheckModsExtendedUpdateResult result,
+            SemanticVersioning.Version sptVersion
+        ) { }
+
+        public void NoModsFound() { }
+
+        public void VersionCompatibilityResults(List<Mod> mods, SemanticVersioning.Version sptVersion) { }
+
+        public void LoadingWarnings(List<Mod> modsWithWarnings) { }
+
+        public void ReconciliationResults(ModReconciliationResult result) { }
+
+        public void MisplacedMods(MisplacedModReport report) { }
+
+        public void UnverifiedMods(List<Mod> mods) { }
+
+        public void DependencyResults(DependencyAnalysisResult result) { }
+
+        public void VersionTable(List<Mod> mods) { }
+
+        public void CachedVersionTable(IReadOnlyList<CheckModsExtended.Services.Web.ModDto> mods) { }
+
+        public bool PromptFetchRemoteIgnores()
+        {
+            return false;
+        }
+
+        public void RemoteIgnoresMerged(int added) { }
+
+        public void RemoteIgnoresUnavailable() { }
+
+        public IReadOnlyList<Mod> SelectUpdatesToIgnore(IReadOnlyList<Mod> candidates, ISet<int> preIgnoredApiModIds)
+        {
+            return [];
+        }
+
+        public void UpdatePagesOpened(int opened, int total) { }
+
+        public bool PromptReportIgnores()
+        {
+            return false;
+        }
+
+        public void IgnoreReportOpened(string url, bool browserOpened, bool prefilled) { }
+
+        public void PendingConfirmationsSummary(IReadOnlyList<PendingConfirmation> pendingConfirmations) { }
+
+        public Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
+        {
+            return Task.FromResult(false);
+        }
+
+        public bool PromptLoadFromCache(DateTimeOffset cacheTime)
+        {
+            return false;
+        }
+
+        public void IgnoreAddAlreadyIgnored(int apiModId, string localVersion, string latestVersion) { }
+
+        public void IgnoreAddSuccess(int apiModId, string localVersion, string latestVersion) { }
+
+        public void IgnoreRemoveNotFound(int apiModId) { }
+
+        public void IgnoreRemoveSuccess(int removedCount, int apiModId) { }
+
+        public void IgnoredUpdatesList(IReadOnlyList<IgnoredUpdate> ignores, ListFilterOptions? options = null) { }
+
+        public void InstalledModsList(
+            IReadOnlyList<Mod> serverMods,
+            IReadOnlyList<Mod> clientMods,
+            ListFilterOptions? options = null
+        ) { }
+    }
+
+    [Fact]
+    public async Task Runasync_does_not_call_application_footer()
+    {
+        var store = new FakeIgnoredUpdateStore();
+        var reporter = new TrackingReporter();
+        var browserLauncher = new TestBrowserLauncher();
+        var remoteClient = new FakeRemoteIgnoreFileClient();
+
+        var sut = new IgnoredUpdateWorkflow(store, reporter, browserLauncher, remoteClient);
+        var choice = await sut.RunAsync([]);
+
+        Assert.Equal(EndOfRunChoice.Exit, choice);
+        Assert.Equal(0, reporter.ApplicationFooterCallCount);
+    }
+
     private static IgnoredUpdate Entry(
         int id,
         string local = "1.0.0",

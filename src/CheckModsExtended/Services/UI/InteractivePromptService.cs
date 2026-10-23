@@ -159,7 +159,7 @@ public sealed class InteractivePromptService : IUserPromptService
             EndOfRunChoice.ManageIgnoredUpdates => "Manage ignored updates",
             EndOfRunChoice.Rescan => "Rescan mods",
             EndOfRunChoice.LaunchWebGui => "Launch Web GUI",
-            EndOfRunChoice.Exit => "Close Check Mods",
+            EndOfRunChoice.Exit => "Close CheckModsExtended",
             _ => choice.ToString(),
         };
     }

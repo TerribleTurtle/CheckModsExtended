@@ -7,12 +7,15 @@ document.addEventListener('alpine:init', () => {
      */
     Alpine.data('modManager', () => ({
         mods: [],
+        misplacedMods: [],
         filters: { search: '', status: 'all' },
         sort: { column: 'status', direction: 'asc' },
         ui: {
             scanning: false,
             initialLoading: true,
             driftDetected: false,
+            showMisplacedDetails: false,
+            keyboardFocusedGuid: null,
             localScanController: null,
             selectedIds: new Set(),
             lastFocus: null,
@@ -116,6 +119,45 @@ document.addEventListener('alpine:init', () => {
             });
             this.filteredMods = res;
         },
+
+        normalizeMisplacedMods(raw) {
+            if (!raw) return [];
+            if (Array.isArray(raw)) {
+                return raw.map(item => ({
+                    foundPath: item.foundPath || item.filePath || '',
+                    reason: item.reason || (item.isServerMod !== undefined ? (item.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)') : 'Misplaced mod file'),
+                    suggestedPath: item.suggestedPath || (item.isServerMod !== undefined ? (item.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins') : ''),
+                    category: item.category || 'Misplaced',
+                    name: item.name || '',
+                    version: item.version || ''
+                }));
+            }
+            const items = [];
+            if (Array.isArray(raw.wrongFolder)) {
+                for (const m of raw.wrongFolder) {
+                    items.push({
+                        foundPath: m.filePath || m.foundPath || '',
+                        reason: m.reason || (m.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)'),
+                        suggestedPath: m.suggestedPath || (m.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins'),
+                        category: m.category || 'Wrong Folder',
+                        name: m.name || '',
+                        version: m.version || ''
+                    });
+                }
+            }
+            if (Array.isArray(raw.crossInstalled)) {
+                for (const d of raw.crossInstalled) {
+                    items.push({
+                        foundPath: d.directory || d.foundPath || '',
+                        reason: d.reason || (d.ambiguous ? 'Unrelated mods share one folder' : 'Mods nested inside another mod folder'),
+                        suggestedPath: d.suggestedPath || 'Separate into dedicated folders',
+                        category: d.category || 'Cross-Installed',
+                        mods: d.mods || []
+                    });
+                }
+            }
+            return items;
+        },
         get activeMods() { return this.mods.filter(m => !m.isIgnored); },
         get ignoredMods() { return this.mods.filter(m => m.isIgnored); },
         get updatesAvailable() { return this.activeMods.filter(m => m.status === 'UpdateAvailable'); },
@@ -168,6 +210,8 @@ document.addEventListener('alpine:init', () => {
                 if (cacheData && responseData) {
                     console.log("CACHE DATA RECEIVED:", JSON.stringify(cacheData));
                     this.mods = responseData.mods || responseData.Mods || [];
+                    const cachedMisplaced = responseData.misplacedMods || responseData.MisplacedMods || cacheData?.lastScanResult?.misplacedMods || cacheData?.misplacedMods;
+                    this.misplacedMods = this.normalizeMisplacedMods(cachedMisplaced);
                     this.meta.lastScan = new Date(cachedAt).getTime();
                     console.log("META LAST SCAN:", this.meta.lastScan);
                     
@@ -245,6 +289,7 @@ document.addEventListener('alpine:init', () => {
 
         selectMod(mod) {
             this.selectedMod = mod;
+            this.ui.keyboardFocusedGuid = null;
         },
 
 
@@ -292,6 +337,7 @@ document.addEventListener('alpine:init', () => {
             try {
                 const results = await fetchScan();
                 this.mods = results.mods || [];
+                this.misplacedMods = this.normalizeMisplacedMods(results.misplacedMods || results.MisplacedMods);
                 this.meta.lastScan = Date.now();
                 this.showToast(`Scan complete. ${this.mods.length} entities analyzed.`, 'success');
             } catch (error) {
@@ -589,7 +635,7 @@ document.addEventListener('alpine:init', () => {
                 e.preventDefault();
                 let idx = -1;
                 if (this.selectedMod) {
-                    idx = this.filteredMods.findIndex(m => m.id === this.selectedMod.id);
+                    idx = this.filteredMods.findIndex(m => m.localGuid ? m.localGuid === this.selectedMod.localGuid : m.id === this.selectedMod.id);
                 }
                 
                 if (idx === -1) {
@@ -599,6 +645,10 @@ document.addEventListener('alpine:init', () => {
                     if (e.key === 'k' || e.key === 'ArrowUp') idx = Math.max(idx - 1, 0);
                 }
                 this.selectedMod = this.filteredMods[idx];
+                if (this.selectedMod) {
+                    this.ui.keyboardFocusedGuid = this.selectedMod.localGuid;
+                    document.querySelector(`tr[data-guid="${this.selectedMod.localGuid}"]`)?.scrollIntoView({ block: 'nearest' });
+                }
             }
         }
     }));

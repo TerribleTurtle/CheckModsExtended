@@ -14,21 +14,17 @@ export function escapeHtml(unsafe) {
 }
 
 /**
- * Logs a message to the UI console drawer.
+ * Logs a message to the browser console.
  * @param {string} message - The message to log.
  * @param {string} [type=''] - Optional log type (e.g., 'error', 'success', 'warn').
  * @example logToConsole('Scan complete', 'success')
  */
 export function logToConsole(message, type = '') {
-    const consoleLogs = document.getElementById('console-logs');
-    if (!consoleLogs) return;
-    const div = document.createElement('div');
-    div.className = 'log-line';
-    if (type === 'error') div.classList.add('log-error');
-    if (type === 'success') div.classList.add('log-success');
-    if (type === 'warn') div.classList.add('log-warn');
-    
-    div.textContent = message;
-    consoleLogs.appendChild(div);
-    consoleLogs.scrollTop = consoleLogs.scrollHeight;
+    if (type === 'error') {
+        console.error(message);
+    } else if (type === 'warn') {
+        console.warn(message);
+    } else {
+        console.log(message);
+    }
 }

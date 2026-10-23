@@ -97,6 +97,8 @@ public sealed class Program
 
         RuntimeConfig? runtimeConfig = null;
         string? finalLogPath = null;
+        var isSubcommand = false;
+        var runGui = false;
 
         try
         {
@@ -123,7 +125,7 @@ public sealed class Program
 
             // Determine execution mode
             // In the Web build, default to GUI if no args are provided.
-            bool runGui = args.Length == 0 || args[0].Equals("gui", StringComparison.OrdinalIgnoreCase);
+            runGui = args.Length == 0 || args[0].Equals("gui", StringComparison.OrdinalIgnoreCase);
             var cliArgs = args;
 
             if (args.Length > 0 && args[0].Equals("cli", StringComparison.OrdinalIgnoreCase))
@@ -131,6 +133,14 @@ public sealed class Program
                 runGui = false;
                 cliArgs = args.Skip(1).ToArray();
             }
+
+            isSubcommand = cliArgs.Any(a =>
+                a.Equals("list", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("clean", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("diag", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("license", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("ignore", StringComparison.OrdinalIgnoreCase)
+            );
 
             if (runGui)
             {
@@ -242,7 +252,7 @@ public sealed class Program
 
             AnsiConsole.WriteLine();
 
-            AnsiConsole.MarkupLine($"[grey]Check Mods v{VersionInfo.SemVer} (build {VersionInfo.GitHash})[/]");
+            AnsiConsole.MarkupLine($"[grey]CheckModsExtended v{VersionInfo.SemVer} (build {VersionInfo.GitHash})[/]");
             if (finalLogPath != null)
             {
                 AnsiConsole.MarkupLine($"[grey]Log file: {finalLogPath}[/]");
@@ -254,7 +264,7 @@ public sealed class Program
                 || args.Contains("--no-prompt")
                 || args.Contains("-y");
 
-            if (!_wasCancelled && !isHeadless && exitCode != ExitCodes.ExitRequested)
+            if (!_wasCancelled && !isHeadless && !isSubcommand && !runGui && exitCode != ExitCodes.ExitRequested)
             {
                 while (Console.KeyAvailable)
                 {

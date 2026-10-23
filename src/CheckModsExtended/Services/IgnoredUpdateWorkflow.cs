@@ -1,8 +1,6 @@
-using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
-using Microsoft.Extensions.Options;
 using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
@@ -17,8 +15,7 @@ public sealed class IgnoredUpdateWorkflow(
     IIgnoredUpdateStore store,
     IModCheckReporter reporter,
     IBrowserLauncher browserLauncher,
-    IRemoteIgnoreFileClient remoteIgnoreFileClient,
-    IOptions<LoggingOptions> loggingOptions
+    IRemoteIgnoreFileClient remoteIgnoreFileClient
 ) : IIgnoredUpdateWorkflow
 {
     /// <inheritdoc />
@@ -36,7 +33,6 @@ public sealed class IgnoredUpdateWorkflow(
 
         // The end-of-run menu loops until the user chooses to close. The counts reflect this run's results and don't
         // change as ignores are edited.
-        reporter.ApplicationFooter(VersionInfo.SemVer, VersionInfo.GitHash, loggingOptions.Value.LogFilePath);
 
         while (true)
         {

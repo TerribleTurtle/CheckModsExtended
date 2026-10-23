@@ -20,11 +20,28 @@ public interface IPendingScanState
     IReadOnlyList<PendingConfirmation> PendingConfirmations { get; }
 
     /// <summary>
+    /// Gets the detected SPT version from the last scan, if available.
+    /// </summary>
+    SemanticVersioning.Version? SptVersion { get; }
+
+    /// <summary>
+    /// Gets the misplaced mod report from the last scan, if any.
+    /// </summary>
+    MisplacedModReport? MisplacedReport { get; }
+
+    /// <summary>
     /// Updates the state with new mods and pending confirmations.
     /// </summary>
     /// <param name="mods">The list of mods.</param>
     /// <param name="pendingConfirmations">The list of pending confirmations.</param>
-    void UpdateState(IReadOnlyList<Mod> mods, IReadOnlyList<PendingConfirmation> pendingConfirmations);
+    /// <param name="sptVersion">The optional detected SPT version.</param>
+    /// <param name="misplacedReport">The optional misplaced mod report.</param>
+    void UpdateState(
+        IReadOnlyList<Mod> mods,
+        IReadOnlyList<PendingConfirmation> pendingConfirmations,
+        SemanticVersioning.Version? sptVersion = null,
+        MisplacedModReport? misplacedReport = null
+    );
 
     /// <summary>
     /// Removes a pending confirmation by local GUID.

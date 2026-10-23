@@ -13,6 +13,8 @@ public sealed class PendingScanState : IPendingScanState
     private readonly object _lock = new();
     private List<Mod> _mods = [];
     private List<PendingConfirmation> _pendingConfirmations = [];
+    private SemanticVersioning.Version? _sptVersion;
+    private MisplacedModReport? _misplacedReport;
 
     /// <inheritdoc />
     public IReadOnlyList<Mod> Mods
@@ -39,12 +41,43 @@ public sealed class PendingScanState : IPendingScanState
     }
 
     /// <inheritdoc />
-    public void UpdateState(IReadOnlyList<Mod> mods, IReadOnlyList<PendingConfirmation> pendingConfirmations)
+    public SemanticVersioning.Version? SptVersion
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _sptVersion;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public MisplacedModReport? MisplacedReport
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _misplacedReport;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void UpdateState(
+        IReadOnlyList<Mod> mods,
+        IReadOnlyList<PendingConfirmation> pendingConfirmations,
+        SemanticVersioning.Version? sptVersion = null,
+        MisplacedModReport? misplacedReport = null
+    )
     {
         lock (_lock)
         {
             _mods = mods.ToList();
             _pendingConfirmations = pendingConfirmations.ToList();
+            _sptVersion = sptVersion;
+            _misplacedReport = misplacedReport;
         }
     }
 

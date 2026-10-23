@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
@@ -10,6 +12,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using SemanticVersioning;
 
 namespace CheckModsExtended.Services.Web;
 
@@ -165,7 +168,12 @@ public static class WebEndpoints
             cacheManager.Clear();
 
             var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
-            pendingScanState.UpdateState(context.Mods, context.PendingConfirmations);
+            pendingScanState.UpdateState(
+                context.Mods,
+                context.PendingConfirmations,
+                context.SptVersion,
+                context.MisplacedReport
+            );
             var response = ScanResponseMapper.Map(context);
             return Results.Ok(response);
         }
@@ -248,6 +256,10 @@ public static class WebEndpoints
         [FromServices] IScanCacheService cacheService,
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IInitializationService initService,
+        [FromServices] IModEnrichmentService enrichmentService,
+        [FromServices] IUpdateOrchestrationService updateOrchestrationService,
+        [FromServices] IModDependencyService dependencyService,
+        [FromServices] ISptInstallationService sptInstall,
         CancellationToken token
     )
     {
@@ -275,28 +287,62 @@ public static class WebEndpoints
                 return Results.NotFound(new ErrorResponse("Mod not found in state"));
             }
 
+            var path =
+                initService.GetValidatedSptPath(cmdArgs.Args)
+                ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
+
+            var sptVer = pendingState.SptVersion;
+
             if (req.Accept)
             {
                 await confirmedStore.SaveConfirmationAsync(req.LocalGuid, confirmation.ApiMatch.Id, token);
                 mod = mod.WithApiMatch(confirmation.ApiMatch);
+                pendingState.RemoveConfirmation(req.LocalGuid);
+                pendingState.UpdateMod(mod);
+
+                sptVer ??= await sptInstall.GetAndValidateSptVersionAsync(path, token);
+                if (sptVer != null)
+                {
+                    var enriched = await enrichmentService.EnrichAllWithVersionDataAsync([mod], sptVer, token);
+                    var ignored = await updateOrchestrationService.ApplyIgnoredUpdatesAsync(enriched, token);
+                    mod = ignored.Count > 0 ? ignored[0] : mod;
+                    pendingState.UpdateMod(mod);
+
+                    var installedGuids = pendingState
+                        .Mods.Where(m => !string.IsNullOrWhiteSpace(m.Local.Guid))
+                        .Select(m => m.Local.Guid)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                    var (updatedMods, _) = await dependencyService.AnalyzeDependenciesAsync(
+                        pendingState.Mods,
+                        installedGuids,
+                        progress: null,
+                        cancellationToken: token
+                    );
+
+                    foreach (var updated in updatedMods)
+                    {
+                        pendingState.UpdateMod(updated);
+                    }
+
+                    mod = pendingState.Mods.FirstOrDefault(m => m.Local.Guid == req.LocalGuid) ?? mod;
+                }
             }
             else
             {
                 mod = mod.MarkUnmatched();
+                pendingState.RemoveConfirmation(req.LocalGuid);
+                pendingState.UpdateMod(mod);
             }
 
-            pendingState.RemoveConfirmation(req.LocalGuid);
-            pendingState.UpdateMod(mod);
-
-            var path =
-                initService.GetValidatedSptPath(cmdArgs.Args)
-                ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
             var contextForMap = new UpdateWorkflowContext
             {
                 Args = cmdArgs.Args,
                 Mods = pendingState.Mods.ToList(),
                 PendingConfirmations = pendingState.PendingConfirmations.ToList(),
                 SptPath = path,
+                SptVersion = sptVer,
+                MisplacedReport = pendingState.MisplacedReport,
             };
 
             var scanResponse = ScanResponseMapper.Map(contextForMap);
