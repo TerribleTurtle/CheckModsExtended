@@ -18,7 +18,12 @@ public sealed class FakeInitializationService : IInitializationService
     public bool GetValidatedSptPathCalled { get; private set; }
 
     /// <summary>
-    /// Gets or sets the path to return from <see cref="GetValidatedSptPath"/>.
+    /// Gets a value indicating whether <see cref="ResolveSptPath"/> was called.
+    /// </summary>
+    public bool ResolveSptPathCalled { get; private set; }
+
+    /// <summary>
+    /// Gets or sets the path to return from <see cref="GetValidatedSptPath"/> and <see cref="ResolveSptPath"/>.
     /// </summary>
     public string? ValidatedSptPathToReturn { get; set; } = Directory.GetCurrentDirectory();
 
@@ -33,6 +38,19 @@ public sealed class FakeInitializationService : IInitializationService
     public string? GetValidatedSptPath(string[] args)
     {
         GetValidatedSptPathCalled = true;
+
+        if (args.Length > 0 && args[0].Contains("invalid"))
+        {
+            return null;
+        }
+
+        return ValidatedSptPathToReturn;
+    }
+
+    /// <inheritdoc />
+    public string? ResolveSptPath(string[] args)
+    {
+        ResolveSptPathCalled = true;
 
         if (args.Length > 0 && args[0].Contains("invalid"))
         {

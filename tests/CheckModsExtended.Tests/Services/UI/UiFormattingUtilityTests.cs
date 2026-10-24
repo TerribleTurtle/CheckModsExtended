@@ -12,7 +12,7 @@ public sealed class UiFormattingUtilityTests
     [Fact]
     public void Islinkurlsafe_accepts_normal_urls_forge()
     {
-        Assert.True(UiFormattingUtility.IsLinkUrlSafe("https://forge.sp-tarkov.com/mod/123/cool-mod"));
+        Assert.True(UiFormattingUtility.IsLinkUrlSafe("https://sp-mod.com/mod/123/cool-mod"));
     }
 
     [Fact]

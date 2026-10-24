@@ -151,7 +151,7 @@ public sealed class ModMatchingServiceTests
             Thumbnail: null,
             Downloads: 0,
             SourceCodeLinks: null,
-            DetailUrl: $"https://forge.sp-tarkov.com/mod/{id}/{slug}",
+            DetailUrl: $"https://sp-mod.com/mod/{id}/{slug}",
             Owner: ownerName is null ? null : new ModAuthor(1, ownerName, null),
             Versions: null
         );

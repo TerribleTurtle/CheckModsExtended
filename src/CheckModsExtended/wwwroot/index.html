@@ -37,7 +37,7 @@
                 <span class="version-tag" x-text="'SPT v' + meta.sptVersion" x-show="meta.sptVersion"></span>
             </div>
             <div class="header-controls">
-                <span id="cache-indicator" class="chip cached badge" :class="ui.scanning ? 'badge-warning pulsing-cache' : 'badge-success'" x-show="meta.lastScan">
+                <span id="cache-indicator" class="chip cached badge" :class="ui.scanning ? 'badge-warning pulsing-cache' : (ui.driftDetected ? 'badge-warning' : 'badge-success')" x-show="meta.lastScan">
                     <svg x-show="ui.scanning" aria-hidden="true" class="align-text-bottom mr-1 spin-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <g>
                             <line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="4.93" x2="19.07" y2="7.76"></line>
@@ -46,7 +46,7 @@
                     <svg x-show="!ui.scanning" aria-hidden="true" class="align-text-bottom mr-1" style="display: none;" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
-                    <span x-text="ui.scanning ? 'CACHED (UPDATING)' : 'UPDATED ' + formatTimeAgo().toUpperCase()"></span>
+                    <span x-text="ui.scanning ? 'CACHED (UPDATING)' : (ui.driftDetected ? 'LOCAL CHANGES' : 'UPDATED ' + formatTimeAgo().toUpperCase())"></span>
                 </span>
                 <button class="theme-toggle" @click="toggleTheme()" aria-label="Toggle theme" x-text="meta.theme === 'dark' ? '🌙' : '☀️'"></button>
                 <button class="btn-primary" @click="handleScan()" :disabled="ui.scanning" :class="{'is-loading': ui.scanning}">
@@ -63,7 +63,7 @@
                         <span class="text-warning font-semibold">⚠️ Potential Local Changes Detected:</span>
                         <span class="opacity-80 text-sm ml-2">Mods on your disk differ from the cached results.</span>
                     </div>
-                    <button class="btn-primary" @click="handleScan()" style="padding: 0.25rem 0.75rem; font-size: 0.8rem;">RUN FORGE SCAN</button>
+                    <button class="btn-primary" @click="handleScan()" style="padding: 0.25rem 0.75rem; font-size: 0.8rem;">RESCAN MODS</button>
                 </div>
             </template>
             <!-- Misplaced Mods Warning Banner -->
@@ -73,7 +73,7 @@
                         <div class="flex items-center gap-sm">
                             <span class="text-error font-semibold" style="color: var(--status-error, #ef4444);">⚠️ Improperly Installed Mods:</span>
                             <span class="text-sm">
-                                Detected <strong x-text="misplacedMods.length"></strong> misplaced or cross-installed item(s) skipped from scan.
+                                Detected <strong x-text="misplacedMods.length"></strong> misplaced or cross-installed <span x-text="misplacedMods.length === 1 ? 'item' : 'items'"></span> skipped from scan.
                             </span>
                         </div>
                         <button class="btn-secondary text-sm" @click="ui.showMisplacedDetails = !ui.showMisplacedDetails" style="padding: 0.25rem 0.75rem; font-size: 0.8rem;">
@@ -86,6 +86,7 @@
                                 <thead>
                                     <tr style="border-bottom: 1px solid var(--border-subtle); text-align: left; color: var(--text-secondary); font-size: 0.75rem; text-transform: uppercase;">
                                         <th style="padding: 4px 8px;">Path</th>
+                                        <th style="padding: 4px 8px;">Detected Mod(s)</th>
                                         <th style="padding: 4px 8px;">Issue</th>
                                         <th style="padding: 4px 8px;">Suggested Location</th>
                                     </tr>
@@ -94,6 +95,7 @@
                                     <template x-for="(item, idx) in misplacedMods" :key="idx">
                                         <tr style="border-bottom: 1px solid var(--border-subtle);">
                                             <td style="padding: 4px 8px; font-family: var(--font-mono); font-size: 0.8rem; word-break: break-all;" x-text="item.foundPath"></td>
+                                            <td style="padding: 4px 8px; font-size: 0.8rem;" x-text="item.modsLabel || item.name || '—'"></td>
                                             <td style="padding: 4px 8px; color: var(--status-warning, #f59e0b);" x-text="item.reason"></td>
                                             <td style="padding: 4px 8px; font-family: var(--font-mono); font-size: 0.8rem;" x-text="item.suggestedPath || '—'"></td>
                                         </tr>
@@ -115,19 +117,20 @@
                 </div>
             </template>
             <div class="workspace-overview" x-show="!ui.initialLoading && mods.length > 0" :class="{'opacity-50 pointer-events-none': ui.scanning}">
-                <template x-if="updatesAvailable.length === 0 && updatesBlocked.length === 0 && incompatibleMods.length === 0">
+                <template x-if="attentionMods.length === 0">
                     <div class="dashboard-summary-banner flex items-center gap-sm p-2 mb-2" style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: var(--radius-sm);">
                         <span class="text-success font-semibold">All systems nominal:</span>
                         <span class="text-sm" x-text="`Your workspace is fully up to date with ${activeMods.length} active mods installed.`"></span>
                     </div>
                 </template>
-                <template x-if="updatesAvailable.length > 0 || updatesBlocked.length > 0 || incompatibleMods.length > 0">
+                <template x-if="attentionMods.length > 0">
                     <div class="dashboard-summary-banner flex items-center gap-sm p-2 mb-2" style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: var(--radius-sm);">
                         <span class="text-warning font-semibold">Action Required:</span>
                         <span class="text-sm flex gap-sm items-center">
-                            <template x-if="updatesAvailable.length > 0"><span><strong x-text="updatesAvailable.length"></strong> updates available</span></template>
-                            <template x-if="updatesBlocked.length > 0"><span class="ml-2"><strong x-text="updatesBlocked.length"></strong> updates blocked</span></template>
+                            <template x-if="updatesAvailable.length > 0"><span><strong x-text="updatesAvailable.length"></strong> <span x-text="updatesAvailable.length === 1 ? 'update available' : 'updates available'"></span></span></template>
+                            <template x-if="updatesBlocked.length > 0"><span class="ml-2"><strong x-text="updatesBlocked.length"></strong> <span x-text="updatesBlocked.length === 1 ? 'update blocked' : 'updates blocked'"></span></span></template>
                             <template x-if="incompatibleMods.length > 0"><span class="ml-2"><strong x-text="incompatibleMods.length"></strong> incompatible</span></template>
+                            <template x-if="needsConfirmationMods.length > 0"><span class="ml-2"><strong x-text="needsConfirmationMods.length"></strong> <span x-text="needsConfirmationMods.length === 1 ? 'match to confirm' : 'matches to confirm'"></span></span></template>
                         </span>
                     </div>
                 </template>
@@ -135,10 +138,10 @@
                     <span class="text-muted uppercase text-sm font-semibold mr-2">Workspace Actions:</span>
                     <button class="btn-secondary text-sm" @click="copyModsList($event)">Copy Mods List</button>
                     <button class="btn-primary text-sm" @click="bulkDownloadUpdates()" :disabled="downloadableUpdates.length === 0" :title="downloadableUpdates.length < pageUpdates.length ? (pageUpdates.length - downloadableUpdates.length) + ' update(s) must be downloaded manually from their mod page' : ''">
-                        Download Updates <span x-show="downloadableUpdates.length > 0" x-text="`(${downloadableUpdates.length})`"></span>
+                        <span x-text="downloadableUpdates.length > 0 ? `Download Updates (${downloadableUpdates.length})` : 'Download Updates'"></span>
                     </button>
                     <button class="btn-secondary text-sm" @click="bulkOpenPages()" :disabled="pageUpdates.length === 0">
-                        Open Pages <span x-show="pageUpdates.length > 0" x-text="`(${pageUpdates.length})`"></span>
+                        <span x-text="pageUpdates.length > 0 ? `Open Pages (${pageUpdates.length})` : 'Open Pages'"></span>
                     </button>
                     <button class="btn-secondary text-sm" @click="showIgnoreDashboard()">Manage Ignored</button>
                     <button class="btn-secondary text-sm ml-auto" @click="showSettingsDashboard()">Settings</button>
@@ -158,9 +161,10 @@
                     <button class="chip" :class="{'active': filters.status === 'all'}" @click="setFilter('all')">All <span class="chip-count" x-text="mods.length"></span></button>
                     <button class="chip" :class="{'active': filters.status === 'ok'}" @click="setFilter('ok')">Up to Date <span class="chip-count" x-text="upToDateMods.length"></span></button>
                     <button class="chip" :class="{'active': filters.status === 'attention'}" @click="setFilter('attention')">Action Needed <span class="chip-count" x-text="attentionMods.length"></span></button>
+                    <button class="chip" x-show="unknownMods.length > 0" :class="{'active': filters.status === 'unknown'}" @click="setFilter('unknown')">Unverified <span class="chip-count" x-text="unknownMods.length"></span></button>
                     <button class="chip" :class="{'active': filters.status === 'ignored'}" @click="setFilter('ignored')">Ignored <span class="chip-count" x-text="ignoredMods.length"></span></button>
                 </div>
-                <div class="last-scan" x-text="meta.lastScan ? 'Last scanned: ' + formatTimeAgo() : 'Last scan: Never'"></div>
+                <div class="last-scan" x-show="!meta.lastScan">Last scan: Never</div>
             </div>
 
             <!-- Master-Detail Container -->

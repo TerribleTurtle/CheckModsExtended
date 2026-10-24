@@ -88,4 +88,53 @@ public class ModPartitionerTests
 
         Assert.Equal(2, partitions.Count);
     }
+
+    [Fact]
+    public void PartitionByRelatedness_GroupsCompanionPluginBySharedModStem()
+    {
+        var plugins = new List<PluginDll>
+        {
+            new(
+                "C:\\BepInEx\\plugins\\BlackDiv\\BlackDiv.dll",
+                new BepInPluginAttribute("com.blackdiv.tacticaltoaster", "BlackDiv", "1.1.3"),
+                "BlackDiv",
+                new HashSet<string>()
+            ),
+            new(
+                "C:\\BepInEx\\plugins\\BlackDiv\\BlackDivInfo.dll",
+                new BepInPluginAttribute("ciallo.blackdivinfo", "Black Div Notifier", "1.0.0"),
+                "BlackDivInfo",
+                new HashSet<string>()
+            ),
+        };
+
+        var partitions = _sut.PartitionByRelatedness(plugins);
+
+        Assert.Single(partitions);
+        Assert.Equal(2, partitions[0].Count);
+    }
+
+    [Fact]
+    public void PartitionByRelatedness_DoesNotGroupPrefixStemWithUnrelatedGuids()
+    {
+        var plugins = new List<PluginDll>
+        {
+            new(
+                "C:\\BepInEx\\plugins\\Shared\\Radar.dll",
+                new BepInPluginAttribute("com.author1.radar", "Radar", "1.0.0"),
+                "Radar",
+                new HashSet<string>()
+            ),
+            new(
+                "C:\\BepInEx\\plugins\\Shared\\RadarHud.dll",
+                new BepInPluginAttribute("com.author2.hud", "Radar HUD", "1.0.0"),
+                "RadarHud",
+                new HashSet<string>()
+            ),
+        };
+
+        var partitions = _sut.PartitionByRelatedness(plugins);
+
+        Assert.Equal(2, partitions.Count);
+    }
 }

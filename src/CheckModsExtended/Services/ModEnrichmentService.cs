@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -36,7 +41,10 @@ public sealed class ModEnrichmentService(
                 g =>
                     g.OrderByDescending(m =>
                             CheckModsExtended
-                                .Utils.SemVer.TryParse(m.Local.LocalVersion, "ModEnrichment")
+                                .Utils.SemVer.TryParse(
+                                    NormalizeVersionForUpdateQuery(m.Local.LocalVersion),
+                                    "ModEnrichment"
+                                )
                                 .Match(v => v, _ => new SemanticVersioning.Version(0, 0, 0))
                         )
                         .ToList()
@@ -51,7 +59,9 @@ public sealed class ModEnrichmentService(
         logger.LogDebug("Enriching {ModCount} unique mods", uniqueModsById.Count);
 
         var modUpdates = uniqueModsById
-            .Select(kvp => (ModId: kvp.Key, CurrentVersion: kvp.Value[0].Local.LocalVersion))
+            .Select(kvp =>
+                (ModId: kvp.Key, CurrentVersion: NormalizeVersionForUpdateQuery(kvp.Value[0].Local.LocalVersion))
+            )
             .ToList();
 
         var updatesResult = await forgeApiService.GetModUpdatesAsync(modUpdates, sptVersion, cancellationToken);
@@ -134,10 +144,9 @@ public sealed class ModEnrichmentService(
 
                 // If it's a duplicate, we only mark it as UpdateAvailable if its version is strictly older than the highest installed version.
                 // Otherwise, if they are identical versions, it should just remain whatever the highest mod's status is (e.g. UpToDate).
-                var isStrictlyOlder = !string.Equals(
+                var isStrictlyOlder = !CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(
                     olderMod.Local.LocalVersion,
-                    highestMod.Local.LocalVersion,
-                    StringComparison.OrdinalIgnoreCase
+                    highestMod.Local.LocalVersion
                 );
 
                 if (
@@ -163,5 +172,34 @@ public sealed class ModEnrichmentService(
         }
 
         return modsDict.Values.ToList();
+    }
+
+    private static string NormalizeVersionForUpdateQuery(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = version.Trim().TrimStart('v', 'V');
+        if (SemanticVersioning.Version.TryParse(trimmed, out var parsedSemVer))
+        {
+            return parsedSemVer.ToString();
+        }
+
+        if (System.Version.TryParse(trimmed, out var sysVer))
+        {
+            if (sysVer.Build < 0)
+            {
+                return $"{sysVer.Major}.{sysVer.Minor}.0";
+            }
+
+            if (sysVer.Revision <= 0)
+            {
+                return $"{sysVer.Major}.{sysVer.Minor}.{sysVer.Build}";
+            }
+        }
+
+        return trimmed;
     }
 }

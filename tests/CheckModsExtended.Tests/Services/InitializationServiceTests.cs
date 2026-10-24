@@ -88,4 +88,24 @@ public sealed class InitializationServiceTests
         // Assert
         Assert.Equal(Path.GetFullPath(tempDirectory), result);
     }
+
+    [Fact]
+    public void Resolve_spt_path_resolves_nested_directory_without_reporting_to_console()
+    {
+        // Arrange
+        var baseDirectory = Path.GetFullPath("SplitSptRoot");
+        var nestedDirectory = Path.Combine(baseDirectory, "SPT");
+        _fileSystem.CreateDirectory(baseDirectory);
+        _fileSystem.CreateDirectory(nestedDirectory);
+        _fileSystem.Files[Path.Combine(nestedDirectory, "SPT.Server.exe")] = [];
+
+        // Act
+        var result = _sut.ResolveSptPath([baseDirectory]);
+
+        // Assert
+        Assert.Equal(nestedDirectory, result);
+        Assert.Empty(_reporter.Headings);
+        Assert.Empty(_reporter.Warnings);
+        Assert.Empty(_reporter.Errors);
+    }
 }

@@ -27,7 +27,6 @@ public static class WebEndpoints
     /// Maps the Web Manager endpoints to the provided application.
     /// </summary>
     /// <param name="app">The web application.</param>
-    /// <param name="args">Command line arguments.</param>
     public static void MapEndpoints(WebApplication app)
     {
         RouteGroupBuilder api = app.MapGroup("/api");
@@ -78,7 +77,7 @@ public static class WebEndpoints
         try
         {
             var path =
-                initService.GetValidatedSptPath(cmdArgs.Args)
+                initService.ResolveSptPath(cmdArgs.Args)
                 ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
             var sptVer = await sptInstall.GetAndValidateSptVersionAsync(path, token);
 
@@ -129,20 +128,27 @@ public static class WebEndpoints
         [FromServices] IInitializationService initService,
         [FromServices] IModScannerService scannerService,
         [FromServices] IModReconciliationService reconciliationService,
+        [FromServices] IMisplacedModAnalyzerService misplacedModAnalyzer,
         [FromServices] CommandLineArgs cmdArgs,
         CancellationToken token
     )
     {
         try
         {
-            string path = cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory;
-            var sptPath = initService.GetValidatedSptPath(new[] { path });
+            var sptPath = initService.ResolveSptPath(cmdArgs.Args);
             if (sptPath == null)
             {
                 return Results.Ok(new LocalScanResponse(new System.Collections.Generic.List<ModDto>()));
             }
 
+            var misplacedReport = await scannerService.DetectMisplacedModsAsync(sptPath, token);
             var (serverMods, clientMods) = await scannerService.ScanAllModsAsync(sptPath, token);
+            if (misplacedReport.Any)
+            {
+                serverMods = misplacedModAnalyzer.ExcludeMisplacedMods(serverMods, misplacedReport);
+                clientMods = misplacedModAnalyzer.ExcludeMisplacedMods(clientMods, misplacedReport);
+            }
+
             var result = reconciliationService.ReconcileMods(serverMods, clientMods);
 
             return Results.Ok(new LocalScanResponse(result.Mods.Select(m => m.ToDto()).ToList()));
@@ -288,7 +294,7 @@ public static class WebEndpoints
             }
 
             var path =
-                initService.GetValidatedSptPath(cmdArgs.Args)
+                initService.ResolveSptPath(cmdArgs.Args)
                 ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
 
             var sptVer = pendingState.SptVersion;

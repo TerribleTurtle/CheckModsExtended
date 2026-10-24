@@ -169,10 +169,10 @@ CheckModsExtended keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows
 - **Logs**: `logs\checkmod.log` (within the app data directory)
 - **Ignored updates**: `ignored-updates.json` (within the app data directory)
 - **Confirmed matches**: `confirmed-matches.json` (within the app data directory)
-- **Scan cache**: `mods-cache.json` (within the app data directory)
+- **Scan cache**: `scan_cache.json` (within the app data directory)
 - **User configuration**: `appsettings.user.json` (within the app data directory)
 
-> **Note on Telemetry**: When the community shared ignore list is enabled, CheckModsExtended makes a remote HTTP GET request to `https://forge-static.sp-tarkov.com/check-mods/ignored-updates.json` to fetch the latest suppressed updates. You can opt-out by setting the environment variable `IgnoredUpdateOptions__RemoteUrl=""`.
+> **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTP GET request to that URL to fetch suppressed updates. You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
 
 ### Supported Mod Formats
 - **Server Mods**: SPT mods with `AbstractModMetadata` or `package.json` in `SPT/user/mods`

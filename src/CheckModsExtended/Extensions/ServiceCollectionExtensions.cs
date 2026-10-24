@@ -84,6 +84,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IIgnoredUpdateStore, IgnoredUpdateStore>();
         services.AddSingleton<IConfirmedMatchStore, ConfirmedMatchStore>();
         services.AddSingleton<IPluginScanCache, PluginScanCache>();
+        services.AddSingleton<IPendingScanState, PendingScanState>();
 
         // Parsers
         services.AddTransient<IBinaryParser, BinaryParser>();

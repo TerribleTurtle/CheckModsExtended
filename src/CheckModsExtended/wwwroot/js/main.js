@@ -49,6 +49,10 @@ document.addEventListener('alpine:init', () => {
 
         updateFilteredMods() {
             // Why: We filter and sort the full mods array locally
+            if (this.filters.status === 'unknown' && this.mods.length > 0 && this.unknownMods.length === 0) {
+                this.filters.status = 'all';
+                localStorage.setItem('cme-filter-status', 'all');
+            }
             let res = this.mods.filter(mod => {
                 if (this.filters.search) {
                     const query = this.filters.search.toLowerCase();
@@ -67,6 +71,7 @@ document.addEventListener('alpine:init', () => {
                     if (mod.isIgnored) return false;
                     if (this.filters.status === 'ok') return mod.status === 'UpToDate' || mod.status === 'NewerInstalled';
                     if (this.filters.status === 'attention') return mod.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
+                    if (this.filters.status === 'unknown') return !mod.needsConfirmation && ['Unknown', 'NoVersionsFound', 'Error'].includes(mod.status);
                 }
                 return true;
             });
@@ -128,6 +133,8 @@ document.addEventListener('alpine:init', () => {
                     reason: item.reason || (item.isServerMod !== undefined ? (item.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)') : 'Misplaced mod file'),
                     suggestedPath: item.suggestedPath || (item.isServerMod !== undefined ? (item.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins') : ''),
                     category: item.category || 'Misplaced',
+                    mods: item.mods || [],
+                    modsLabel: item.modsLabel || (item.name ? (item.version ? `${item.name} (v${item.version})` : item.name) : ''),
                     name: item.name || '',
                     version: item.version || ''
                 }));
@@ -140,6 +147,7 @@ document.addEventListener('alpine:init', () => {
                         reason: m.reason || (m.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)'),
                         suggestedPath: m.suggestedPath || (m.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins'),
                         category: m.category || 'Wrong Folder',
+                        modsLabel: m.name ? (m.version ? `${m.name} (v${m.version})` : m.name) : '',
                         name: m.name || '',
                         version: m.version || ''
                     });
@@ -150,7 +158,8 @@ document.addEventListener('alpine:init', () => {
                     items.push({
                         foundPath: d.directory || d.foundPath || '',
                         reason: d.reason || (d.ambiguous ? 'Unrelated mods share one folder' : 'Mods nested inside another mod folder'),
-                        suggestedPath: d.suggestedPath || 'Separate into dedicated folders',
+                        suggestedPath: d.suggestedPath || (d.ambiguous ? 'Separate into dedicated folders' : 'Move into its own folder under BepInEx/plugins'),
+                        modsLabel: Array.isArray(d.mods) && d.mods.length > 0 ? d.mods.map(m => m.name ? (m.version ? `${m.name} (v${m.version})` : m.name) : (m.filePath || '')).filter(Boolean).join(', ') : '',
                         category: d.category || 'Cross-Installed',
                         mods: d.mods || []
                     });
@@ -163,6 +172,8 @@ document.addEventListener('alpine:init', () => {
         get updatesAvailable() { return this.activeMods.filter(m => m.status === 'UpdateAvailable'); },
         get updatesBlocked() { return this.activeMods.filter(m => m.status === 'UpdateBlocked'); },
         get incompatibleMods() { return this.activeMods.filter(m => m.status === 'Incompatible'); },
+        get needsConfirmationMods() { return this.activeMods.filter(m => m.needsConfirmation); },
+        get unknownMods() { return this.activeMods.filter(m => !m.needsConfirmation && ['Unknown', 'NoVersionsFound', 'Error'].includes(m.status)); },
         get attentionMods() { return this.activeMods.filter(m => m.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(m.status)); },
         get upToDateMods() { return this.activeMods.filter(m => ['UpToDate', 'NewerInstalled'].includes(m.status)); },
         get downloadableUpdates() { return this.updatesAvailable.filter(m => m.downloadUrl); },
@@ -197,7 +208,7 @@ document.addEventListener('alpine:init', () => {
                 try {
                     this.settings = await fetchSettings();
                     if (!this.settings.IgnoredUpdateOptions) this.settings.IgnoredUpdateOptions = {};
-                    if (this.settings.IgnoredUpdateOptions.UseCommunityList == null) {
+                    if (this.settings.IgnoredUpdateOptions.RemoteUrl && this.settings.IgnoredUpdateOptions.UseCommunityList == null) {
                         this.ui.showCommunityListModal = true;
                     }
                 } catch (e) {
@@ -497,7 +508,7 @@ document.addEventListener('alpine:init', () => {
             try {
                 this.settings = await fetchSettings();
                 if(!this.settings.AppPaths) this.settings.AppPaths = { AppDataDirectory: '' };
-                if(!this.settings.LoggingOptions) this.settings.LoggingOptions = { EnableFileLogging: false, MinimumLogLevel: 'Information', LogFilePath: 'checkmod.log', MaxFileSizeBytes: 10485760 };
+                if(!this.settings.LoggingOptions) this.settings.LoggingOptions = { EnableFileLogging: true, MinimumLogLevel: 'Information', LogFilePath: 'checkmod.log', MaxFileSizeBytes: 10485760 };
                 if(!this.settings.IgnoredUpdateOptions) this.settings.IgnoredUpdateOptions = { UseCommunityList: null };
             } catch (e) {
                 this.showToast(`Error loading settings: ${e.message}`, 'error');

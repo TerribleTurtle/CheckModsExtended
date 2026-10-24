@@ -24,7 +24,7 @@ This fork builds upon that foundation by modifying the internal architecture and
 ## Performance & File Management
 
 - **Concurrent Processing:** Sequential mod fetching has been replaced with background concurrent processing (`ModPartitioner.cs`, `UpdateOrchestrationService.cs`) that aligns with Forge API rate limits.
-- **Local Caching System:** A file-backed cache (`ScanCacheService.cs`, `PluginScanCache.cs`) stores previous scan results in `mods-cache.json`, avoiding re-scanning unmodified files on startup.
+- **Local Caching System:** A file-backed cache (`ScanCacheService.cs`, `PluginScanCache.cs`) stores previous scan results in `scan_cache.json`, avoiding re-scanning unmodified files on startup.
 - **File System Abstraction:** File access is managed through a decoupled `IFileSystem` interface.
 
 ## User Interface & Commands

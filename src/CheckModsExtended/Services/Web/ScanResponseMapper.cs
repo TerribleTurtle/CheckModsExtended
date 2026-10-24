@@ -29,7 +29,8 @@ public static class ScanResponseMapper
                 CrossInstalled: context
                     .MisplacedReport.CrossInstalled.Select(d => new CrossInstalledDirectoryDto(
                         Directory: d.Directory,
-                        Mods: d.Mods.Select(m => new MisplacedModDto(
+                        Mods: (d.Ambiguous ? d.Mods : d.Misplaced)
+                            .Select(m => new MisplacedModDto(
                                 Name: m.Name,
                                 Version: m.Version,
                                 FilePath: m.FilePath,

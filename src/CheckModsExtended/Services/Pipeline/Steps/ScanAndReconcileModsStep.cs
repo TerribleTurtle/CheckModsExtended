@@ -31,8 +31,8 @@ public sealed class ScanAndReconcileModsStep(
 
         if (context.MisplacedReport is not null && context.MisplacedReport.Any)
         {
-            serverMods = ExcludeMisplacedMods(serverMods, context.MisplacedReport, misplacedModAnalyzer);
-            clientMods = ExcludeMisplacedMods(clientMods, context.MisplacedReport, misplacedModAnalyzer);
+            serverMods = misplacedModAnalyzer.ExcludeMisplacedMods(serverMods, context.MisplacedReport);
+            clientMods = misplacedModAnalyzer.ExcludeMisplacedMods(clientMods, context.MisplacedReport);
         }
 
         if (serverMods.Count == 0 && clientMods.Count == 0)
@@ -106,41 +106,5 @@ public sealed class ScanAndReconcileModsStep(
         }
 
         logger.LogInformation("Found {ModCount} mods after reconciliation", context.Mods.Count);
-    }
-
-    private static List<Mod> ExcludeMisplacedMods(
-        List<Mod> mods,
-        MisplacedModReport report,
-        IMisplacedModAnalyzerService misplacedModAnalyzer
-    )
-    {
-        var excludedFiles = new HashSet<string>(
-            misplacedModAnalyzer.GetExcludedFilePaths(report),
-            StringComparer.OrdinalIgnoreCase
-        );
-        var excludedDirectories = misplacedModAnalyzer.GetExcludedDirectories(report);
-
-        return mods.Where(mod =>
-                !excludedFiles.Contains(mod.Local.FilePath)
-                && !excludedDirectories.Any(directory => IsWithinDirectory(mod.Local.FilePath, directory))
-            )
-            .ToList();
-    }
-
-    private static bool IsWithinDirectory(string filePath, string directory)
-    {
-        var fullFile = System.IO.Path.GetFullPath(filePath);
-        var fullDirectory = System.IO.Path.GetFullPath(directory);
-
-        if (string.Equals(fullFile, fullDirectory, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        var prefix = fullDirectory.EndsWith(System.IO.Path.DirectorySeparatorChar)
-            ? fullDirectory
-            : fullDirectory + System.IO.Path.DirectorySeparatorChar;
-
-        return fullFile.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 }

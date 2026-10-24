@@ -54,5 +54,11 @@ public sealed class DependencyInjectionTests
 
         var pluginCache = serviceProvider.GetRequiredService<IPluginScanCache>();
         Assert.NotNull(pluginCache);
+
+        var pendingScanState = serviceProvider.GetRequiredService<IPendingScanState>();
+        Assert.NotNull(pendingScanState);
+
+        var confirmedMatchStore = serviceProvider.GetRequiredService<IConfirmedMatchStore>();
+        Assert.NotNull(confirmedMatchStore);
     }
 }

@@ -5,7 +5,7 @@ namespace CheckModsExtended.Utils;
 /// </summary>
 public static class ForgeUrls
 {
-    private const string BaseUrl = "https://forge.sp-tarkov.com";
+    private const string BaseUrl = "https://sp-mod.com";
 
     /// <summary>
     /// Builds the URL of a mod's detail page on the Forge.

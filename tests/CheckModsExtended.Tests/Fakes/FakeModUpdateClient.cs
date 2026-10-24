@@ -12,6 +12,7 @@ namespace CheckModsExtended.Tests.Fakes;
 
 internal sealed class FakeModUpdateClient : IModUpdateClient
 {
+    public List<(int ModId, string CurrentVersion)> LastRequestedModUpdates { get; private set; } = [];
     public Func<OneOf<ModUpdatesData, NotFound, ApiError>>? OnGetModUpdates { get; set; }
     public Func<string, OneOf<List<ModDependency>, NotFound, ApiError>>? OnGetModDependencies { get; set; }
     public Func<
@@ -25,6 +26,8 @@ internal sealed class FakeModUpdateClient : IModUpdateClient
         CancellationToken cancellationToken = default
     )
     {
+        LastRequestedModUpdates = modUpdates.ToList();
+
         if (OnGetModUpdates is null)
         {
             throw new NotSupportedException();

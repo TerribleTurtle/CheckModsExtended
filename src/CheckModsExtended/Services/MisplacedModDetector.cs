@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Utils;
@@ -11,6 +12,9 @@ using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// Detects mods installed in the wrong folder or cross-installed into shared directories.
+/// </summary>
 [Injectable(InjectionType.Transient)]
 public sealed class MisplacedModDetector(
     IPluginScanCache pluginScanCache,
@@ -188,32 +192,49 @@ public sealed class MisplacedModDetector(
 
         int? legitimateIndex = null;
 
-        var folderMatches = components
+        var exactFolderMatches = components
             .Select((group, index) => (group, index))
             .Where(item =>
                 item.group.Any(plugin =>
-                    MatchesFolderName(Path.GetFileNameWithoutExtension(plugin.DllPath), directoryName)
+                    ExactMatchesFolderName(Path.GetFileNameWithoutExtension(plugin.DllPath), directoryName)
                 )
             )
             .Select(item => item.index)
             .ToList();
 
-        if (folderMatches.Count == 1)
+        if (exactFolderMatches.Count == 1)
         {
-            legitimateIndex = folderMatches[0];
+            legitimateIndex = exactFolderMatches[0];
         }
         else
         {
-            var maxSize = components.Max(group => group.Count);
-            var largest = components
+            var folderMatches = components
                 .Select((group, index) => (group, index))
-                .Where(item => item.group.Count == maxSize)
+                .Where(item =>
+                    item.group.Any(plugin =>
+                        MatchesFolderName(Path.GetFileNameWithoutExtension(plugin.DllPath), directoryName)
+                    )
+                )
                 .Select(item => item.index)
                 .ToList();
 
-            if (largest.Count == 1)
+            if (folderMatches.Count == 1)
             {
-                legitimateIndex = largest[0];
+                legitimateIndex = folderMatches[0];
+            }
+            else
+            {
+                var maxSize = components.Max(group => group.Count);
+                var largest = components
+                    .Select((group, index) => (group, index))
+                    .Where(item => item.group.Count == maxSize)
+                    .Select(item => item.index)
+                    .ToList();
+
+                if (largest.Count == 1)
+                {
+                    legitimateIndex = largest[0];
+                }
             }
         }
 
@@ -224,6 +245,14 @@ public sealed class MisplacedModDetector(
 
         var misplaced = allMods.Where((_, index) => index != legitimateIndex).ToList();
         return new CrossInstalledDirectory(directory, misplaced, allMods, Ambiguous: false);
+    }
+
+    private static bool ExactMatchesFolderName(string fileName, string directoryName)
+    {
+        var file = NormalizeIdentifier(fileName);
+        var directory = NormalizeIdentifier(directoryName);
+
+        return file.Length > 0 && string.Equals(file, directory, StringComparison.Ordinal);
     }
 
     private static bool MatchesFolderName(string fileName, string directoryName)

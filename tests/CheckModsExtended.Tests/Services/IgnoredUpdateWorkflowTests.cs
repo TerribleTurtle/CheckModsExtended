@@ -230,11 +230,11 @@ public sealed class IgnoredUpdateWorkflowTests
     [Fact]
     public void Buildupdatepageurls_prefers_the_api_detail_url()
     {
-        var mod = MatchedMod(2471, "cool-mod", "https://forge.sp-tarkov.com/mod/2471/cool-mod");
+        var mod = MatchedMod(2471, "cool-mod", "https://sp-mod.com/mod/2471/cool-mod");
 
         var urls = IgnoredUpdateWorkflow.BuildUpdatePageUrls([mod]);
 
-        Assert.Equal(new[] { "https://forge.sp-tarkov.com/mod/2471/cool-mod" }, urls);
+        Assert.Equal(new[] { "https://sp-mod.com/mod/2471/cool-mod" }, urls);
     }
 
     [Fact]
@@ -252,8 +252,8 @@ public sealed class IgnoredUpdateWorkflowTests
     public void Buildupdatepageurls_dedups_components_that_share_a_page()
     {
         // Paired server/client components resolve to the same Forge mod page.
-        var server = MatchedMod(2471, "cool-mod", "https://forge.sp-tarkov.com/mod/2471/cool-mod");
-        var client = MatchedMod(2471, "cool-mod", "https://forge.sp-tarkov.com/mod/2471/cool-mod");
+        var server = MatchedMod(2471, "cool-mod", "https://sp-mod.com/mod/2471/cool-mod");
+        var client = MatchedMod(2471, "cool-mod", "https://sp-mod.com/mod/2471/cool-mod");
 
         var urls = IgnoredUpdateWorkflow.BuildUpdatePageUrls([server, client]);
 

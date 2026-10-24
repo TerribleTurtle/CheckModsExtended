@@ -20,7 +20,7 @@ public static class LoggingServiceCollectionExtensions
         {
             // Suppress verbose HttpClient logging and Polly execution attempt logs.
             builder.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
-            builder.AddFilter("Polly", LogLevel.Warning);
+            builder.AddFilter("Polly", LogLevel.None);
 
             var loggingOptions =
                 configuration.GetSection("LoggingOptions").Get<LoggingOptions>() ?? new LoggingOptions();

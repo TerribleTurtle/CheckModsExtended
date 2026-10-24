@@ -11,9 +11,16 @@ public interface IInitializationService
     Task RemoveLegacyApiKeyFileAsync();
 
     /// <summary>
-    /// Validates and returns the SPT installation path from arguments or current directory.
+    /// Validates and returns the SPT installation path from arguments or current directory, reporting status to the UI.
     /// </summary>
     /// <param name="args">Command line arguments.</param>
     /// <returns>Validated SPT path or null if validation failed.</returns>
     string? GetValidatedSptPath(string[] args);
+
+    /// <summary>
+    /// Resolves and validates the SPT installation path silently without printing CLI banners or headings.
+    /// </summary>
+    /// <param name="args">Command line arguments.</param>
+    /// <returns>Validated SPT path or null if validation failed.</returns>
+    string? ResolveSptPath(string[] args);
 }

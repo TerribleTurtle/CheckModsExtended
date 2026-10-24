@@ -22,7 +22,7 @@ If you discover a security vulnerability in CheckModsExtended, please report it 
 
 CheckModsExtended handles:
 - File system access for mod scanning
-- Network requests to `forge.sp-tarkov.com` API
+- Network requests to `sp-mod.com` API
 
 ## Release Integrity
 

@@ -16,6 +16,7 @@ namespace CheckModsExtended.Services.UI;
 public sealed class TextRenderer : ITextRenderer
 {
     private readonly RuntimeConfig _runtimeConfig;
+    private bool _bannerRendered;
 
     public TextRenderer(RuntimeConfig runtimeConfig)
     {
@@ -24,12 +25,18 @@ public sealed class TextRenderer : ITextRenderer
 
     public void Banner()
     {
+        if (_bannerRendered)
+        {
+            return;
+        }
+
+        _bannerRendered = true;
         var tagline = BannerTaglineProvider.GetRandomTagline();
 
         AnsiConsole.Write(new FigletText("CheckModsExtended").LeftJustified().Color(Color.Blue));
         AnsiConsole.MarkupLine("[fuchsia]A tool to check for mod issues and updates.[/]");
         AnsiConsole.MarkupLine($"[grey]{tagline}[/]");
-        AnsiConsole.MarkupLine("[link]https://forge.sp-tarkov.com[/]");
+        AnsiConsole.MarkupLine("[link]https://sp-mod.com[/]");
         AnsiConsole.WriteLine();
         AnsiConsole.Write(new Rule().RuleStyle("grey"));
         AnsiConsole.WriteLine();

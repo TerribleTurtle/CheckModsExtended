@@ -50,8 +50,22 @@ public sealed class InitializationService(
     /// <inheritdoc />
     public string? GetValidatedSptPath(string[] args)
     {
-        reporter.Banner();
-        reporter.Heading("Validating SPT installation...");
+        return ValidateAndResolveSptPath(args, silent: false);
+    }
+
+    /// <inheritdoc />
+    public string? ResolveSptPath(string[] args)
+    {
+        return ValidateAndResolveSptPath(args, silent: true);
+    }
+
+    private string? ValidateAndResolveSptPath(string[] args, bool silent)
+    {
+        if (!silent)
+        {
+            reporter.Banner();
+            reporter.Heading("Validating SPT installation...");
+        }
 
         string? basePath;
         if (args.Length == 0)
@@ -63,24 +77,33 @@ public sealed class InitializationService(
             basePath = SecurityHelper.GetSafePath(args[0]);
             if (basePath is null)
             {
-                reporter.Error("Error: Invalid path provided.");
+                if (!silent)
+                {
+                    reporter.Error("Error: Invalid path provided.");
+                }
                 return null;
             }
         }
 
         if (!fileSystem.DirectoryExists(basePath))
         {
-            reporter.DirectoryDoesNotExist(basePath);
+            if (!silent)
+            {
+                reporter.DirectoryDoesNotExist(basePath);
+            }
             return null;
         }
 
-        var resolvedPath = ResolveNestedSptPath(basePath);
+        var resolvedPath = ResolveNestedSptPath(basePath, silent);
 
-        reporter.UsingPath(resolvedPath);
+        if (!silent)
+        {
+            reporter.UsingPath(resolvedPath);
+        }
         return resolvedPath;
     }
 
-    private string ResolveNestedSptPath(string basePath)
+    private string ResolveNestedSptPath(string basePath, bool silent)
     {
         var possibleExecutables = new[] { "SPT.Server.exe", "SPTarkov.Server.Core.dll", "Aki.Server.exe" };
 
@@ -103,7 +126,10 @@ public sealed class InitializationService(
                 {
                     if (fileSystem.FileExists(Path.Combine(dir, exe)))
                     {
-                        reporter.Warning($"Auto-detected nested SPT folder: {Path.GetFileName(dir)}");
+                        if (!silent)
+                        {
+                            reporter.Warning($"Auto-detected nested SPT folder: {Path.GetFileName(dir)}");
+                        }
                         return dir;
                     }
                 }

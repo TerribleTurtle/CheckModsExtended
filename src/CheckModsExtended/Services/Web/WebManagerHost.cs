@@ -29,6 +29,9 @@ public static class WebManagerHost
     {
         var builder = WebApplication.CreateSlimBuilder(args);
 
+        // Remove default console/debug logger providers so all user-facing console output goes through Spectre.Console
+        builder.Logging.ClearProviders();
+
         // Map the existing configuration pipeline
         var runtimeConfig = new RuntimeConfig
         {
@@ -49,10 +52,12 @@ public static class WebManagerHost
             builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         }
 
+        var positionalArgs = args.Where(a => !a.StartsWith('-')).ToArray();
+
         // Inject the identical services the CLI uses
         builder.Services.AddCheckModsExtendedServices(configuration, runtimeConfig);
         builder.Services.AddSingleton(runtimeConfig);
-        builder.Services.AddSingleton(new CheckModsExtended.Models.CommandLineArgs(args));
+        builder.Services.AddSingleton(new CheckModsExtended.Models.CommandLineArgs(positionalArgs));
 
         configureTestServices?.Invoke(builder.Services);
 
@@ -94,9 +99,15 @@ public static class WebManagerHost
         Action<IServiceCollection>? configureTestServices = null
     )
     {
-        AnsiConsole.MarkupLine("[grey]Starting CheckModsExtended Web Manager...[/]");
-
         var app = BuildApp(args, configureTestServices);
+
+        if (!args.Contains("--from-cli"))
+        {
+            var reporter = app.Services.GetRequiredService<IModCheckReporter>();
+            reporter.Banner();
+        }
+
+        AnsiConsole.MarkupLine("[grey]Starting CheckModsExtended Web Manager...[/]");
 
         // Hook into the start event to launch the browser
         app.Lifetime.ApplicationStarted.Register(() =>

@@ -203,4 +203,55 @@ public sealed class ModEnrichmentServiceTests
         // Assert
         Assert.Null(result.Update.DownloadLink);
     }
+
+    [Fact]
+    public async Task Normalizes_non_strict_versions_when_querying_forge_updates()
+    {
+        var fourPartMod = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "com.flir.increaselookdirection",
+                FilePath = "IncreaseLookDirection.dll",
+                IsServerMod = false,
+                LocalName = "IncreaseLookDirection",
+                LocalAuthor = "flir",
+                LocalVersion = "1.0.4.0",
+            },
+        }.WithApiMatch(
+            new ModSearchResult(2121, null, "Increase Look Direction", "ild", null, null, 0, null, null, null, null)
+        );
+
+        var twoPartMod = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "com.moddingstatshelper.spt",
+                FilePath = "ModdingStatsHelper.dll",
+                IsServerMod = false,
+                LocalName = "Modding Stats Helper",
+                LocalAuthor = "ChooChoo",
+                LocalVersion = "1.0",
+            },
+        }.WithApiMatch(
+            new ModSearchResult(1300, null, "Modding Stats Helper", "msh", null, null, 0, null, null, null, null)
+        );
+
+        _forgeApiService.OnGetModUpdates = () =>
+            new ModUpdatesData(
+                null,
+                null,
+                [
+                    new UpToDateMod(null, 2121, null, null, "1.0.4", null),
+                    new UpToDateMod(null, 1300, null, null, "1.0.0", null),
+                ],
+                null
+            );
+
+        var results = await _service.EnrichAllWithVersionDataAsync([fourPartMod, twoPartMod], _sptVersion);
+
+        Assert.Contains((2121, "1.0.4"), _forgeApiService.LastRequestedModUpdates);
+        Assert.Contains((1300, "1.0.0"), _forgeApiService.LastRequestedModUpdates);
+        Assert.All(results, r => Assert.Equal(UpdateStatus.UpToDate, r.Update.UpdateStatus));
+    }
 }
