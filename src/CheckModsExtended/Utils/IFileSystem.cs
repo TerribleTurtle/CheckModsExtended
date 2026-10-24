@@ -1,7 +1,6 @@
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Utils;
 
@@ -126,7 +125,6 @@ public interface IFileSystem
 /// <summary>
 /// Default implementation of <see cref="IFileSystem"/>.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class FileSystem : IFileSystem
 {
     /// <inheritdoc />

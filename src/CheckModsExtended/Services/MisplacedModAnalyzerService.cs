@@ -4,12 +4,10 @@ using System.IO;
 using System.Linq;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <inheritdoc />
-[Injectable(InjectionType.Transient)]
 public sealed class MisplacedModAnalyzerService : IMisplacedModAnalyzerService
 {
     /// <inheritdoc />

@@ -5,11 +5,9 @@ using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using Spectre.Console;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services.UI;
 
-[Injectable(InjectionType.Singleton)]
 public sealed class InteractivePromptService : IUserPromptService
 {
     private readonly RuntimeConfig _runtimeConfig;

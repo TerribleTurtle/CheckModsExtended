@@ -12,16 +12,14 @@ using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
-[Injectable(InjectionType.Transient)]
 public sealed class PluginMetadataExtractor(
     IModPartitioner partitioner,
     IOptions<ModScannerOptions> options,
     ILogger<PluginMetadataExtractor> logger,
-    IModCheckReporter reporter,
+    ILoggingReporter reporter,
     IFileSystem fileSystem,
     IBinaryParser binaryParser
 ) : IPluginMetadataExtractor
@@ -99,20 +97,29 @@ public sealed class PluginMetadataExtractor(
     )
     {
         var allPlugins = await ReadPluginDllsAsync(dllPaths, cancellationToken);
+        return await ConsolidateDirectoryModsAsync(directory, (IReadOnlyList<PluginDll>)allPlugins, cancellationToken);
+    }
 
-        if (allPlugins.Count == 0)
+    /// <inheritdoc />
+    public Task<(List<Mod> Mods, List<PluginDll> Plugins)> ConsolidateDirectoryModsAsync(
+        string directory,
+        IReadOnlyList<PluginDll> plugins,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (plugins.Count == 0)
         {
-            return ([], []);
+            return Task.FromResult<(List<Mod> Mods, List<PluginDll> Plugins)>(([], []));
         }
 
         var directoryName = Path.GetFileName(directory);
 
         var mods = partitioner
-            .PartitionByRelatedness(allPlugins)
+            .PartitionByRelatedness(plugins.ToList())
             .Select(group => CreateConsolidatedMod(group, directoryName))
             .ToList();
 
-        return (mods, allPlugins);
+        return Task.FromResult((mods, plugins.ToList()));
     }
 
     /// <inheritdoc />

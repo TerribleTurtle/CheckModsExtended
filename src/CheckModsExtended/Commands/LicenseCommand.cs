@@ -25,7 +25,7 @@ public sealed class LicenseCommand : AsyncCommand<LicenseCommand.Settings>
     /// <param name="settings">The command settings.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous execution operation. The task result contains the exit code.</returns>
-    protected override Task<int> ExecuteAsync(
+    public override Task<int> ExecuteAsync(
         CommandContext context,
         Settings settings,
         CancellationToken cancellationToken

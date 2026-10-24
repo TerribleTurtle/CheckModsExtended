@@ -1,11 +1,9 @@
 using System.Linq;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
-[Injectable(InjectionType.Transient)]
 public sealed class ModLinkResolverService : IModLinkResolverService
 {
     public string? ResolveUpToDateLink(Mod mod, UpToDateMod upToDate)

@@ -3,14 +3,12 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using SemanticVersioning;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Service responsible for SPT installation validation.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class SptInstallationService(
     ISptVersionClient forgeApiService,
     IModScannerService scannerService,

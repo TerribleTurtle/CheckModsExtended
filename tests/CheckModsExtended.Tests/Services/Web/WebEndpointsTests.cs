@@ -435,4 +435,241 @@ public class WebEndpointsTests
         }
         catch (System.OperationCanceledException) { }
     }
+
+    [Fact]
+    public async Task Post_SystemOpen_WithValidHttpsUrl_ReturnsOk()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new OpenSystemRequest("https://sp-tarkov.com/mod/123");
+        var response = await client.PostAsJsonAsync($"{url}/api/system/open", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Post_SystemOpen_WithExecutableTarget_ReturnsBadRequest()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var exePath = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var request = new OpenSystemRequest(exePath);
+        var response = await client.PostAsJsonAsync($"{url}/api/system/open", request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Request_WithNonLoopbackHost_ReturnsForbidden()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new HttpRequestMessage(HttpMethod.Get, $"{url}/api/status");
+        request.Headers.Host = "evil.com";
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Request_WithNonLoopbackOrigin_ReturnsForbidden()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new HttpRequestMessage(HttpMethod.Get, $"{url}/api/status");
+        request.Headers.Add("Origin", "https://evil.com");
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Request_WithLoopbackOrigin_ReturnsOk()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new HttpRequestMessage(HttpMethod.Get, $"{url}/api/status");
+        request.Headers.Add("Origin", url);
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    private sealed class CancelingScanCacheService : IScanCacheService
+    {
+        public Task<ScanCacheRecord?> LoadCacheAsync(CancellationToken cancellationToken = default)
+        {
+            throw new System.OperationCanceledException();
+        }
+
+        public Task SaveCacheAsync(ScanCacheRecord record, CancellationToken cancellationToken = default)
+        {
+            throw new System.OperationCanceledException();
+        }
+    }
+
+    [Fact]
+    public async Task EndpointFilter_WhenOperationCanceledExceptionThrown_DoesNotReturnInternalServerError()
+    {
+        var throwingCacheService = new FakeScanCacheService { ShouldThrow = true };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IScanCacheService>(throwingCacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        // 1. General exception returns 500
+        var errorResponse = await client.GetAsync($"{url}/api/cache");
+        Assert.Equal(HttpStatusCode.InternalServerError, errorResponse.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+
+        // 2. OperationCanceledException does NOT return 500
+        var cancelingCacheService = new CancelingScanCacheService();
+        var launcher2 = new TestBrowserLauncher();
+        using var cts2 = new CancellationTokenSource();
+        var runTask2 = WebManagerHost.RunAsync(
+            [],
+            cts2.Token,
+            services =>
+            {
+                services.AddSingleton<IScanCacheService>(cancelingCacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher2);
+            }
+        );
+
+        var url2 = await launcher2.WaitForUrlAsync();
+        using var client2 = new HttpClient();
+
+        HttpResponseMessage? cancelResponse = null;
+        try
+        {
+            cancelResponse = await client2.GetAsync($"{url2}/api/cache");
+        }
+        catch (HttpRequestException)
+        {
+            // Expected when the server aborts the connection due to rethrown OperationCanceledException
+        }
+
+        if (cancelResponse != null)
+        {
+            Assert.NotEqual(HttpStatusCode.InternalServerError, cancelResponse.StatusCode);
+        }
+
+        cts2.Cancel();
+        try
+        {
+            await runTask2;
+        }
+        catch (System.OperationCanceledException) { }
+    }
 }

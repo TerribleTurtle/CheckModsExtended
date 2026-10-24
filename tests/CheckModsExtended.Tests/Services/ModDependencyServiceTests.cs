@@ -448,4 +448,32 @@ public sealed class ModDependencyServiceTests
         var added = Assert.Single(main.Update.UpdateDependencyChanges!.Added);
         Assert.True(added.Conflict);
     }
+
+    [Fact]
+    public async Task Analyzedependencies_normalizes_two_and_four_part_versions_for_api_query()
+    {
+        var queriedVersions = new List<string>();
+        var api = new FakeModUpdateClient
+        {
+            OnGetModDependenciesVersioned = req =>
+            {
+                lock (queriedVersions)
+                {
+                    queriedVersions.Add(req.Version);
+                }
+
+                return new List<ModDependency>();
+            },
+        };
+
+        var mod1 = MatchedModWithVersion("com.author.two", "TwoPart", 101, "1.0");
+        var mod2 = MatchedModWithVersion("com.author.four", "FourPart", 102, "1.0.4.0");
+
+        await CreateService(api).AnalyzeDependenciesAsync([mod1, mod2], new HashSet<string>());
+
+        Assert.Contains("1.0.0", queriedVersions);
+        Assert.Contains("1.0.4", queriedVersions);
+        Assert.DoesNotContain("1.0", queriedVersions);
+        Assert.DoesNotContain("1.0.4.0", queriedVersions);
+    }
 }

@@ -13,7 +13,7 @@ namespace CheckModsExtended.Services.Pipeline.Steps;
 /// Workflow step that displays the final results.
 /// </summary>
 public sealed class DisplayResultsStep(
-    IModCheckReporter reporter,
+    IResultRenderer reporter,
     ILogger<DisplayResultsStep> logger,
     RuntimeConfig runtimeConfig
 ) : IWorkflowStep

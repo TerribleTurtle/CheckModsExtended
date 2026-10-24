@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Utils;
 
@@ -19,7 +18,6 @@ public interface IProcessRunner
 /// <summary>
 /// Default implementation of <see cref="IProcessRunner"/>.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ProcessRunner : IProcessRunner
 {
     /// <inheritdoc />

@@ -12,6 +12,7 @@ public class FakeFileSystem : IFileSystem
 {
     public readonly Dictionary<string, byte[]> Files = new(StringComparer.OrdinalIgnoreCase);
     public readonly HashSet<string> Directories = new(StringComparer.OrdinalIgnoreCase);
+    public readonly List<Stream> OpenedStreams = [];
 
     public readonly System.Collections.Generic.HashSet<string> UnauthorizedPaths = new(
         System.StringComparer.OrdinalIgnoreCase
@@ -41,7 +42,9 @@ public class FakeFileSystem : IFileSystem
             throw new FileNotFoundException("File not found.", path);
         }
 
-        return new MemoryStream(content);
+        var ms = new MemoryStream(content);
+        OpenedStreams.Add(ms);
+        return ms;
     }
 
     public Stream Open(string path, FileMode mode, FileAccess access, FileShare share)
@@ -49,6 +52,7 @@ public class FakeFileSystem : IFileSystem
         if (mode == FileMode.Create || mode == FileMode.OpenOrCreate)
         {
             var ms = new MemoryStream();
+            OpenedStreams.Add(ms);
             return ms;
         }
         return OpenRead(path);

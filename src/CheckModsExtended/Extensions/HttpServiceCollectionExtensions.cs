@@ -1,12 +1,13 @@
 using System;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.RateLimiting;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
-using Microsoft.Extensions.Options;
 using Polly;
 
 namespace CheckModsExtended.Extensions;
@@ -28,13 +29,25 @@ public static class HttpServiceCollectionExtensions
 
     public static IServiceCollection AddCheckModsHttpClients(this IServiceCollection services)
     {
+        services.AddSingleton(_ => new TokenBucketRateLimiter(
+            new TokenBucketRateLimiterOptions
+            {
+                TokenLimit = RateLimiterTokenLimit,
+                TokensPerPeriod = 1,
+                ReplenishmentPeriod = TimeSpan.FromMilliseconds(RateLimiterReplenishmentPeriodMs),
+                QueueLimit = 10_000,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                AutoReplenishment = true,
+            }
+        ));
+
         // Register the named HttpClient for ForgeApi
-        var httpClientBuilder = services.AddHttpClient(
+        var httpClientBuilder = services.AddHttpClient<IForgeApiClient, ForgeApiClient>(
             "ForgeApi",
             (serviceProvider, client) =>
             {
                 // Disable HttpClient timeout to allow Polly's TotalRequestTimeout (5 minutes) to control the lifecycle
-                client.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
+                client.Timeout = Timeout.InfiniteTimeSpan;
 
                 ConfigureDefaultUserAgent(client);
             }
@@ -42,19 +55,9 @@ public static class HttpServiceCollectionExtensions
 
         httpClientBuilder.AddResilienceHandler(
             "pacer",
-            builder =>
+            (builder, context) =>
             {
-                var rateLimiter = new System.Threading.RateLimiting.TokenBucketRateLimiter(
-                    new System.Threading.RateLimiting.TokenBucketRateLimiterOptions
-                    {
-                        TokenLimit = RateLimiterTokenLimit,
-                        TokensPerPeriod = 1,
-                        ReplenishmentPeriod = TimeSpan.FromMilliseconds(RateLimiterReplenishmentPeriodMs),
-                        QueueLimit = 10_000,
-                        QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
-                        AutoReplenishment = true,
-                    }
-                );
+                var rateLimiter = context.ServiceProvider.GetRequiredService<TokenBucketRateLimiter>();
 
                 builder.AddRateLimiter(
                     new Polly.RateLimiting.RateLimiterStrategyOptions
@@ -80,8 +83,7 @@ public static class HttpServiceCollectionExtensions
             .AddHttpClient<IRemoteIgnoreFileClient, RemoteIgnoreFileClient>(
                 (serviceProvider, client) =>
                 {
-                    var ignoredOptions = serviceProvider.GetRequiredService<IOptions<IgnoredUpdateOptions>>().Value;
-                    client.Timeout = TimeSpan.FromSeconds(ignoredOptions.RemoteTimeoutSeconds);
+                    client.Timeout = Timeout.InfiniteTimeSpan;
 
                     ConfigureDefaultUserAgent(client);
                 }
@@ -92,11 +94,15 @@ public static class HttpServiceCollectionExtensions
             .AddHttpClient<IGitHubReleaseClient, GitHubReleaseClient>(
                 (serviceProvider, client) =>
                 {
-                    client.Timeout = TimeSpan.FromSeconds(10);
+                    client.Timeout = Timeout.InfiniteTimeSpan;
+
                     ConfigureDefaultUserAgent(client);
                 }
             )
-            .AddStandardResilienceHandler();
+            .AddStandardResilienceHandler(options =>
+            {
+                options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10);
+            });
 
         return services;
     }

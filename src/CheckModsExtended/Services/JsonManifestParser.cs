@@ -4,14 +4,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Implementation of <see cref="IJsonManifestParser"/>.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class JsonManifestParser(IFileSystem fileSystem) : IJsonManifestParser
 {
     /// <inheritdoc />

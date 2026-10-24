@@ -12,6 +12,7 @@ using Xunit;
 
 namespace CheckModsExtended.Tests.Services.Pipeline.Steps;
 
+[Collection("Sequential")]
 public class DisplayResultsStepTests
 {
     [Fact]
@@ -82,6 +83,7 @@ public class DisplayResultsStepTests
             ],
         };
 
+        _ = Spectre.Console.AnsiConsole.Console;
         var originalOut = Console.Out;
         using var stringWriter = new StringWriter();
         Console.SetOut(stringWriter);
@@ -131,6 +133,7 @@ public class DisplayResultsStepTests
             ],
         };
 
+        _ = Spectre.Console.AnsiConsole.Console;
         var originalOut = Console.Out;
         using var stringWriter = new StringWriter();
         Console.SetOut(stringWriter);

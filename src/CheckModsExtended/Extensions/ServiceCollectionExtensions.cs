@@ -16,7 +16,6 @@ using Microsoft.Extensions.Options;
 using Polly;
 using Serilog;
 using Serilog.Events;
-using SPTarkov.DI;
 
 namespace CheckModsExtended.Extensions;
 
@@ -92,6 +91,8 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IWebProgressTracker, WebProgressTracker>();
         services.AddSingleton<IModCheckReporter, SpectreModCheckReporter>();
+        services.AddSingleton<ILoggingReporter>(sp => sp.GetRequiredService<IModCheckReporter>());
+        services.AddSingleton<IResultRenderer>(sp => sp.GetRequiredService<IModCheckReporter>());
         services.AddSingleton<IDependencyUiRenderer, DependencyUiRenderer>();
         services.AddSingleton<IMisplacedModUiRenderer, MisplacedModUiRenderer>();
         services.AddSingleton<IProgressRenderer, ProgressRenderer>();
@@ -101,12 +102,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IVersionTableUiRenderer, VersionTableUiRenderer>();
         services.AddSingleton<IMiscTableUiRenderer, MiscTableUiRenderer>();
         services.AddSingleton<IUserPromptService, InteractivePromptService>();
-
-        services.AddTransient<IForgeApiClient, ForgeApiClient>(sp =>
-        {
-            var httpClient = sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("ForgeApi");
-            return ActivatorUtilities.CreateInstance<ForgeApiClient>(sp, httpClient);
-        });
 
         services.AddTransient<ISptVersionClient, CachedSptVersionClient>(sp =>
         {
@@ -163,9 +158,6 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IWorkflowStep, CacheResultsStep>();
         services.AddTransient<IWorkflowStep, DisplayResultsStep>();
 
-        var handler = new SPTarkov.DI.DependencyInjectionHandler(services);
-        handler.AddInjectableTypesFromAssembly(typeof(ServiceCollectionExtensions).Assembly);
-        handler.InjectAll();
         return services;
     }
 }

@@ -1,21 +1,20 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Partitions plugin DLLs within a directory into related mod groups.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ModPartitioner : IModPartitioner
 {
     private const int MinSharedStemLength = 5;
 
-    private static readonly HashSet<string> _genericGuidSegments = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> _genericGuidSegments = new[]
     {
         "com",
         "org",
@@ -30,9 +29,9 @@ public sealed class ModPartitioner : IModPartitioner
         "github",
         "gitlab",
         "gitee",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly HashSet<string> _genericModStems = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> _genericModStems = new[]
     {
         "plugin",
         "plugins",
@@ -52,7 +51,7 @@ public sealed class ModPartitioner : IModPartitioner
         "common",
         "realism",
         "realistic",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public List<List<PluginDll>> PartitionByRelatedness(List<PluginDll> plugins)

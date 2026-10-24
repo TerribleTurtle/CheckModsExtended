@@ -9,13 +9,11 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using SemanticVersioning;
-using SPTarkov.DI.Annotations;
 using Version = SemanticVersioning.Version;
 
 namespace CheckModsExtended.Services;
 
 /// <inheritdoc />
-[Injectable(InjectionType.Transient)]
 public sealed class ModResolutionService(IModLookupStrategy modLookupStrategy) : IModResolutionService
 {
     /// <inheritdoc />

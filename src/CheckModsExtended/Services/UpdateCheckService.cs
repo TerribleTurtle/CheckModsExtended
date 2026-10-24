@@ -5,14 +5,12 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using SemanticVersioning;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Checks whether a newer version of Check Mods is available on GitHub.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class UpdateCheckService(IGitHubReleaseClient githubClient, ILogger<UpdateCheckService> logger)
     : IUpdateCheckService
 {

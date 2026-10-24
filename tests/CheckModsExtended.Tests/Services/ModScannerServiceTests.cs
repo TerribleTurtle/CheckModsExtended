@@ -13,6 +13,7 @@ namespace CheckModsExtended.Tests.Services;
 public sealed class ModScannerServiceTests : IDisposable
 {
     private readonly SptSandboxFixture _fixture;
+    private readonly FakePluginScanCache _scanCache;
     private readonly ModScannerService _service;
     private readonly FakeModCheckReporter _reporter;
     private readonly FakePluginMetadataExtractor _pluginExtractor;
@@ -30,8 +31,9 @@ public sealed class ModScannerServiceTests : IDisposable
         _serverExtractor = new FakeServerModExtractor();
         _misplacedDetector = new FakeMisplacedModDetector();
 
+        _scanCache = new FakePluginScanCache();
         _service = new ModScannerService(
-            new FakePluginScanCache(),
+            _scanCache,
             _pluginExtractor,
             _serverExtractor,
             _misplacedDetector,
@@ -241,7 +243,7 @@ public sealed class ModScannerServiceTests : IDisposable
             _fixture.FileSystem
         );
         var realMisplacedDetector = new MisplacedModDetector(
-            new FakePluginScanCache(),
+            _scanCache,
             new ModPartitioner(),
             realPluginExtractor,
             realServerExtractor,
@@ -249,7 +251,7 @@ public sealed class ModScannerServiceTests : IDisposable
             _fixture.FileSystem
         );
         var realService = new ModScannerService(
-            new FakePluginScanCache(),
+            _scanCache,
             realPluginExtractor,
             realServerExtractor,
             realMisplacedDetector,
@@ -300,5 +302,70 @@ namespace BepInEx {
         Assert.Single(serverMods);
         Assert.Equal("ServerAuthor-Test Server Mod", serverMods[0].Local.Guid);
         Assert.Equal("Test Server Mod", serverMods[0].Local.LocalName);
+    }
+
+    [Fact]
+    public async Task Scanclientmodsasync_reuses_cached_plugins_without_calling_dll_consolidation()
+    {
+        var pluginsDir = Path.Combine(_sptPath, "BepInEx", "plugins");
+        var modDir = Path.Combine(pluginsDir, "CachedDirectoryMod");
+        _fixture.FileSystem.CreateDirectory(modDir);
+
+        var dllPath = Path.Combine(modDir, "CachedMod.dll");
+        await _fixture.FileSystem.WriteAllTextAsync(dllPath, "dummy");
+
+        _pluginExtractor.ValidClientDllFilesToReturn = [dllPath];
+
+        var fakePlugin = new PluginDll(
+            dllPath,
+            new BepInPluginAttribute("com.cached.mod", "Cached Mod", "1.0.0"),
+            "CachedMod",
+            new HashSet<string>()
+        );
+        _scanCache.AddPlugins(modDir, [fakePlugin]);
+
+        var fakeMod = ModFixture.CreateClientMod("com.cached.mod", "Cached Mod", "1.0.0", "author");
+        _pluginExtractor.ConsolidatedMods = [fakeMod];
+
+        var mods = await _service.ScanClientModsAsync(_sptPath);
+
+        Assert.Single(mods);
+        Assert.Equal(1, _pluginExtractor.ConsolidateCachedPluginsCallCount);
+        Assert.Equal(0, _pluginExtractor.ConsolidateDirectoryModsCallCount);
+    }
+
+    [Fact]
+    public async Task Scanservermodsasync_discovers_dll_in_subdirectory_of_server_mod()
+    {
+        var modDir = Path.Combine("user", "mods", "SubfolderServerMod");
+        var subDirDllPath = Path.Combine(modDir, "bin", "ServerModInSubdir.dll");
+        var serverCode =
+            @"
+            using System;
+            public abstract class AbstractModMetadata { }
+            public class ValidModMetadata : AbstractModMetadata 
+            {
+                public string ModGuid { get; } = ""ServerAuthor-SubfolderMod"";
+                public string Name { get; } = ""Subfolder Server Mod"";
+                public string Author { get; } = ""ServerAuthor"";
+                public string Version { get; } = ""1.0.0"";
+                public string SptVersion { get; } = ""3.8.0"";
+            }
+        ";
+        _fixture.CompileDummyDll(subDirDllPath, serverCode);
+
+        var fakeMod = ModFixture.CreateServerMod(
+            "ServerAuthor-SubfolderMod",
+            "Subfolder Server Mod",
+            "1.0.0",
+            "ServerAuthor"
+        );
+        fakeMod = fakeMod with { Local = fakeMod.Local with { FilePath = "test", LocalSptVersion = "3.8.0" } };
+        _serverExtractor.ExtractedMod = fakeMod;
+
+        var mods = await _service.ScanServerModsAsync(_sptPath);
+
+        Assert.Single(mods);
+        Assert.Same(fakeMod, mods[0]);
     }
 }

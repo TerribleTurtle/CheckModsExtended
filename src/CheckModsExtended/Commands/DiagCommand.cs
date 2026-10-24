@@ -23,7 +23,7 @@ public sealed class DiagCommand : AsyncCommand<GlobalSettings>
     }
 
     /// <inheritdoc/>
-    protected override Task<int> ExecuteAsync(
+    public override Task<int> ExecuteAsync(
         CommandContext context,
         GlobalSettings settings,
         CancellationToken cancellationToken

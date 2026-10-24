@@ -9,7 +9,7 @@ namespace CheckModsExtended.Tests.Services.UI;
 
 using System;
 
-[Collection("ConsoleTests")]
+[Collection("Sequential")]
 public class MiscTableUiRendererTests : IDisposable
 {
     private readonly MiscTableUiRenderer _renderer;

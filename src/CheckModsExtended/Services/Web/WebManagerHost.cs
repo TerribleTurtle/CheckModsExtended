@@ -8,6 +8,7 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,6 +77,33 @@ public static class WebManagerHost
         });
 
         var app = builder.Build();
+
+        app.Use(
+            async (context, next) =>
+            {
+                var host = context.Request.Host.Host;
+                if (string.IsNullOrEmpty(host) || !IsLoopbackHost(host))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
+
+                if (
+                    context.Request.Headers.TryGetValue("Origin", out var originValues)
+                    && !string.IsNullOrEmpty(originValues)
+                )
+                {
+                    var origin = originValues.ToString();
+                    if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri) || !originUri.IsLoopback)
+                    {
+                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        return;
+                    }
+                }
+
+                await next(context);
+            }
+        );
 
         var embeddedProvider = new Microsoft.Extensions.FileProviders.EmbeddedFileProvider(
             System.Reflection.Assembly.GetExecutingAssembly(),
@@ -151,5 +179,21 @@ public static class WebManagerHost
 
         // Fallback to random dynamic port if entire range is taken
         return 0;
+    }
+
+    private static bool IsLoopbackHost(string host)
+    {
+        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var cleanHost = host.Trim('[', ']');
+        if (IPAddress.TryParse(cleanHost, out var ip))
+        {
+            return IPAddress.IsLoopback(ip);
+        }
+
+        return false;
     }
 }

@@ -5,14 +5,12 @@ using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using SemanticVersioning;
 using Spectre.Console;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services.UI;
 
 /// <summary>
 /// Spectre.Console implementation of <see cref="ITextRenderer"/>.
 /// </summary>
-[Injectable(InjectionType.Singleton)]
 public sealed class TextRenderer : ITextRenderer
 {
     private readonly RuntimeConfig _runtimeConfig;

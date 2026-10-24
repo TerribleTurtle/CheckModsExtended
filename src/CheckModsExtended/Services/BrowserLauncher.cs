@@ -1,14 +1,12 @@
 using System.Diagnostics;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Default <see cref="IBrowserLauncher"/>. Opens URLs via the OS shell.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class BrowserLauncher(
     ILogger<BrowserLauncher> logger,
     CheckModsExtended.Utils.IProcessRunner processRunner

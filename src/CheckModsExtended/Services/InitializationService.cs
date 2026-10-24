@@ -1,14 +1,12 @@
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Implementation of <see cref="IInitializationService"/>.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class InitializationService(
     IModCheckReporter reporter,
     ILogger<InitializationService> logger,

@@ -7,7 +7,6 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.Extensions.Logging;
 using SemanticVersioning;
-using SPTarkov.DI.Annotations;
 using Version = SemanticVersioning.Version;
 
 namespace CheckModsExtended.Services;
@@ -20,7 +19,6 @@ namespace CheckModsExtended.Services;
 /// <param name="updateCheckService">The update check service.</param>
 /// <param name="ignoredUpdateStore">The ignored update store.</param>
 /// <param name="reporter">The mod check reporter.</param>
-[Injectable(InjectionType.Transient)]
 public sealed class UpdateOrchestrationService(
     ISptInstallationService sptInstallationService,
     IUpdateCheckService updateCheckService,

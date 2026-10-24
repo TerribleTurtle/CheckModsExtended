@@ -15,6 +15,7 @@ namespace CheckModsExtended.Tests.Services;
 public sealed class MisplacedModDetectorTests : IDisposable
 {
     private readonly SptSandboxFixture _fixture;
+    private readonly FakePluginScanCache _scanCache;
     private readonly MisplacedModDetector _detector;
     private readonly string _sptPath;
 
@@ -38,8 +39,9 @@ public sealed class MisplacedModDetectorTests : IDisposable
             new JsonManifestParser(_fixture.FileSystem),
             _fixture.FileSystem
         );
+        _scanCache = new FakePluginScanCache();
         _detector = new MisplacedModDetector(
-            new FakePluginScanCache(),
+            _scanCache,
             new ModPartitioner(),
             pluginExtractor,
             serverExtractor,
@@ -149,6 +151,39 @@ public class Plugin2 {}
         Assert.Equal(2, crossInstall.Mods.Count);
         Assert.Single(crossInstall.Misplaced);
         Assert.Equal("com.author2.other", crossInstall.Misplaced[0].Guid);
+    }
+
+    [Fact]
+    public async Task Detectmisplacedmodsasync_populates_plugin_scan_cache_for_detected_directories()
+    {
+        var dirPath = Path.Combine("BepInEx", "plugins", "cached-plugins");
+
+        var clientCode1 =
+            @"
+using System;
+public class BepInPluginAttribute : Attribute { public BepInPluginAttribute(string g, string n, string v) {} }
+[BepInPlugin(""com.author1.cached"", ""Cached Mod 1"", ""1.0"")]
+public class Plugin1 {}
+";
+        _fixture.CompileDummyDll(Path.Combine(dirPath, "Cached1.dll"), clientCode1);
+
+        var clientCode2 =
+            @"
+using System;
+public class BepInPluginAttribute : Attribute { public BepInPluginAttribute(string g, string n, string v) {} }
+[BepInPlugin(""com.author2.cached"", ""Cached Mod 2"", ""1.0"")]
+public class Plugin2 {}
+";
+        _fixture.CompileDummyDll(Path.Combine(dirPath, "Cached2.dll"), clientCode2);
+
+        var fullDirPath = Path.Combine(_sptPath, dirPath);
+        Assert.False(_scanCache.TryGetPlugins(fullDirPath, out _));
+
+        await _detector.DetectMisplacedModsAsync(_sptPath);
+
+        Assert.True(_scanCache.TryGetPlugins(fullDirPath, out var plugins));
+        Assert.NotNull(plugins);
+        Assert.Equal(2, plugins.Count);
     }
 
     public void Dispose()

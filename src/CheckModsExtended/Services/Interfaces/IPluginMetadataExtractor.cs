@@ -42,6 +42,19 @@ public interface IPluginMetadataExtractor
     );
 
     /// <summary>
+    /// Turns already-extracted plugin DLL metadata for a directory into consolidated mods without reading DLLs from disk.
+    /// </summary>
+    /// <param name="directory">The directory containing the DLLs.</param>
+    /// <param name="plugins">The cached plugin DLL metadata.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>A tuple containing <c>Mods</c> (the consolidated mods) and <c>Plugins</c> (the individual plugin DLL metadata).</returns>
+    Task<(List<Mod> Mods, List<PluginDll> Plugins)> ConsolidateDirectoryModsAsync(
+        string directory,
+        IReadOnlyList<PluginDll> plugins,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Attempts to read the DLL as a client (BepInEx) mod. Returns the mod if a BepInPlugin attribute is found, otherwise null.
     /// </summary>
     /// <param name="dllPath">The path to the DLL to detect.</param>

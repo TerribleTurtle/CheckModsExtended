@@ -84,7 +84,7 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
                 var modId = mod.Api.ApiModId!.Value;
 
                 var depsResult = await forgeApiService.GetModDependenciesAsync(
-                    [(modId.ToString(), mod.Local.LocalVersion)],
+                    [(modId.ToString(), SemVer.NormalizeForApiQuery(mod.Local.LocalVersion))],
                     ct
                 );
 
@@ -115,7 +115,7 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
                 var targetVersion = group.First().Update.LatestVersion!;
 
                 var targetResult = await forgeApiService.GetModDependenciesAsync(
-                    [(modId.ToString(), targetVersion)],
+                    [(modId.ToString(), SemVer.NormalizeForApiQuery(targetVersion))],
                     ct
                 );
 

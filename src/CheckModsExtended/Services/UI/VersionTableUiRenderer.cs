@@ -5,12 +5,10 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using SemanticVersioning;
 using Spectre.Console;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services.UI;
 
 /// <inheritdoc />
-[Injectable(InjectionType.Singleton)]
 public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersionTableUiRenderer
 {
     /// <inheritdoc />
@@ -212,74 +210,6 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
         AnsiConsole.WriteLine();
     }
 
-    /// <inheritdoc />
-    public void CachedVersionTable(IReadOnlyList<CheckModsExtended.Services.Web.ModDto> mods)
-    {
-        if (mods.Count == 0)
-        {
-            return;
-        }
-
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine("[bold blue]Cached Mod Version Summary[/]");
-        AnsiConsole.MarkupLine("[grey]Note: This is cached data from a previous run.[/]");
-        AnsiConsole.WriteLine();
-
-        var table = new Table()
-            .Title("[blue]Mod Version Summary (Cached)[/]")
-            .BorderColor(Color.Grey)
-            .AddColumn("[white]Name[/]")
-            .AddColumn("[white]Type[/]")
-            .AddColumn("[white]Author[/]")
-            .AddColumn("[white]Current Version[/]")
-            .AddColumn("[white]Latest Version[/]");
-
-        var sortedMods = mods.OrderBy(m => GetDtoStatusSortScore(m.Status, m.IsIgnored)).ThenBy(m => m.Name).ToList();
-
-        foreach (var mod in sortedMods)
-        {
-            var (displayName, displayAuthor) = UiFormattingUtility.FormatModDisplayStrings(mod.Name, mod.Author);
-
-            var latestVersionDisplay = mod.Status switch
-            {
-                "UpToDate" => $"[green]{mod.LatestVersion?.EscapeMarkup()}[/]",
-                "UpdateAvailable" => $"[red]{mod.LatestVersion?.EscapeMarkup()}[/]",
-                "UpdateBlocked" => $"[darkorange]{mod.LatestVersion?.EscapeMarkup()}[/]",
-                "NewerInstalled" => $"[blue]{mod.LatestVersion?.EscapeMarkup()}[/]",
-                _ => mod.LatestVersion?.EscapeMarkup() ?? "[grey]Unknown[/]",
-            };
-
-            if (mod.IsIgnored)
-            {
-                latestVersionDisplay = $"[grey]{mod.LatestVersion?.EscapeMarkup() ?? "Unknown"} (ignored)[/]";
-            }
-
-            var nameDisplay = UiFormattingUtility.FormatModLink(displayName, mod.ModUrl);
-
-            var typeDisplay = mod.IsPaired
-                ? "[green]Server[/] & [cyan]Client[/]"
-                : (mod.IsServerMod ? "[green]Server[/]" : "[cyan]Client[/]");
-
-            table.AddRow(
-                nameDisplay,
-                typeDisplay,
-                displayAuthor.EscapeMarkup(),
-                mod.LocalVersion?.EscapeMarkup() ?? "Unknown",
-                latestVersionDisplay
-            );
-        }
-
-        AnsiConsole.Write(table);
-
-        AnsiConsole.MarkupLine(
-            "[grey]Version colors: [green]Up to date[/] | [red]Update available[/] | [darkorange]Update blocked[/] | [blue]Newer than latest[/] | [grey]Ignored[/][/]"
-        );
-
-        AnsiConsole.WriteLine();
-        textRenderer.Rule();
-        AnsiConsole.WriteLine();
-    }
-
     internal static string FormatVersionDisplay(Mod mod)
     {
         var latestVersion = mod.Update.LatestVersion;
@@ -385,27 +315,6 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
             UpdateStatus.UpToDate => 3,
             UpdateStatus.NoVersionsFound => 4,
             UpdateStatus.Unknown => 5,
-            _ => 9,
-        };
-    }
-
-    private static int GetDtoStatusSortScore(string status, bool isIgnored)
-    {
-        if (isIgnored)
-        {
-            return 8;
-        }
-
-        return status switch
-        {
-            "UpdateAvailable" => 0,
-            "UpdateBlocked" => 1,
-            "Incompatible" => 2,
-            "NewerInstalled" => 3,
-            "UpToDate" => 4,
-            "NoVersionsFound" => 5,
-            "Error" => 6,
-            "Unknown" => 7,
             _ => 9,
         };
     }

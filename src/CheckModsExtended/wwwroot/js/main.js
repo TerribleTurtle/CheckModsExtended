@@ -132,11 +132,7 @@ document.addEventListener('alpine:init', () => {
                     foundPath: item.foundPath || item.filePath || '',
                     reason: item.reason || (item.isServerMod !== undefined ? (item.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)') : 'Misplaced mod file'),
                     suggestedPath: item.suggestedPath || (item.isServerMod !== undefined ? (item.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins') : ''),
-                    category: item.category || 'Misplaced',
-                    mods: item.mods || [],
-                    modsLabel: item.modsLabel || (item.name ? (item.version ? `${item.name} (v${item.version})` : item.name) : ''),
-                    name: item.name || '',
-                    version: item.version || ''
+                    modsLabel: item.modsLabel || (item.name ? (item.version ? `${item.name} (v${item.version})` : item.name) : '')
                 }));
             }
             const items = [];
@@ -146,10 +142,7 @@ document.addEventListener('alpine:init', () => {
                         foundPath: m.filePath || m.foundPath || '',
                         reason: m.reason || (m.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)'),
                         suggestedPath: m.suggestedPath || (m.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins'),
-                        category: m.category || 'Wrong Folder',
-                        modsLabel: m.name ? (m.version ? `${m.name} (v${m.version})` : m.name) : '',
-                        name: m.name || '',
-                        version: m.version || ''
+                        modsLabel: m.name ? (m.version ? `${m.name} (v${m.version})` : m.name) : ''
                     });
                 }
             }
@@ -159,9 +152,7 @@ document.addEventListener('alpine:init', () => {
                         foundPath: d.directory || d.foundPath || '',
                         reason: d.reason || (d.ambiguous ? 'Unrelated mods share one folder' : 'Mods nested inside another mod folder'),
                         suggestedPath: d.suggestedPath || (d.ambiguous ? 'Separate into dedicated folders' : 'Move into its own folder under BepInEx/plugins'),
-                        modsLabel: Array.isArray(d.mods) && d.mods.length > 0 ? d.mods.map(m => m.name ? (m.version ? `${m.name} (v${m.version})` : m.name) : (m.filePath || '')).filter(Boolean).join(', ') : '',
-                        category: d.category || 'Cross-Installed',
-                        mods: d.mods || []
+                        modsLabel: Array.isArray(d.mods) && d.mods.length > 0 ? d.mods.map(m => m.name ? (m.version ? `${m.name} (v${m.version})` : m.name) : (m.filePath || '')).filter(Boolean).join(', ') : ''
                     });
                 }
             }
@@ -219,16 +210,13 @@ document.addEventListener('alpine:init', () => {
                 const responseData = cacheData?.response || cacheData?.Response;
                 const cachedAt = cacheData?.cachedAtUtc || cacheData?.CachedAtUtc;
                 if (cacheData && responseData) {
-                    console.log("CACHE DATA RECEIVED:", JSON.stringify(cacheData));
                     this.mods = responseData.mods || responseData.Mods || [];
                     const cachedMisplaced = responseData.misplacedMods || responseData.MisplacedMods || cacheData?.lastScanResult?.misplacedMods || cacheData?.misplacedMods;
                     this.misplacedMods = this.normalizeMisplacedMods(cachedMisplaced);
                     this.meta.lastScan = new Date(cachedAt).getTime();
-                    console.log("META LAST SCAN:", this.meta.lastScan);
                     
                     const urlParams = new URLSearchParams(window.location.search);
                     if (urlParams.has('cli')) {
-                        console.log("LAUNCHED FROM CLI, SKIPPING BACKGROUND SCAN");
                         window.history.replaceState({}, document.title, window.location.pathname);
                     } else {
                         // Check if cache is older than 24 hours (86,400,000 ms)
@@ -241,7 +229,6 @@ document.addEventListener('alpine:init', () => {
                         setTimeout(() => this.checkDrift(), 1000);
                     }
                 } else {
-                    console.log("NO CACHE DATA FOUND, RUNNING SCAN");
                     this.handleScan();
                 }
                 this.ui.initialLoading = false;
@@ -554,9 +541,13 @@ document.addEventListener('alpine:init', () => {
             this.ui.isConfirming = true;
             try {
                 const updatedDto = await confirmModMatch(mod.localGuid, accept);
-                const idx = this.mods.findIndex(m => m.localName === mod.localName);
+                const idx = this.mods.findIndex(m => m.localGuid ? m.localGuid === mod.localGuid : m.localName === mod.localName);
                 if (idx >= 0) {
                     this.mods.splice(idx, 1, updatedDto);
+                }
+                if (accept) {
+                    const cached = await fetchCache();
+                    if (cached?.response?.mods) this.mods = cached.response.mods;
                 }
                 this.closeModals();
                 this.selectedMod = updatedDto;

@@ -263,6 +263,28 @@ public class ReadPluginsPlugin {}
         Assert.Equal("com.readplugins.test", plugins[0].Plugin.Guid);
     }
 
+    [Fact]
+    public void Readplugindllinfo_disposes_stream_after_successful_read()
+    {
+        var dllPath = Path.Combine("BepInEx", "plugins", "disposal-mod", "TestDisposal.dll");
+        var code =
+            @"
+using System;
+public class BepInPluginAttribute : Attribute { public BepInPluginAttribute(string g, string n, string v) {} }
+[BepInPlugin(""com.disposal.test"", ""Disposal Mod"", ""1.0.0"")]
+public class DisposalPlugin {}
+";
+        var fullPath = _fixture.CompileDummyDll(dllPath, code);
+        var binaryParser = new BinaryParser(_fixture.FileSystem);
+
+        var (plugin, assemblyName, _) = binaryParser.ReadPluginDllInfo(fullPath);
+
+        Assert.NotNull(plugin);
+        Assert.Equal("com.disposal.test", plugin.Guid);
+        Assert.NotEmpty(_fixture.FileSystem.OpenedStreams);
+        Assert.All(_fixture.FileSystem.OpenedStreams, stream => Assert.False(stream.CanRead));
+    }
+
     public void Dispose()
     {
         _fixture.Dispose();

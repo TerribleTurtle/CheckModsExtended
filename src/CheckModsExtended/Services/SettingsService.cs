@@ -7,14 +7,12 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Web;
 using CheckModsExtended.Utils;
 using OneOf;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Service for reading and updating application settings.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
 {
     /// <inheritdoc />
@@ -50,14 +48,39 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         CancellationToken token = default
     )
     {
+        if (jsonPayload.Length > 65536)
+        {
+            return new ApiError("Payload exceeds maximum allowed length of 65536 characters.");
+        }
+
         // Validate JSON before saving
+        JsonDocument doc;
         try
         {
-            JsonDocument.Parse(jsonPayload);
+            doc = JsonDocument.Parse(jsonPayload);
         }
         catch (JsonException)
         {
             return new ApiError("Invalid JSON payload");
+        }
+
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return new ApiError("JSON root must be an object");
+            }
+
+            if (
+                TryGetAppDataDirectory(doc.RootElement, out var appDataDirectory)
+                && !string.IsNullOrWhiteSpace(appDataDirectory)
+            )
+            {
+                if (appDataDirectory.Contains("..") || SecurityHelper.GetSafePath(appDataDirectory) is null)
+                {
+                    return new ApiError("Invalid AppDataDirectory path");
+                }
+            }
         }
 
         var tempPath = "appsettings.json.tmp";
@@ -66,6 +89,42 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         return new MessageResponse(
             "Settings saved successfully. A restart may be required for some settings to take effect."
         );
+    }
+
+    private static bool TryGetAppDataDirectory(JsonElement root, out string? appDataDirectory)
+    {
+        appDataDirectory = null;
+
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (
+                string.Equals(prop.Name, "AppPaths", StringComparison.OrdinalIgnoreCase)
+                && prop.Value.ValueKind == JsonValueKind.Object
+            )
+            {
+                foreach (var childProp in prop.Value.EnumerateObject())
+                {
+                    if (string.Equals(childProp.Name, "AppDataDirectory", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (childProp.Value.ValueKind == JsonValueKind.String)
+                        {
+                            appDataDirectory = childProp.Value.GetString();
+                            return true;
+                        }
+                    }
+                }
+            }
+            else if (string.Equals(prop.Name, "AppDataDirectory", StringComparison.OrdinalIgnoreCase))
+            {
+                if (prop.Value.ValueKind == JsonValueKind.String)
+                {
+                    appDataDirectory = prop.Value.GetString();
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <inheritdoc />

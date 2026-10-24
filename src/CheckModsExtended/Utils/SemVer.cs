@@ -94,6 +94,39 @@ public static class SemVer
         return false;
     }
 
+    /// <summary>
+    /// Normalizes a version string for Forge API queries, stripping leading 'v' characters
+    /// and converting 2-part (e.g. "1.0" -> "1.0.0") or 4-part (e.g. "1.0.4.0" -> "1.0.4")
+    /// versions to 3-part semantic versions.
+    /// </summary>
+    /// <param name="version">The version string to normalize.</param>
+    /// <returns>A normalized semantic version string suitable for API querying, or an empty string if null or whitespace.</returns>
+    public static string NormalizeForApiQuery(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = version.Trim().TrimStart('v', 'V');
+        if (SemanticVersioning.Version.TryParse(trimmed, out var parsedSemVer))
+        {
+            return parsedSemVer.ToString();
+        }
+
+        if (System.Version.TryParse(trimmed, out var sysVer))
+        {
+            if (sysVer.Build < 0)
+            {
+                return $"{sysVer.Major}.{sysVer.Minor}.0";
+            }
+
+            return $"{sysVer.Major}.{sysVer.Minor}.{sysVer.Build}";
+        }
+
+        return trimmed;
+    }
+
     private static System.Version NormalizeSystemVersion(System.Version v)
     {
         var build = v.Build >= 0 ? v.Build : 0;

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CheckModsExtended.Models;
@@ -21,12 +20,14 @@ internal static class IgnoreReportUrl
     /// <summary>Maximum URL length before falling back to the bare form URL.</summary>
     private const int MaxUrlLength = 7000;
 
-    private static readonly JsonSerializerOptions _jsonOptions = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        TypeInfoResolver = CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default,
-    };
+    private static readonly CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext _indentedContext =
+        new(
+            new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            }
+        );
 
     /// <summary>
     /// Builds the report URL for the given entries. <paramref name="prefilled"/> is false when the entries were too
@@ -34,14 +35,9 @@ internal static class IgnoreReportUrl
     /// </summary>
     /// <param name="entries">The ignored-update entries to report.</param>
     /// <param name="prefilled">True when the returned URL carries the pre-filled entries.</param>
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026",
-        Justification = "JsonSerializerOptions contains the correct TypeInfoResolver from source generation."
-    )]
     public static string Build(IReadOnlyList<IgnoredUpdate> entries, out bool prefilled)
     {
-        var json = JsonSerializer.Serialize(entries.Select(ToReportEntry).ToList(), _jsonOptions);
+        var json = JsonSerializer.Serialize(entries.Select(ToReportEntry).ToList(), _indentedContext.ListReportEntry);
 
         // Wrap in a fenced JSON code block.
         var field = $"```json\n{json}\n```";

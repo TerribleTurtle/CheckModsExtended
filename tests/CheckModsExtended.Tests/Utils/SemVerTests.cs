@@ -103,4 +103,35 @@ public sealed class SemVerTests
     {
         Assert.False(SemVer.SatisfiesRange("not-a-version", new SemanticVersioning.Version("1.0.0")));
     }
+
+    [Fact]
+    public void Normalizeforapiquery_returns_empty_string_for_null_or_whitespace()
+    {
+        Assert.Equal(string.Empty, SemVer.NormalizeForApiQuery(null));
+        Assert.Equal(string.Empty, SemVer.NormalizeForApiQuery(""));
+        Assert.Equal(string.Empty, SemVer.NormalizeForApiQuery("   "));
+    }
+
+    [Fact]
+    public void Normalizeforapiquery_normalizes_two_part_version()
+    {
+        Assert.Equal("1.0.0", SemVer.NormalizeForApiQuery("1.0"));
+        Assert.Equal("2.5.0", SemVer.NormalizeForApiQuery("v2.5"));
+    }
+
+    [Fact]
+    public void Normalizeforapiquery_normalizes_four_part_version()
+    {
+        Assert.Equal("1.0.4", SemVer.NormalizeForApiQuery("1.0.4.0"));
+        Assert.Equal("1.0.4", SemVer.NormalizeForApiQuery("1.0.4.1"));
+        Assert.Equal("2.1.0", SemVer.NormalizeForApiQuery("v2.1.0.0"));
+    }
+
+    [Fact]
+    public void Normalizeforapiquery_preserves_valid_semver()
+    {
+        Assert.Equal("1.2.3", SemVer.NormalizeForApiQuery("1.2.3"));
+        Assert.Equal("1.2.3", SemVer.NormalizeForApiQuery("v1.2.3"));
+        Assert.Equal("1.0.0-beta.1", SemVer.NormalizeForApiQuery("1.0.0-beta.1"));
+    }
 }

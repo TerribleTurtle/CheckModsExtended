@@ -55,8 +55,13 @@ public sealed class WebProgressTracker : IWebProgressTracker
     /// <inheritdoc />
     public async IAsyncEnumerable<ScanProgress> SubscribeAsync([EnumeratorCancellation] CancellationToken token)
     {
-        var channel = Channel.CreateUnbounded<ScanProgress>(
-            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false }
+        var channel = Channel.CreateBounded<ScanProgress>(
+            new BoundedChannelOptions(100)
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                FullMode = BoundedChannelFullMode.DropOldest,
+            }
         );
 
         lock (_lock)

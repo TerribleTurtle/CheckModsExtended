@@ -5,12 +5,10 @@ using System.Linq;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using Spectre.Console;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services.UI;
 
 /// <inheritdoc />
-[Injectable(InjectionType.Singleton)]
 public sealed class ReconciliationUiRenderer(ITextRenderer textRenderer) : IReconciliationUiRenderer
 {
     /// <inheritdoc />

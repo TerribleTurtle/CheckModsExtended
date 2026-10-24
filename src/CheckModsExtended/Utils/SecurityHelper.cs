@@ -1,3 +1,6 @@
+using System;
+using System.IO;
+
 namespace CheckModsExtended.Utils;
 
 /// <summary>
@@ -62,5 +65,49 @@ public static class SecurityHelper
         {
             return null; // Path contains a colon in the middle of the string
         }
+    }
+
+    /// <summary>
+    /// Validates whether a target is safe to open via the system shell or browser.
+    /// Returns true only for absolute HTTPS URIs, HTTP loopback URIs, or existing local directories.
+    /// </summary>
+    /// <param name="target">The target URI or local directory path.</param>
+    /// <param name="allowedBaseDirectory">Optional base directory restriction for directory paths.</param>
+    /// <param name="fileSystem">Optional file system abstraction for directory checks.</param>
+    /// <returns><c>true</c> if the target is safe to open; otherwise, <c>false</c>.</returns>
+    public static bool IsValidSystemOpenTarget(
+        string? target,
+        string? allowedBaseDirectory = null,
+        IFileSystem? fileSystem = null
+    )
+    {
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return false;
+        }
+
+        if (Uri.TryCreate(target, UriKind.Absolute, out var uri))
+        {
+            if (
+                string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback)
+            )
+            {
+                return true;
+            }
+        }
+
+        if (target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var safePath = GetSafePath(target, allowedBaseDirectory);
+        if (safePath is null)
+        {
+            return false;
+        }
+
+        return fileSystem?.DirectoryExists(safePath) ?? Directory.Exists(safePath);
     }
 }

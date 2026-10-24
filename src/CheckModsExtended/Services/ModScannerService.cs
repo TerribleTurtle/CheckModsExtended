@@ -10,20 +10,18 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Unified service for scanning both server and client mods from disk. Returns unified Mod objects with validation warnings.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ModScannerService(
     IPluginScanCache pluginScanCache,
     IPluginMetadataExtractor pluginExtractor,
     IServerModExtractor serverExtractor,
     IMisplacedModDetector misplacedDetector,
-    IModCheckReporter reporter,
+    ILoggingReporter reporter,
     ILogger<ModScannerService> logger,
     IFileSystem fileSystem
 ) : IModScannerService
@@ -53,17 +51,14 @@ public sealed class ModScannerService(
             cancellationToken,
             async (modDir, ct) =>
             {
-                var dllFiles = fileSystem.GetFiles(modDir, "*.dll", SearchOption.TopDirectoryOnly);
+                var dllFiles = fileSystem.GetFiles(modDir, "*.dll", SearchOption.AllDirectories);
                 bool foundMod = false;
 
                 foreach (var dllPath in dllFiles)
                 {
                     try
                     {
-                        var mod = await Task.Run(
-                            () => serverExtractor.ExtractServerModMetadataAsync(dllPath, sptPath, ct),
-                            ct
-                        );
+                        var mod = await serverExtractor.ExtractServerModMetadataAsync(dllPath, sptPath, ct);
                         if (mod is not null)
                         {
                             concurrentMods.Add(mod);
@@ -138,10 +133,7 @@ public sealed class ModScannerService(
         // Process loose DLLs (directly in plugins folder) as individual mods
         if (dllsByDirectory.TryGetValue(pluginsDir, out var looseDlls))
         {
-            var looseResults = await Task.Run(
-                () => pluginExtractor.ProcessClientDllsInParallelAsync(looseDlls, cancellationToken),
-                cancellationToken
-            );
+            var looseResults = await pluginExtractor.ProcessClientDllsInParallelAsync(looseDlls, cancellationToken);
             foreach (var mod in looseResults)
             {
                 concurrentMods.Add(mod);
@@ -159,11 +151,22 @@ public sealed class ModScannerService(
                 var directory = kvp.Key;
                 var directoryDlls = kvp.Value;
 
-                var (dirMods, allPlugins) = await Task.Run(
-                    () => pluginExtractor.ConsolidateDirectoryModsAsync(directory, directoryDlls, ct),
-                    ct
-                );
-                pluginScanCache.AddPlugins(directory, allPlugins);
+                List<Mod> dirMods;
+                if (pluginScanCache.TryGetPlugins(directory, out var cachedPlugins) && cachedPlugins is not null)
+                {
+                    var (mods, _) = await pluginExtractor.ConsolidateDirectoryModsAsync(directory, cachedPlugins, ct);
+                    dirMods = mods;
+                }
+                else
+                {
+                    var (mods, allPlugins) = await pluginExtractor.ConsolidateDirectoryModsAsync(
+                        directory,
+                        directoryDlls,
+                        ct
+                    );
+                    pluginScanCache.AddPlugins(directory, allPlugins);
+                    dirMods = mods;
+                }
 
                 foreach (var m in dirMods)
                 {

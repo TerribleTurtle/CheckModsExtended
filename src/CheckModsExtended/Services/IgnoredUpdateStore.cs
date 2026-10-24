@@ -11,7 +11,6 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
@@ -19,7 +18,6 @@ namespace CheckModsExtended.Services;
 /// File-backed <see cref="IIgnoredUpdateStore"/>. Stores the ignored-updates list as JSON under the app-data folder and
 /// caches it in memory for the lifetime of the run.
 /// </summary>
-[Injectable(InjectionType.Singleton)]
 public sealed class IgnoredUpdateStore(
     IOptions<IgnoredUpdateOptions> options,
     IOptions<AppPaths> appPaths,

@@ -12,7 +12,6 @@ using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SemanticVersioning;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
@@ -20,7 +19,6 @@ namespace CheckModsExtended.Services;
 /// Service responsible for matching local mods with their Forge API counterparts.
 /// Uses the configured <see cref="IModLookupStrategy"/> for lookup.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ModMatchingService(
     IModLookupStrategy modLookupStrategy,
     IOptions<ModMatchingOptions> options,

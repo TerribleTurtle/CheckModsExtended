@@ -32,15 +32,8 @@ public static class SettingsEndpoints
         CancellationToken token
     )
     {
-        try
-        {
-            string settings = await settingsService.GetSettingsAsync(token);
-            return Results.Content(settings, "application/json");
-        }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
+        string settings = await settingsService.GetSettingsAsync(token);
+        return Results.Content(settings, "application/json");
     }
 
     private static async Task<IResult> PostSettingsAsync(
@@ -49,21 +42,14 @@ public static class SettingsEndpoints
         CancellationToken token
     )
     {
-        try
-        {
-            using StreamReader reader = new StreamReader(request.Body);
-            string content = await reader.ReadToEndAsync(token);
+        using StreamReader reader = new StreamReader(request.Body);
+        string content = await reader.ReadToEndAsync(token);
 
-            OneOf<MessageResponse, ApiError> result = await settingsService.UpdateSettingsAsync(content, token);
+        OneOf<MessageResponse, ApiError> result = await settingsService.UpdateSettingsAsync(content, token);
 
-            return result.Match(
-                success => Results.Ok(success),
-                apiError => Results.BadRequest(new ErrorResponse(apiError.Message))
-            );
-        }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
+        return result.Match(
+            success => Results.Ok(success),
+            apiError => Results.BadRequest(new ErrorResponse(apiError.Message))
+        );
     }
 }

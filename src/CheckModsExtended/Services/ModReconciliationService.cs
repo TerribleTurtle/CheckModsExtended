@@ -2,7 +2,6 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
@@ -10,7 +9,6 @@ namespace CheckModsExtended.Services;
 /// Service responsible for reconciling server and client mod components. Matches components of the same mod and selects
 /// the best version when duplicates exist.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ModReconciliationService(ILogger<ModReconciliationService> logger) : IModReconciliationService
 {
     /// <summary>

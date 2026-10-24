@@ -7,14 +7,12 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.Extensions.Logging;
 using SemanticVersioning;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Service responsible for enriching matched mods with additional API data such as version information.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class ModEnrichmentService(
     IModUpdateClient forgeApiService,
     IGitHubReleaseClient gitHubReleaseClient,
@@ -42,7 +40,7 @@ public sealed class ModEnrichmentService(
                     g.OrderByDescending(m =>
                             CheckModsExtended
                                 .Utils.SemVer.TryParse(
-                                    NormalizeVersionForUpdateQuery(m.Local.LocalVersion),
+                                    CheckModsExtended.Utils.SemVer.NormalizeForApiQuery(m.Local.LocalVersion),
                                     "ModEnrichment"
                                 )
                                 .Match(v => v, _ => new SemanticVersioning.Version(0, 0, 0))
@@ -60,7 +58,10 @@ public sealed class ModEnrichmentService(
 
         var modUpdates = uniqueModsById
             .Select(kvp =>
-                (ModId: kvp.Key, CurrentVersion: NormalizeVersionForUpdateQuery(kvp.Value[0].Local.LocalVersion))
+                (
+                    ModId: kvp.Key,
+                    CurrentVersion: CheckModsExtended.Utils.SemVer.NormalizeForApiQuery(kvp.Value[0].Local.LocalVersion)
+                )
             )
             .ToList();
 
@@ -172,34 +173,5 @@ public sealed class ModEnrichmentService(
         }
 
         return modsDict.Values.ToList();
-    }
-
-    private static string NormalizeVersionForUpdateQuery(string? version)
-    {
-        if (string.IsNullOrWhiteSpace(version))
-        {
-            return string.Empty;
-        }
-
-        var trimmed = version.Trim().TrimStart('v', 'V');
-        if (SemanticVersioning.Version.TryParse(trimmed, out var parsedSemVer))
-        {
-            return parsedSemVer.ToString();
-        }
-
-        if (System.Version.TryParse(trimmed, out var sysVer))
-        {
-            if (sysVer.Build < 0)
-            {
-                return $"{sysVer.Major}.{sysVer.Minor}.0";
-            }
-
-            if (sysVer.Revision <= 0)
-            {
-                return $"{sysVer.Major}.{sysVer.Minor}.{sysVer.Build}";
-            }
-        }
-
-        return trimmed;
     }
 }

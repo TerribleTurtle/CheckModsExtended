@@ -1,7 +1,6 @@
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
@@ -10,7 +9,6 @@ namespace CheckModsExtended.Services;
 /// ones pre-checked), rewrites the visible decisions while preserving ignores for mods not evaluated this run, and
 /// offers to contribute any entries the community list doesn't already have as a GitHub issue.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class IgnoredUpdateWorkflow(
     IIgnoredUpdateStore store,
     IModCheckReporter reporter,

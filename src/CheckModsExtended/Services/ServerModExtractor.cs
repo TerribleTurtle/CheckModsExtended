@@ -7,14 +7,12 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Utils;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
-[Injectable(InjectionType.Transient)]
 public sealed class ServerModExtractor(
     ILogger<ServerModExtractor> logger,
-    IModCheckReporter reporter,
+    ILoggingReporter reporter,
     IBinaryParser binaryParser,
     IJsonManifestParser jsonManifestParser,
     CheckModsExtended.Utils.IFileSystem fileSystem

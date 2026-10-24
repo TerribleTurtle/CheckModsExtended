@@ -21,8 +21,7 @@ public class CheckModsCommandTests
         CancellationToken cancellationToken
     )
     {
-        var method = typeof(CheckModsCommand).GetMethod("ExecuteAsync", BindingFlags.NonPublic | BindingFlags.Instance);
-        return (Task<int>)method!.Invoke(command, new object[] { context, settings, cancellationToken })!;
+        return command.ExecuteAsync(context, settings, cancellationToken);
     }
 
     [Fact]

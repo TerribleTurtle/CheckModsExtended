@@ -8,14 +8,12 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Utils;
 using Microsoft.Extensions.Logging;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Detects mods installed in the wrong folder or cross-installed into shared directories.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 public sealed class MisplacedModDetector(
     IPluginScanCache pluginScanCache,
     IModPartitioner partitioner,
@@ -40,10 +38,7 @@ public sealed class MisplacedModDetector(
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var clientMod = await Task.Run(
-                    () => pluginExtractor.TryDetectClientModAsync(dllPath, cancellationToken),
-                    cancellationToken
-                );
+                var clientMod = await pluginExtractor.TryDetectClientModAsync(dllPath, cancellationToken);
                 if (clientMod is not null)
                 {
                     wrongFolder.Add(
@@ -83,6 +78,8 @@ public sealed class MisplacedModDetector(
             }
         }
 
+        var crossInstalled = await DetectCrossInstalledDirectoriesAsync(pluginsDir, cancellationToken);
+
         if (fileSystem.DirectoryExists(pluginsDir))
         {
             foreach (var dllPath in pluginExtractor.GetValidClientDllFiles(pluginsDir))
@@ -99,8 +96,9 @@ public sealed class MisplacedModDetector(
                     continue; // Already a verified client mod
                 }
 
-                var serverMod = await Task.Run(
-                    () => serverExtractor.ExtractServerModMetadataAsync(dllPath, sptPath, cancellationToken),
+                var serverMod = await serverExtractor.ExtractServerModMetadataAsync(
+                    dllPath,
+                    sptPath,
                     cancellationToken
                 );
                 if (serverMod is not null)
@@ -117,8 +115,6 @@ public sealed class MisplacedModDetector(
                 }
             }
         }
-
-        var crossInstalled = await DetectCrossInstalledDirectoriesAsync(pluginsDir, cancellationToken);
 
         logger.LogDebug(
             "Detected {WrongFolder} misplaced mods and {CrossInstalled} cross-installed directories",
@@ -160,6 +156,7 @@ public sealed class MisplacedModDetector(
                     () => pluginExtractor.ReadPluginDllsAsync(directoryDlls, cancellationToken),
                     cancellationToken
                 );
+                pluginScanCache.AddPlugins(directory, p);
                 pluginsAsReadOnly = p;
             }
 

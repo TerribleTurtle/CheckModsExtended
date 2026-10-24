@@ -6,7 +6,7 @@ This fork builds upon that foundation by modifying the internal architecture and
 
 ## Architecture & Build Pipeline
 
-- **.NET Standardization:** The project targets `.NET 9.0` with `LangVersion 13` in a standard `src/` and `tests/` layout.
+- **.NET Standardization:** The project targets `.NET 10.0` with `LangVersion 14` in a standard `src/` and `tests/` layout, using explicit `Microsoft.Extensions.DependencyInjection` registrations and source-generated JSON serialization for Native AOT compatibility.
 - **Modular Pipeline:** The core scanning and update workflow has been decoupled into discrete pipeline steps and extraction modules (`JsonManifestParser`, `PluginMetadataExtractor`, `ServerModExtractor`).
 - **Static Security Analysis:** Dynamic assembly loading via `AssemblyLoadContext` has been replaced with `Mono.Cecil` (`BinaryParser.cs`). This allows metadata extraction to occur statically without loading or executing mod DLLs in memory.
 - **Embedded Web Server:** The application references `Microsoft.AspNetCore.App` as a framework dependency and embeds the `wwwroot` directory into the single-file executable, enabling it to host a local Kestrel web server without separate static asset files on disk.
@@ -15,7 +15,7 @@ This fork builds upon that foundation by modifying the internal architecture and
 ## Reliability & Error Handling
 
 - **Error Handling Architecture:** Exception-based control flow for API communication has been replaced with Discriminated Unions using the `OneOf` library, establishing strictly typed API errors (`NotFound`, `ApiError`, `InvalidInput`, `InvalidSptVersion`, `NoCompatibleVersion`).
-- **Global API Safeguards:** All embedded web endpoints utilize global exception handling to map internal pipeline failures (e.g., `IOException` or network timeouts) to structured HTTP 500 JSON payloads so the frontend renders error toasts instead of terminating.
+- **Global API Safeguards:** All embedded web endpoints share a centralized Minimal API endpoint filter that rethrows cancellation tokens and maps unexpected pipeline failures (e.g., `IOException` or network timeouts) to structured HTTP 500 JSON payloads, alongside loopback `Host`/`Origin` validation and target allowlisting on system-open requests.
 - **Network Resilience:** The application utilizes `Microsoft.Extensions.Http.Resilience` for managing network retries and circuit-breaking. It handles malformed version numbers explicitly and displays warnings upon network disconnection while rethrowing user-requested cancellations.
 - **Graceful File Locks:** Diagnostic tools and caching services detect and handle file locks (`UnauthorizedAccessException` or `IOException`) by creating temporary copies or skipping locked files without interrupting the scan.
 - **Structured Logging:** Console logging has been replaced with `Serilog` file sinks, directing diagnostic logs to a persistent file rather than the user interface.
@@ -24,7 +24,7 @@ This fork builds upon that foundation by modifying the internal architecture and
 ## Performance & File Management
 
 - **Concurrent Processing:** Sequential mod fetching has been replaced with background concurrent processing (`ModPartitioner.cs`, `UpdateOrchestrationService.cs`) that aligns with Forge API rate limits.
-- **Local Caching System:** A file-backed cache (`ScanCacheService.cs`, `PluginScanCache.cs`) stores previous scan results in `scan_cache.json`, avoiding re-scanning unmodified files on startup.
+- **Local Caching System:** A file-backed cache (`ScanCacheService.cs`) stores previous scan results in `scan_cache.json`, while an in-memory plugin scan cache (`PluginScanCache.cs`) shares parsed BepInEx plugin metadata between misplaced-mod detection and client mod consolidation during a scan.
 - **File System Abstraction:** File access is managed through a decoupled `IFileSystem` interface.
 
 ## User Interface & Commands

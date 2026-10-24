@@ -36,7 +36,21 @@ public sealed class FakePluginMetadataExtractor : IPluginMetadataExtractor
         CancellationToken cancellationToken = default
     )
     {
+        ConsolidateDirectoryModsCallCount++;
         return Task.FromResult((ConsolidatedMods.ToList(), PluginDlls.ToList()));
+    }
+
+    public int ConsolidateDirectoryModsCallCount { get; private set; }
+    public int ConsolidateCachedPluginsCallCount { get; private set; }
+
+    public Task<(List<Mod> Mods, List<PluginDll> Plugins)> ConsolidateDirectoryModsAsync(
+        string directory,
+        IReadOnlyList<PluginDll> plugins,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ConsolidateCachedPluginsCallCount++;
+        return Task.FromResult((ConsolidatedMods.ToList(), plugins.ToList()));
     }
 
     public Task<Mod?> TryDetectClientModAsync(string dllPath, CancellationToken cancellationToken = default)

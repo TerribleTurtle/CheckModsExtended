@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using CheckModsExtended.Utils;
 
 namespace CheckModsExtended.Configuration;
 
@@ -19,6 +20,20 @@ public sealed class AppPaths
     public string AppDataDirectory
     {
         get { return _appDataDirectory; }
-        set { _appDataDirectory = string.IsNullOrWhiteSpace(value) ? DefaultAppDataDirectory : value; }
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                _appDataDirectory = DefaultAppDataDirectory;
+                return;
+            }
+
+            if (value.Contains("..") || SecurityHelper.GetSafePath(value) is null)
+            {
+                throw new ArgumentException("Invalid AppDataDirectory path.", nameof(value));
+            }
+
+            _appDataDirectory = value;
+        }
     }
 }

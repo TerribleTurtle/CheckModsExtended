@@ -7,14 +7,12 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Mono.Cecil;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
 /// Implementation of <see cref="IBinaryParser"/>.
 /// </summary>
-[Injectable(InjectionType.Transient)]
 [UnconditionalSuppressMessage(
     "Trimming",
     "IL2026",
@@ -35,27 +33,15 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
     /// <inheritdoc />
     public BepInPluginAttribute? ExtractBepInPlugin(string dllPath)
     {
-        var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        ModuleDefinition module;
-        try
-        {
-            module = ModuleDefinition.ReadModule(stream);
-        }
-        catch
-        {
-            stream.Dispose();
-            throw;
-        }
+        using var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var module = ModuleDefinition.ReadModule(stream);
 
-        using (module)
+        foreach (var type in module.Types)
         {
-            foreach (var type in module.Types)
+            var plugin = ExtractBepInPluginAttribute(type);
+            if (plugin is not null)
             {
-                var plugin = ExtractBepInPluginAttribute(type);
-                if (plugin is not null)
-                {
-                    return plugin;
-                }
+                return plugin;
             }
         }
 
@@ -67,36 +53,22 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
         string dllPath
     )
     {
-        var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        ModuleDefinition module;
-        try
-        {
-            module = ModuleDefinition.ReadModule(stream);
-        }
-        catch
-        {
-            stream.Dispose();
-            throw;
-        }
+        using var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var module = ModuleDefinition.ReadModule(stream);
 
-        using (module)
+        BepInPluginAttribute? plugin = null;
+        foreach (var type in module.Types)
         {
-            BepInPluginAttribute? plugin = null;
-            foreach (var type in module.Types)
+            plugin = ExtractBepInPluginAttribute(type);
+            if (plugin is not null)
             {
-                plugin = ExtractBepInPluginAttribute(type);
-                if (plugin is not null)
-                {
-                    break;
-                }
+                break;
             }
-
-            var referencedNames = module
-                .AssemblyReferences.Select(r => r.Name)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            return (plugin, module.Assembly.Name.Name, referencedNames);
         }
+
+        var referencedNames = module.AssemblyReferences.Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return (plugin, module.Assembly.Name.Name, referencedNames);
     }
 
     private static BepInPluginAttribute? ExtractBepInPluginAttribute(TypeDefinition type)
@@ -132,40 +104,26 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
     /// <inheritdoc />
     public ServerModBinaryInfo? ExtractServerModMetadata(string dllPath)
     {
-        var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        ModuleDefinition module;
-        try
+        using var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var module = ModuleDefinition.ReadModule(stream);
+
+        var metadataType = module.Types.FirstOrDefault(t => t.BaseType?.Name == "AbstractModMetadata" && !t.IsAbstract);
+
+        if (metadataType is null)
         {
-            module = ModuleDefinition.ReadModule(stream);
-        }
-        catch
-        {
-            stream.Dispose();
-            throw;
+            return null;
         }
 
-        using (module)
-        {
-            var metadataType = module.Types.FirstOrDefault(t =>
-                t.BaseType?.Name == "AbstractModMetadata" && !t.IsAbstract
-            );
+        var modGuid = GetStringProperty(metadataType, "ModGuid");
+        var name = GetStringProperty(metadataType, "Name");
+        var author = GetStringProperty(metadataType, "Author");
+        var modVersion = GetStringProperty(metadataType, "Version");
+        var sptVersion = GetStringProperty(metadataType, "SptVersion");
+        var modUrl = GetStringProperty(metadataType, "Url");
 
-            if (metadataType is null)
-            {
-                return null;
-            }
+        var version = modVersion ?? GetAssemblyVersion(module);
 
-            var modGuid = GetStringProperty(metadataType, "ModGuid");
-            var name = GetStringProperty(metadataType, "Name");
-            var author = GetStringProperty(metadataType, "Author");
-            var modVersion = GetStringProperty(metadataType, "Version");
-            var sptVersion = GetStringProperty(metadataType, "SptVersion");
-            var modUrl = GetStringProperty(metadataType, "Url");
-
-            var version = modVersion ?? GetAssemblyVersion(module);
-
-            return new ServerModBinaryInfo(modGuid, name, author, version, sptVersion, modUrl);
-        }
+        return new ServerModBinaryInfo(modGuid, name, author, version, sptVersion, modUrl);
     }
 
     private static string? GetStringProperty(TypeDefinition type, string propertyName)

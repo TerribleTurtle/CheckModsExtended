@@ -7,11 +7,14 @@ using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Pipeline.Steps;
 using CheckModsExtended.Utils;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SemanticVersioning;
 
 namespace CheckModsExtended.Services.Web;
@@ -31,6 +34,35 @@ public static class WebEndpoints
     {
         RouteGroupBuilder api = app.MapGroup("/api");
 
+        api.AddEndpointFilter(
+            async (invocationContext, next) =>
+            {
+                try
+                {
+                    return await next(invocationContext);
+                }
+                catch (OperationCanceledException)
+                {
+                    invocationContext.HttpContext.Abort();
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    var loggerFactory = invocationContext.HttpContext.RequestServices.GetService<ILoggerFactory>();
+                    var logger = loggerFactory?.CreateLogger("WebEndpoints");
+                    logger?.LogError(
+                        ex,
+                        "Unhandled exception processing {Path}",
+                        invocationContext.HttpContext.Request.Path
+                    );
+                    return Results.Json(
+                        new ErrorResponse(ex.Message),
+                        statusCode: StatusCodes.Status500InternalServerError
+                    );
+                }
+            }
+        );
+
         api.MapGet("/status", GetStatusAsync);
         api.MapGet("/cache", GetCacheAsync);
         api.MapGet("/local", GetLocalScanAsync);
@@ -41,7 +73,7 @@ public static class WebEndpoints
         api.MapDelete("/ignore/{modId}", DeleteIgnoreAsync);
         api.MapPost("/confirm", PostConfirmAsync);
         SettingsEndpoints.MapSettingsEndpoints(api);
-        app.MapPost("/api/system/open", PostSystemOpen);
+        api.MapPost("/system/open", PostSystemOpen);
     }
 
     private static async Task GetScanProgressAsync(
@@ -58,7 +90,7 @@ public static class WebEndpoints
         {
             var data = System.Text.Json.JsonSerializer.Serialize(
                 progress,
-                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ScanProgress
+                CheckModsExtendedJsonSerializerContext.Default.ScanProgress
             );
             await context.Response.WriteAsync($"data: {data}\n\n", token);
             await context.Response.Body.FlushAsync(token);
@@ -94,10 +126,6 @@ public static class WebEndpoints
                 new StatusResponse("running", VersionInfo.SemVer, sptVer?.ToString(), latestAppVersion, updateAvailable)
             );
         }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
         finally
         {
             _statusLock.Release();
@@ -109,19 +137,12 @@ public static class WebEndpoints
         CancellationToken token
     )
     {
-        try
+        ScanCacheRecord? cache = await cacheService.LoadCacheAsync(token);
+        if (cache != null)
         {
-            ScanCacheRecord? cache = await cacheService.LoadCacheAsync(token);
-            if (cache != null)
-            {
-                return Results.Ok(cache);
-            }
-            return Results.NotFound(new ErrorResponse("No cache available"));
+            return Results.Ok(cache);
         }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
+        return Results.NotFound(new ErrorResponse("No cache available"));
     }
 
     private static async Task<IResult> GetLocalScanAsync(
@@ -133,30 +154,24 @@ public static class WebEndpoints
         CancellationToken token
     )
     {
-        try
+        var sptPath = initService.ResolveSptPath(cmdArgs.Args);
+        if (sptPath == null)
         {
-            var sptPath = initService.ResolveSptPath(cmdArgs.Args);
-            if (sptPath == null)
-            {
-                return Results.Ok(new LocalScanResponse(new System.Collections.Generic.List<ModDto>()));
-            }
-
-            var misplacedReport = await scannerService.DetectMisplacedModsAsync(sptPath, token);
-            var (serverMods, clientMods) = await scannerService.ScanAllModsAsync(sptPath, token);
-            if (misplacedReport.Any)
-            {
-                serverMods = misplacedModAnalyzer.ExcludeMisplacedMods(serverMods, misplacedReport);
-                clientMods = misplacedModAnalyzer.ExcludeMisplacedMods(clientMods, misplacedReport);
-            }
-
-            var result = reconciliationService.ReconcileMods(serverMods, clientMods);
-
-            return Results.Ok(new LocalScanResponse(result.Mods.Select(m => m.ToDto()).ToList()));
+            return Results.Ok(new LocalScanResponse(new List<ModDto>()));
         }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
+
+        var misplacedReport = await scannerService.DetectMisplacedModsAsync(sptPath, token);
+        var (serverMods, clientMods) = await ScanAndReconcileModsStep.ScanAndExcludeMisplacedAsync(
+            scannerService,
+            misplacedModAnalyzer,
+            sptPath,
+            misplacedReport,
+            token
+        );
+
+        var result = reconciliationService.ReconcileMods(serverMods, clientMods);
+
+        return Results.Ok(new LocalScanResponse(result.Mods.Select(m => m.ToDto()).ToList()));
     }
 
     private static async Task<IResult> PostScanAsync(
@@ -168,25 +183,18 @@ public static class WebEndpoints
         CancellationToken token
     )
     {
-        try
-        {
-            pluginScanCache.Clear();
-            cacheManager.Clear();
+        pluginScanCache.Clear();
+        cacheManager.Clear();
 
-            var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
-            pendingScanState.UpdateState(
-                context.Mods,
-                context.PendingConfirmations,
-                context.SptVersion,
-                context.MisplacedReport
-            );
-            var response = ScanResponseMapper.Map(context);
-            return Results.Ok(response);
-        }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
+        var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
+        pendingScanState.UpdateState(
+            context.Mods,
+            context.PendingConfirmations,
+            context.SptVersion,
+            context.MisplacedReport
+        );
+        var response = ScanResponseMapper.Map(context);
+        return Results.Ok(response);
     }
 
     private static async Task<IResult> PostIgnoreAsync(
@@ -195,29 +203,22 @@ public static class WebEndpoints
         CancellationToken token
     )
     {
-        try
+        IgnoreRequest? req =
+            await request.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest,
+                cancellationToken: token
+            ) as IgnoreRequest;
+        if (
+            req != null
+            && req.Id > 0
+            && !string.IsNullOrEmpty(req.LocalVersion)
+            && !string.IsNullOrEmpty(req.LatestVersion)
+        )
         {
-            IgnoreRequest? req =
-                await request.ReadFromJsonAsync(
-                    CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest,
-                    cancellationToken: token
-                ) as IgnoreRequest;
-            if (
-                req != null
-                && req.Id > 0
-                && !string.IsNullOrEmpty(req.LocalVersion)
-                && !string.IsNullOrEmpty(req.LatestVersion)
-            )
-            {
-                await ignoreService.AddIgnoreAsync(req.Id, req.LocalVersion, req.LatestVersion, token);
-                return Results.Ok(new MessageResponse($"Ignored {req.Id}"));
-            }
-            return Results.BadRequest(new ErrorResponse("Missing or invalid mod parameters"));
+            await ignoreService.AddIgnoreAsync(req.Id, req.LocalVersion, req.LatestVersion, token);
+            return Results.Ok(new MessageResponse($"Ignored {req.Id}"));
         }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
+        return Results.BadRequest(new ErrorResponse("Missing or invalid mod parameters"));
     }
 
     private static async Task<IResult> GetIgnoresAsync(
@@ -225,17 +226,8 @@ public static class WebEndpoints
         CancellationToken token
     )
     {
-        try
-        {
-            System.Collections.Generic.IReadOnlyList<IgnoredUpdate> existing = await ignoreService.GetIgnoresAsync(
-                token
-            );
-            return Results.Ok(existing);
-        }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
+        IReadOnlyList<IgnoredUpdate> existing = await ignoreService.GetIgnoresAsync(token);
+        return Results.Ok(existing);
     }
 
     private static async Task<IResult> DeleteIgnoreAsync(
@@ -244,15 +236,8 @@ public static class WebEndpoints
         CancellationToken token
     )
     {
-        try
-        {
-            await ignoreService.RemoveIgnoreAsync(modId, token);
-            return Results.Ok(new MessageResponse($"Removed ignore for {modId}"));
-        }
-        catch (Exception ex)
-        {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
-        }
+        await ignoreService.RemoveIgnoreAsync(modId, token);
+        return Results.Ok(new MessageResponse($"Removed ignore for {modId}"));
     }
 
     private static async Task<IResult> PostConfirmAsync(
@@ -269,102 +254,125 @@ public static class WebEndpoints
         CancellationToken token
     )
     {
-        try
+        var req =
+            await request.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest,
+                cancellationToken: token
+            ) as ConfirmMatchRequest;
+
+        if (req == null || string.IsNullOrWhiteSpace(req.LocalGuid))
         {
-            var req =
-                await request.ReadFromJsonAsync(
-                    CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest,
-                    cancellationToken: token
-                ) as ConfirmMatchRequest;
-
-            if (req == null || string.IsNullOrWhiteSpace(req.LocalGuid))
-            {
-                return Results.BadRequest(new ErrorResponse("Invalid request"));
-            }
-
-            if (!pendingState.TryGetConfirmation(req.LocalGuid, out var confirmation) || confirmation == null)
-            {
-                return Results.NotFound(new ErrorResponse("Pending confirmation not found"));
-            }
-
-            var mod = pendingState.Mods.FirstOrDefault(m => m.Local.Guid == req.LocalGuid);
-            if (mod == null)
-            {
-                return Results.NotFound(new ErrorResponse("Mod not found in state"));
-            }
-
-            var path =
-                initService.ResolveSptPath(cmdArgs.Args)
-                ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
-
-            var sptVer = pendingState.SptVersion;
-
-            if (req.Accept)
-            {
-                await confirmedStore.SaveConfirmationAsync(req.LocalGuid, confirmation.ApiMatch.Id, token);
-                mod = mod.WithApiMatch(confirmation.ApiMatch);
-                pendingState.RemoveConfirmation(req.LocalGuid);
-                pendingState.UpdateMod(mod);
-
-                sptVer ??= await sptInstall.GetAndValidateSptVersionAsync(path, token);
-                if (sptVer != null)
-                {
-                    var enriched = await enrichmentService.EnrichAllWithVersionDataAsync([mod], sptVer, token);
-                    var ignored = await updateOrchestrationService.ApplyIgnoredUpdatesAsync(enriched, token);
-                    mod = ignored.Count > 0 ? ignored[0] : mod;
-                    pendingState.UpdateMod(mod);
-
-                    var installedGuids = pendingState
-                        .Mods.Where(m => !string.IsNullOrWhiteSpace(m.Local.Guid))
-                        .Select(m => m.Local.Guid)
-                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                    var (updatedMods, _) = await dependencyService.AnalyzeDependenciesAsync(
-                        pendingState.Mods,
-                        installedGuids,
-                        progress: null,
-                        cancellationToken: token
-                    );
-
-                    foreach (var updated in updatedMods)
-                    {
-                        pendingState.UpdateMod(updated);
-                    }
-
-                    mod = pendingState.Mods.FirstOrDefault(m => m.Local.Guid == req.LocalGuid) ?? mod;
-                }
-            }
-            else
-            {
-                mod = mod.MarkUnmatched();
-                pendingState.RemoveConfirmation(req.LocalGuid);
-                pendingState.UpdateMod(mod);
-            }
-
-            var contextForMap = new UpdateWorkflowContext
-            {
-                Args = cmdArgs.Args,
-                Mods = pendingState.Mods.ToList(),
-                PendingConfirmations = pendingState.PendingConfirmations.ToList(),
-                SptPath = path,
-                SptVersion = sptVer,
-                MisplacedReport = pendingState.MisplacedReport,
-            };
-
-            var scanResponse = ScanResponseMapper.Map(contextForMap);
-            await cacheService.SaveCacheAsync(new ScanCacheRecord(DateTimeOffset.UtcNow, path, scanResponse), token);
-
-            return Results.Ok(mod.ToDto(pendingState.PendingConfirmations));
+            return Results.BadRequest(new ErrorResponse("Invalid request"));
         }
-        catch (Exception ex)
+
+        if (!pendingState.TryGetConfirmation(req.LocalGuid, out var confirmation) || confirmation == null)
         {
-            return Results.Json(new ErrorResponse(ex.Message), statusCode: StatusCodes.Status500InternalServerError);
+            return Results.NotFound(new ErrorResponse("Pending confirmation not found"));
         }
+
+        var mod = pendingState.Mods.FirstOrDefault(m => m.Local.Guid == req.LocalGuid);
+        if (mod == null)
+        {
+            return Results.NotFound(new ErrorResponse("Mod not found in state"));
+        }
+
+        var path =
+            initService.ResolveSptPath(cmdArgs.Args)
+            ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
+
+        var sptVer = pendingState.SptVersion;
+
+        if (req.Accept)
+        {
+            await confirmedStore.SaveConfirmationAsync(req.LocalGuid, confirmation.ApiMatch.Id, token);
+            mod = mod.WithApiMatch(confirmation.ApiMatch);
+            pendingState.RemoveConfirmation(req.LocalGuid);
+            pendingState.UpdateMod(mod);
+
+            sptVer ??= await sptInstall.GetAndValidateSptVersionAsync(path, token);
+            if (sptVer != null)
+            {
+                mod = await EnrichConfirmedModAsync(
+                    mod,
+                    req.LocalGuid,
+                    sptVer,
+                    pendingState,
+                    enrichmentService,
+                    updateOrchestrationService,
+                    dependencyService,
+                    token
+                );
+            }
+        }
+        else
+        {
+            mod = mod.MarkUnmatched();
+            pendingState.RemoveConfirmation(req.LocalGuid);
+            pendingState.UpdateMod(mod);
+        }
+
+        var contextForMap = new UpdateWorkflowContext
+        {
+            Args = cmdArgs.Args,
+            Mods = pendingState.Mods.ToList(),
+            PendingConfirmations = pendingState.PendingConfirmations.ToList(),
+            SptPath = path,
+            SptVersion = sptVer,
+            MisplacedReport = pendingState.MisplacedReport,
+        };
+
+        var scanResponse = ScanResponseMapper.Map(contextForMap);
+        await cacheService.SaveCacheAsync(new ScanCacheRecord(DateTimeOffset.UtcNow, path, scanResponse), token);
+
+        return Results.Ok(mod.ToDto(pendingState.PendingConfirmations));
     }
 
-    private static IResult PostSystemOpen(OpenSystemRequest req, [FromServices] IBrowserLauncher browserLauncher)
+    private static async Task<Mod> EnrichConfirmedModAsync(
+        Mod mod,
+        string localGuid,
+        SemanticVersioning.Version sptVersion,
+        IPendingScanState pendingState,
+        IModEnrichmentService enrichmentService,
+        IUpdateOrchestrationService updateOrchestrationService,
+        IModDependencyService dependencyService,
+        CancellationToken token
+    )
     {
-        if (string.IsNullOrWhiteSpace(req.Target))
+        var enriched = await enrichmentService.EnrichAllWithVersionDataAsync([mod], sptVersion, token);
+        var ignored = await updateOrchestrationService.ApplyIgnoredUpdatesAsync(enriched, token);
+        mod = ignored.Count > 0 ? ignored[0] : mod;
+        pendingState.UpdateMod(mod);
+
+        var installedGuids = pendingState
+            .Mods.Where(m => !string.IsNullOrWhiteSpace(m.Local.Guid))
+            .Select(m => m.Local.Guid)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var (updatedMods, _) = await dependencyService.AnalyzeDependenciesAsync(
+            pendingState.Mods,
+            installedGuids,
+            progress: null,
+            cancellationToken: token
+        );
+
+        foreach (var updated in updatedMods)
+        {
+            pendingState.UpdateMod(updated);
+        }
+
+        return pendingState.Mods.FirstOrDefault(m => m.Local.Guid == localGuid) ?? mod;
+    }
+
+    private static IResult PostSystemOpen(
+        OpenSystemRequest req,
+        [FromServices] IBrowserLauncher browserLauncher,
+        [FromServices] CheckModsExtended.Utils.IFileSystem? fileSystem = null
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(req.Target)
+            || !SecurityHelper.IsValidSystemOpenTarget(req.Target, fileSystem: fileSystem)
+        )
         {
             return Results.BadRequest(new ErrorResponse("Target is required"));
         }

@@ -1,6 +1,6 @@
 # SPT Check Mods Extended
 
-A .NET 9 console and web application that validates Single Player Tarkov (SPT) mod compatibility using the Forge API.
+A .NET 10 console and web application that validates Single Player Tarkov (SPT) mod compatibility using the Forge API.
 
 <img width="1434" height="870" alt="image" src="https://github.com/user-attachments/assets/d671c4c6-6b92-4dff-ad0f-615f6f87cee2" />
 <img width="1013" height="314" alt="image" src="https://github.com/user-attachments/assets/00878387-024c-4961-b66f-b977f4e550c0" />
@@ -30,7 +30,7 @@ For a detailed list of architectural changes and features introduced in this for
 ## Requirements
 
 - A valid SPT 4.0+ installation
-- .NET 9.0 SDK (only required when building from source; standalone release binaries are Native AOT compiled)
+- .NET 10.0 SDK (only required when building from source; standalone release binaries are Native AOT compiled)
 
 ## Installation
 
@@ -175,7 +175,7 @@ CheckModsExtended keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows
 > **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTP GET request to that URL to fetch suppressed updates. You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
 
 ### Supported Mod Formats
-- **Server Mods**: SPT mods with `AbstractModMetadata` or `package.json` in `SPT/user/mods`
+- **Server Mods**: SPT mods with `AbstractModMetadata` (including `.dll` files in subdirectories) or `package.json` in `SPT/user/mods`
 - **Client Mods**: BepInEx plugins with `BepInPlugin` attribute in `BepInEx/plugins`
 
 ## Issues & Feedback

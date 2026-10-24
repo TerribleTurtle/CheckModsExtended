@@ -1,4 +1,7 @@
+using System;
+using System.Buffers;
 using System.Collections.Immutable;
+using System.Linq;
 using Raffinert.FuzzySharp;
 
 namespace CheckModsExtended.Utils;
@@ -8,7 +11,7 @@ namespace CheckModsExtended.Utils;
 /// </summary>
 public static class ModNameNormalizer
 {
-    private static readonly char[] _charsToRemove = ['-', '_', ' ', '.'];
+    private static readonly SearchValues<char> _charsToRemove = SearchValues.Create("-_ .");
 
     /// <summary>
     /// Common suffixes used in mod names that are targeted for removal during normalization to improve match accuracy.
@@ -38,10 +41,41 @@ public static class ModNameNormalizer
             return string.Empty;
         }
 
-        var result = _charsToRemove.Aggregate(
-            name.ToLowerInvariant(),
-            (current, c) => current.Replace(c.ToString(), string.Empty)
-        );
+        var lower = name.ToLowerInvariant();
+        var span = lower.AsSpan();
+        var matchIndex = span.IndexOfAny(_charsToRemove);
+
+        string result;
+        if (matchIndex < 0)
+        {
+            result = lower;
+        }
+        else
+        {
+            Span<char> buffer = lower.Length <= 256 ? stackalloc char[lower.Length] : new char[lower.Length];
+            var written = 0;
+            var remaining = span;
+            while (!remaining.IsEmpty)
+            {
+                var idx = remaining.IndexOfAny(_charsToRemove);
+                if (idx < 0)
+                {
+                    remaining.CopyTo(buffer[written..]);
+                    written += remaining.Length;
+                    break;
+                }
+
+                if (idx > 0)
+                {
+                    remaining[..idx].CopyTo(buffer[written..]);
+                    written += idx;
+                }
+
+                remaining = remaining[(idx + 1)..];
+            }
+
+            result = new string(buffer[..written]);
+        }
 
         if (removeComponentSuffixes)
         {
@@ -93,7 +127,7 @@ public static class ModNameNormalizer
             return 0;
         }
 
-        return Fuzz.Ratio(normalized1, normalized2);
+        return Convert.ToInt32(Math.Round(Fuzz.Ratio(normalized1, normalized2), MidpointRounding.AwayFromZero));
     }
 
     /// <summary>

@@ -19,7 +19,8 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **Misplaced Mod Warning Banner**: Displays a collapsible warning banner in the Web GUI when misplaced mod files or folders are detected during a scan.
 - **Cache-then-Network Loading**: Added a persistent disk cache (`mods-cache.json`) that stores scan results locally. The Web GUI and CLI load cached data on startup and trigger a fresh scan in the background.
 - **End-of-Run Routing**: The CLI prompts after a scan finishes, allowing the user to launch the Web GUI or trigger a rescan without closing the application.
-- **Strict Error Handling**: Enforced strict API response destructuring (`OneOf`) and explicit exception filters across the Web Endpoints, Forge API client, and GitHub Release client so exceptions are not swallowed silently and user cancellations rethrow cleanly.
+- **Strict Error Handling**: Enforced strict API response destructuring (`OneOf`) and a centralized Minimal API endpoint filter across the Web Endpoints, Forge API client, and GitHub Release client so exceptions are not swallowed silently and user cancellations rethrow cleanly.
+- **Web API Security Guards**: Added loopback `Host`/`Origin` validation middleware in `WebManagerHost`, target validation on `POST /api/system/open`, and payload size and path traversal checks on `POST /api/settings`.
 - **Settings Modal**: Added a dedicated settings modal to the Web GUI, allowing users to configure application settings persisted in `appsettings.user.json`.
 - **Atomic IO Operations**: The settings persistence layer uses atomic file swaps to prevent file corruption if the application exits during a write.
 - **Code Standards**: Enforced `public sealed` composition, explicit typing, XML documentation, and strict exception filtering per `.editorconfig`.
@@ -44,6 +45,8 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **Default Execution Mode**: Executing the binary without arguments launches the Web Manager GUI (`http://localhost:37194`), while passing `cli` or any CLI arguments runs the terminal interface.
 - **Static Mod Scanning**: Mod files are analyzed statically via `Mono.Cecil` rather than dynamically loaded into memory, avoiding DLL execution during metadata extraction.
 - **Concurrent Update Checks & Rate Limiting**: Network requests utilize a token bucket rate limiter in combination with parallel execution loops, pacing concurrent outbound requests to the Forge API when checking large mod lists.
+- **.NET 10 & Native DI**: Updated the target framework to `net10.0` (C# 14), replaced `SPTarkov.DI` assembly attribute scanning with explicit `IServiceCollection` registrations, and enabled Native AOT and trim analysis checks.
+- **Recursive Server Mod DLL Discovery**: Updated server mod scanning to search subdirectories inside `user/mods/<Mod>` for assemblies implementing `AbstractModMetadata` before falling back to `package.json`.
 - **Pipeline Architecture & Repository Layout**: Restructured the core workflow into discrete, testable pipeline steps and organized the solution into standard `src/` and `tests/` directories.
 
 ### Fixed
@@ -56,3 +59,6 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **Immediate Exit**: Removed the redundant "Press any key to exit..." prompt after selecting "Close CheckModsExtended" at the end of a CLI run or when executing one-shot CLI subcommands (`list`, `clean`, `diag`, `license`, `ignore`).
 - **Metadata & Licensing**: Added `TerribleTurtle` alongside `Refringe` to the assembly metadata and copyright headers to attribute the fork.
 - **Configuration Safety Adjustments**: Modified `appsettings.example.json` to remove empty string fallbacks for file paths. Relative and rooted paths are resolved through the dependency injection container, preventing logs or data files from being written to unintended working directories.
+- **Deterministic Stream Disposal**: Wrapped `Mono.Cecil` module streams in explicit `using` declarations in `BinaryParser` so scanned DLL file handles are closed immediately after inspection.
+- **Dependency Version Normalization**: Applied shared 2-part and 4-part SemVer normalization to dependency API queries so non-strict local version strings resolve installed dependencies consistently.
+- **Single-Pass Client Plugin Caching**: Populated `IPluginScanCache` during misplaced-mod detection and reused cached plugin metadata during client mod consolidation.

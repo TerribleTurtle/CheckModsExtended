@@ -9,11 +9,9 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
-[Injectable(InjectionType.Singleton)]
 public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
 {
     private readonly IFileSystem _fileSystem;

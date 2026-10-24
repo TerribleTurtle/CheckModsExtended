@@ -60,5 +60,25 @@ public sealed class DependencyInjectionTests
 
         var confirmedMatchStore = serviceProvider.GetRequiredService<IConfirmedMatchStore>();
         Assert.NotNull(confirmedMatchStore);
+
+        var modCheckReporter = serviceProvider.GetRequiredService<IModCheckReporter>();
+        Assert.NotNull(modCheckReporter);
+
+        var loggingReporter = serviceProvider.GetRequiredService<ILoggingReporter>();
+        Assert.NotNull(loggingReporter);
+        Assert.Same(modCheckReporter, loggingReporter);
+
+        var resultRenderer = serviceProvider.GetRequiredService<IResultRenderer>();
+        Assert.NotNull(resultRenderer);
+        Assert.Same(modCheckReporter, resultRenderer);
+
+        var forgeApiClient = serviceProvider.GetRequiredService<IForgeApiClient>();
+        Assert.NotNull(forgeApiClient);
+
+        var fileSystem = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IFileSystem>();
+        Assert.NotNull(fileSystem);
+
+        var processRunner = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IProcessRunner>();
+        Assert.NotNull(processRunner);
     }
 }

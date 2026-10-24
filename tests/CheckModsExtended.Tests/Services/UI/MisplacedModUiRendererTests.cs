@@ -9,7 +9,7 @@ using Xunit;
 
 namespace CheckModsExtended.Tests.Services.UI;
 
-[Collection("ConsoleTests")]
+[Collection("Sequential")]
 public sealed class MisplacedModUiRendererTests : IDisposable
 {
     private readonly Spectre.Console.IAnsiConsole _originalConsole;

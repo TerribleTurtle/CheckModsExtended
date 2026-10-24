@@ -2,12 +2,10 @@ using System.Collections.Generic;
 using System.Linq;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using SPTarkov.DI.Annotations;
 
 namespace CheckModsExtended.Services;
 
 /// <inheritdoc />
-[Injectable(InjectionType.Singleton)]
 public sealed class PendingScanState : IPendingScanState
 {
     private readonly object _lock = new();
