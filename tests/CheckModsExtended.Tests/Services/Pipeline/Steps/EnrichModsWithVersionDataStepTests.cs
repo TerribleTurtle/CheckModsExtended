@@ -60,4 +60,41 @@ public class EnrichModsWithVersionDataStepTests
 
         Assert.Equal("test2", context.Mods.First().Local.LocalName);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateModGuids_DoesNotThrowArgumentException()
+    {
+        var service = new FakeModEnrichmentService();
+        var dupNew = new Mod
+        {
+            Status = ModStatus.Verified,
+            IsDuplicate = true,
+            Local = new LocalModIdentity
+            {
+                Guid = "com.lacyway.ch",
+                FilePath = "BepInEx\\plugins\\ContinuousHealing\\ContinuousHealing.dll",
+                IsServerMod = false,
+                LocalName = "ContinuousHealing",
+                LocalAuthor = "lacyway",
+                LocalVersion = "1.5.0",
+            },
+            Api = new ForgeApiMetadata { ApiModId = 1884 },
+        };
+        var dupOld = dupNew with
+        {
+            Local = dupNew.Local with { FilePath = "BepInEx\\plugins\\ContinuousHealing.dll", LocalVersion = "1.4.0" },
+        };
+
+        service.EnrichedModsToReturn = [dupNew, dupOld];
+        var logger = new FakeLogger<EnrichModsWithVersionDataStep>();
+        var step = new EnrichModsWithVersionDataStep(new FakeModCheckReporter(), service, logger);
+
+        var context = new UpdateWorkflowContext { Args = [], Mods = [dupNew, dupOld] };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Equal(2, context.Mods.Count);
+        Assert.Equal("1.5.0", context.Mods[0].Local.LocalVersion);
+        Assert.Equal("1.4.0", context.Mods[1].Local.LocalVersion);
+    }
 }

@@ -31,19 +31,22 @@ public sealed class ModResolutionService(IModLookupStrategy modLookupStrategy) :
             return modsList;
         }
 
-        var updatedModsDict = new ConcurrentDictionary<string, Mod>(modsList.ToDictionary(m => m.Local.Guid));
+        var updatedMods = modsList.ToArray();
 
         await Parallel.ForEachAsync(
-            modsWithNames,
+            Enumerable.Range(0, modsList.Count),
             new ParallelOptions { CancellationToken = cancellationToken },
-            async (mod, ct) =>
+            async (index, ct) =>
             {
-                var updatedMod = await ResolveAndFetchUrlAsync(mod, sptVersion, ct);
-                updatedModsDict[mod.Local.Guid] = updatedMod;
+                var mod = updatedMods[index];
+                if (!string.IsNullOrWhiteSpace(mod.Local.LocalName))
+                {
+                    updatedMods[index] = await ResolveAndFetchUrlAsync(mod, sptVersion, ct);
+                }
             }
         );
 
-        return updatedModsDict.Values.ToList();
+        return updatedMods.ToList();
     }
 
     /// <inheritdoc />
@@ -69,26 +72,31 @@ public sealed class ModResolutionService(IModLookupStrategy modLookupStrategy) :
             return (pairsList, []);
         }
 
-        var updatedPairsDict = new ConcurrentDictionary<string, ModPair>(
-            pairsList.ToDictionary(p => p.SelectedMod.Local.Guid)
-        );
+        var updatedPairs = pairsList.ToArray();
         var allUpdatedMods = new ConcurrentBag<Mod>();
 
         await Parallel.ForEachAsync(
-            validPairs,
+            Enumerable.Range(0, pairsList.Count),
             new ParallelOptions { CancellationToken = cancellationToken },
-            async (pair, ct) =>
+            async (index, ct) =>
             {
-                var (updatedPair, updatedMods) = await ResolveAndFetchUrlForPairAsync(pair, sptVersion, ct);
-                updatedPairsDict[pair.SelectedMod.Local.Guid] = updatedPair;
-                foreach (var mod in updatedMods)
+                var pair = updatedPairs[index];
+                if (
+                    !string.IsNullOrWhiteSpace(pair.ServerMod?.Local.LocalName)
+                    || !string.IsNullOrWhiteSpace(pair.ClientMod?.Local.LocalName)
+                )
                 {
-                    allUpdatedMods.Add(mod);
+                    var (updatedPair, updatedMods) = await ResolveAndFetchUrlForPairAsync(pair, sptVersion, ct);
+                    updatedPairs[index] = updatedPair;
+                    foreach (var mod in updatedMods)
+                    {
+                        allUpdatedMods.Add(mod);
+                    }
                 }
             }
         );
 
-        return (updatedPairsDict.Values.ToList(), allUpdatedMods.ToList());
+        return (updatedPairs.ToList(), allUpdatedMods.ToList());
     }
 
     private async Task<Mod> ResolveAndFetchUrlAsync(

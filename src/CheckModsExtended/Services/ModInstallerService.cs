@@ -27,7 +27,8 @@ public sealed class ModInstallerService(
     IModScannerService scannerService,
     IProcessRunner processRunner,
     IOptions<AppPaths> appPaths,
-    ILogger<ModInstallerService>? logger = null
+    ILogger<ModInstallerService>? logger = null,
+    IPluginScanCache? pluginScanCache = null
 ) : IModInstallerService
 {
     private readonly ILogger<ModInstallerService> _logger = logger ?? NullLogger<ModInstallerService>.Instance;
@@ -208,6 +209,8 @@ public sealed class ModInstallerService(
                 {
                     CleanDirectoryPreservingConfigs(dir);
                 }
+
+                CleanStaleLooseComponentFiles(mod, plan, sptPath);
             }
 
             // 3. Deploy planned file actions
@@ -246,11 +249,12 @@ public sealed class ModInstallerService(
             }
 
             // 4. Verification: Re-scan SPT installation
+            pluginScanCache?.Clear();
             var (serverMods, clientMods) = await scannerService.ScanAllModsAsync(sptPath, cancellationToken);
             var allScannedMods = serverMods.Concat(clientMods).ToList();
-            var detectedMod = FindMatchingMod(mod, allScannedMods);
+            var detectedMods = FindMatchingMods(mod, allScannedMods);
 
-            if (detectedMod is null)
+            if (detectedMods.Count == 0)
             {
                 _logger.LogWarning(
                     "Mod {ModName} was not detected by scanner after update deployment. Initiating rollback.",
@@ -291,11 +295,13 @@ public sealed class ModInstallerService(
             bool authorUnbumpedVersionWarning = false;
             if (!string.IsNullOrWhiteSpace(mod.Update.LatestVersion))
             {
-                if (
-                    !detectedMod
-                        .Local.LocalVersion.Trim()
-                        .Equals(mod.Update.LatestVersion.Trim(), StringComparison.OrdinalIgnoreCase)
-                )
+                var expectedVer = mod.Update.LatestVersion.Trim();
+                bool anyMatchedExpectedVersion = detectedMods.Any(d =>
+                    d.Local.LocalVersion.Trim().Equals(expectedVer, StringComparison.OrdinalIgnoreCase)
+                    || SemVer.AreVersionsEquivalent(d.Local.LocalVersion.Trim(), expectedVer)
+                );
+
+                if (!anyMatchedExpectedVersion)
                 {
                     authorUnbumpedVersionWarning = true;
                 }
@@ -585,6 +591,47 @@ public sealed class ModInstallerService(
         }
     }
 
+    private static void CleanStaleLooseComponentFiles(Mod mod, ModUpdatePlan plan, string sptPath)
+    {
+        var plannedTargets = plan
+            .Actions.Select(a => Path.GetFullPath(a.TargetAbsolutePath))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        bool hasClientActions = plan.Actions.Any(a => !a.IsServerComponent);
+        if (!hasClientActions)
+        {
+            return;
+        }
+
+        var candidatePaths = new[] { mod.Local.FilePath, mod.Local.PairedComponentPath };
+        foreach (var rawPath in candidatePaths)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath))
+            {
+                continue;
+            }
+
+            var fullPath = Path.IsPathRooted(rawPath)
+                ? Path.GetFullPath(rawPath)
+                : Path.GetFullPath(Path.Combine(sptPath, rawPath));
+
+            if (!File.Exists(fullPath) || plannedTargets.Contains(fullPath))
+            {
+                continue;
+            }
+
+            var parentDir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(parentDir) && IsSharedRootModsDirectory(parentDir))
+            {
+                try
+                {
+                    File.Delete(fullPath);
+                }
+                catch (Exception) { }
+            }
+        }
+    }
+
     private static void CleanDirectoryPreservingConfigs(string dir)
     {
         if (!Directory.Exists(dir))
@@ -812,46 +859,75 @@ public sealed class ModInstallerService(
         return list;
     }
 
-    private static Mod? FindMatchingMod(Mod target, List<Mod> scanned)
+    private static List<Mod> FindMatchingMods(Mod target, List<Mod> scanned)
+    {
+        var matches = new List<Mod>();
+
+        foreach (var candidate in scanned)
+        {
+            if (IsMatchingScannedMod(target, candidate))
+            {
+                matches.Add(candidate);
+            }
+        }
+
+        return matches;
+    }
+
+    private static bool IsMatchingScannedMod(Mod target, Mod candidate)
     {
         if (!string.IsNullOrWhiteSpace(target.Local.Guid))
         {
-            var byGuid = scanned.FirstOrDefault(m =>
-                m.Local.Guid.Equals(target.Local.Guid, StringComparison.OrdinalIgnoreCase)
-                || m.Local.AlternateGuids.Any(g => g.Equals(target.Local.Guid, StringComparison.OrdinalIgnoreCase))
-            );
-
-            if (byGuid is not null)
-            {
-                return byGuid;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(target.Local.FilePath))
-        {
-            var targetDir = Path.GetDirectoryName(target.Local.FilePath);
-
-            var byPath = scanned.FirstOrDefault(m =>
-                !string.IsNullOrWhiteSpace(m.Local.FilePath)
-                && (
-                    m.Local.FilePath.Equals(target.Local.FilePath, StringComparison.OrdinalIgnoreCase)
-                    || (
-                        !string.IsNullOrEmpty(targetDir)
-                        && Path.GetDirectoryName(m.Local.FilePath)
-                            ?.Equals(targetDir, StringComparison.OrdinalIgnoreCase) == true
-                    )
+            if (
+                candidate.Local.Guid.Equals(target.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                || candidate.Local.AlternateGuids.Any(g =>
+                    g.Equals(target.Local.Guid, StringComparison.OrdinalIgnoreCase)
                 )
-            );
-
-            if (byPath is not null)
+                || target.Local.AlternateGuids.Any(g =>
+                    g.Equals(candidate.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                )
+            )
             {
-                return byPath;
+                return true;
             }
         }
 
-        return scanned.FirstOrDefault(m =>
-            m.Local.LocalName.Equals(target.Local.LocalName, StringComparison.OrdinalIgnoreCase)
-            || m.DisplayName.Equals(target.DisplayName, StringComparison.OrdinalIgnoreCase)
+        var targetPaths = new[] { target.Local.FilePath, target.Local.PairedComponentPath };
+        foreach (var tp in targetPaths)
+        {
+            if (string.IsNullOrWhiteSpace(tp) || string.IsNullOrWhiteSpace(candidate.Local.FilePath))
+            {
+                continue;
+            }
+
+            if (candidate.Local.FilePath.Equals(tp, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var targetDir = Path.GetDirectoryName(tp);
+            var candidateDir = Path.GetDirectoryName(candidate.Local.FilePath);
+            if (
+                !string.IsNullOrEmpty(targetDir)
+                && !string.IsNullOrEmpty(candidateDir)
+                && !IsSharedRootModsDirectory(targetDir)
+                && candidateDir.Equals(targetDir, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                return true;
+            }
+        }
+
+        return candidate.Local.LocalName.Equals(target.Local.LocalName, StringComparison.OrdinalIgnoreCase)
+            || candidate.DisplayName.Equals(target.DisplayName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSharedRootModsDirectory(string directoryPath)
+    {
+        var folderName = Path.GetFileName(
+            directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
         );
+        return folderName.Equals("plugins", StringComparison.OrdinalIgnoreCase)
+            || folderName.Equals("mods", StringComparison.OrdinalIgnoreCase);
     }
 }

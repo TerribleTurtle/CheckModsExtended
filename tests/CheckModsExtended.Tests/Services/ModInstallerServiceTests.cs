@@ -499,6 +499,40 @@ public sealed class ModInstallerServiceTests : IDisposable
         Assert.Contains("BepInEx/plugins/PairedClientPlugin/plugin.dll", normalized);
     }
 
+    [Fact]
+    public async Task InstallModUpdateAsync_ClearsPluginScanCacheAndMatchesSemanticEquivalentVersion()
+    {
+        var zipPath = CreateZipArchive(
+            Path.Combine(_testRoot, "sem-equiv.zip"),
+            new Dictionary<string, string> { ["BepInEx/plugins/MyClientMod/MyClientMod.dll"] = "dll-v1.0.4.0" }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipPath);
+        var backupService = new FakeModBackupService();
+        var scannerService = new FakeModScannerService();
+        var pluginCache = new PluginScanCache();
+        pluginCache.AddPlugins(Path.Combine(_sptDir, "BepInEx", "plugins", "MyClientMod"), []);
+
+        var mod = CreateTestMod("MyClientMod", "1.0.3", "1.0.4");
+        scannerService.ScannedMods.Add(CreateTestMod("MyClientMod", "1.0.4.0", "1.0.4"));
+
+        var service = new ModInstallerService(
+            downloader,
+            new ArchiveLayoutAnalyzer(),
+            backupService,
+            scannerService,
+            new FakeProcessRunner(),
+            Options.Create(new AppPaths { AppDataDirectory = _appDataDir }),
+            pluginScanCache: pluginCache
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.True(result.Success);
+        Assert.False(result.AuthorUnbumpedVersionWarning);
+        Assert.False(pluginCache.TryGetPlugins(Path.Combine(_sptDir, "BepInEx", "plugins", "MyClientMod"), out _));
+    }
+
     #region Hand-crafted Test Fakes
 
     private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null) : IModArchiveDownloader

@@ -38,7 +38,29 @@ public sealed class EnrichModsWithVersionDataStep(
             cancellationToken
         );
 
-        var enrichedByGuid = enrichedMods.ToDictionary(m => m.Local.Guid, StringComparer.OrdinalIgnoreCase);
+        if (enrichedMods.Count == matchedMods.Count)
+        {
+            var indexedResult = new List<Mod>(context.Mods.Count);
+            var enrichedIndex = 0;
+            foreach (var mod in context.Mods)
+            {
+                if (mod.IsMatched)
+                {
+                    indexedResult.Add(enrichedMods[enrichedIndex++]);
+                }
+                else
+                {
+                    indexedResult.Add(mod);
+                }
+            }
+
+            context.Mods = indexedResult;
+            return;
+        }
+
+        var enrichedByGuid = enrichedMods
+            .GroupBy(m => m.Local.Guid, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         var result = new List<Mod>(context.Mods.Count);
         foreach (var mod in context.Mods)

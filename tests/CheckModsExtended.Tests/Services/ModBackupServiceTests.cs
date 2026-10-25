@@ -342,4 +342,44 @@ public sealed class ModBackupServiceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_sptDirectory, relModJs)));
         Assert.True(File.Exists(Path.Combine(_sptDirectory, relConfig)));
     }
+
+    [Fact]
+    public async Task RestoreBackupAsync_SplitSpt4Installation_RestoresClientFilesInParentBepInExAndCleansNewFiles()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("MergeConsumables", "1.5.4", 1657);
+
+        var nestedSptDir = Path.Combine(_sptDirectory, "SPT");
+        var serverModDir = Path.Combine(nestedSptDir, "user", "mods", "MergeConsumablesServer");
+        var clientPluginDir = Path.Combine(_sptDirectory, "BepInEx", "plugins", "MergeConsumables");
+
+        Directory.CreateDirectory(serverModDir);
+        Directory.CreateDirectory(clientPluginDir);
+
+        var serverDll = Path.Combine(serverModDir, "MergeConsumablesServer.dll");
+        var clientDll = Path.Combine(clientPluginDir, "MergeConsumables.dll");
+
+        await File.WriteAllTextAsync(serverDll, "server-v1.5.4");
+        await File.WriteAllTextAsync(clientDll, "client-v1.5.4");
+
+        var relServerDll = Path.GetRelativePath(nestedSptDir, serverDll);
+        var relClientDll = Path.GetRelativePath(nestedSptDir, clientDll);
+
+        var backupResult = await service.CreateBackupAsync(mod, nestedSptDir, [relServerDll, relClientDll]);
+        Assert.True(backupResult.IsT0);
+        var backup = backupResult.AsT0;
+
+        // Simulate update to 1.5.5 plus a newly added file in the client subfolder
+        await File.WriteAllTextAsync(serverDll, "server-v1.5.5");
+        await File.WriteAllTextAsync(clientDll, "client-v1.5.5");
+        var extraClientFile = Path.Combine(clientPluginDir, "extra_v155.dll");
+        await File.WriteAllTextAsync(extraClientFile, "extra");
+
+        var restoreResult = await service.RestoreBackupAsync(backup, nestedSptDir);
+        Assert.True(restoreResult.IsT0);
+
+        Assert.Equal("server-v1.5.4", await File.ReadAllTextAsync(serverDll));
+        Assert.Equal("client-v1.5.4", await File.ReadAllTextAsync(clientDll));
+        Assert.False(File.Exists(extraClientFile));
+    }
 }
