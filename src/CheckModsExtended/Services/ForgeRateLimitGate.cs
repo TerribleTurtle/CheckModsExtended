@@ -86,7 +86,8 @@ public sealed class ForgeRateLimitGate(IWebProgressTracker webProgressTracker, I
                     seconds,
                     attemptNumber
                 );
-                webProgressTracker.ReportStatus(
+                webProgressTracker.ReportRateLimit(
+                    seconds,
                     $"Forge API rate limit reached — pausing {seconds}s before retrying..."
                 );
                 break;

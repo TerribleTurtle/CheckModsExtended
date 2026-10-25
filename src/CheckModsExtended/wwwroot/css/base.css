@@ -15,14 +15,23 @@
   --radius-full: 9999px;
 
   /* Typography */
-  --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace;
-  --font-brand: 'Rajdhani', 'Chakra Petch', sans-serif;
+  --font-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Cascadia Code', 'JetBrains Mono', 'Consolas', ui-monospace, monospace;
+  --font-brand: 'Segoe UI Semibold', 'Segoe UI', system-ui, sans-serif;
   
   --text-xs: 0.75rem;
+  --text-2xs: 0.6875rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
   --text-lg: 1.125rem;
+
+  /* SemVer Badges */
+  --badge-major: #EF4444;
+  --badge-major-bg: rgba(239, 68, 68, 0.16);
+  --badge-minor: #F59E0B;
+  --badge-minor-bg: rgba(245, 158, 11, 0.16);
+  --badge-patch: #10B981;
+  --badge-patch-bg: rgba(16, 185, 129, 0.16);
 
   /* Transitions */
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);

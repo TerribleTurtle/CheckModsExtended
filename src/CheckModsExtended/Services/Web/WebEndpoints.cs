@@ -74,6 +74,9 @@ public static class WebEndpoints
         api.MapDelete("/ignore/{modId}", DeleteIgnoreAsync);
         api.MapPost("/confirm", PostConfirmAsync);
         SettingsEndpoints.MapSettingsEndpoints(api);
+        UpdateEndpoints.MapUpdateEndpoints(api);
+        BackupEndpoints.MapBackupEndpoints(api);
+        SystemEndpoints.MapSystemEndpoints(api);
         api.MapPost("/system/open", PostSystemOpen);
     }
 
@@ -124,7 +127,14 @@ public static class WebEndpoints
             }
 
             return Results.Ok(
-                new StatusResponse("running", VersionInfo.SemVer, sptVer?.ToString(), latestAppVersion, updateAvailable)
+                new StatusResponse(
+                    "running",
+                    VersionInfo.SemVer,
+                    sptVer?.ToString(),
+                    latestAppVersion,
+                    updateAvailable,
+                    path
+                )
             );
         }
         finally
@@ -193,8 +203,7 @@ public static class WebEndpoints
         {
             pluginScanCache.Clear();
             cacheManager.Clear();
-            progressTracker.ReportProgress(0);
-            progressTracker.ReportStatus("Validating SPT installation...");
+            progressTracker.ReportStep(phase: "validating", text: "Validating SPT installation...", progress: 0);
 
             var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
             pendingScanState.UpdateState(

@@ -1,0 +1,255 @@
+/**
+ * Inspector & Detail Pane Component module.
+ * Handles mod inspection, tab navigation, match confirmation, ignore lists, and opening paths/URLs.
+ */
+import { ApiService } from '../services/api.js';
+
+export const inspectorMethods = {
+    selectMod(mod) {
+        this.selectedMod = mod;
+        this.ui.keyboardFocusedGuid = null;
+    },
+
+    closeDetail() {
+        this.selectedMod = null;
+    },
+
+    setInspectorTab(tab) {
+        this.ui.inspectorTab = tab;
+        if (tab === 'backups' && typeof this.loadBackups === 'function') {
+            this.loadBackups(this.selectedMod);
+        }
+    },
+
+    openLocalFolder(mod) {
+        const target = (mod && mod.localDirectory) || (this.selectedMod && this.selectedMod.localDirectory);
+        if (target) {
+            this.systemOpen(target);
+        } else {
+            this.showToast('No local folder available for this mod', 'warning');
+        }
+    },
+
+    openForgeUrl(mod) {
+        const target = (mod && (mod.modUrl || mod.downloadUrl)) || (this.selectedMod && (this.selectedMod.modUrl || this.selectedMod.downloadUrl));
+        if (target) {
+            this.systemOpen(target);
+        } else {
+            this.showToast('No Forge URL available for this mod', 'warning');
+        }
+    },
+
+    systemOpen(target) {
+        ApiService.systemOpen(target).catch(e => this.showToast(`Error opening target: ${e.message}`, 'error'));
+    },
+
+    async confirmMatch(mod, accept) {
+        this.ui.isConfirming = true;
+        try {
+            const updatedDto = await ApiService.confirmModMatch(mod.localGuid, accept);
+            const idx = this.mods.findIndex(m => m.localGuid ? m.localGuid === mod.localGuid : m.localName === mod.localName);
+            if (idx >= 0) {
+                this.mods.splice(idx, 1, updatedDto);
+            }
+            if (accept) {
+                const cached = await ApiService.fetchCache();
+                if (cached?.response?.mods) this.mods = cached.response.mods;
+            }
+            this.closeModals();
+            this.selectedMod = updatedDto;
+            this.showToast(accept ? `Confirmed: ${mod.name || mod.localName}` : `Rejected match for ${mod.localName}`, accept ? 'success' : 'info');
+            this.updateFilteredMods();
+        } catch (err) {
+            this.showToast(`Confirmation failed: ${err.message}`, 'error');
+        } finally {
+            this.ui.isConfirming = false;
+        }
+    },
+
+    openConfirmModal(mod) {
+        this.confirmTarget = mod;
+        this.ui.showConfirmModal = true;
+    },
+
+    closeModals() {
+        this.ui.showIgnoreModal = false;
+        this.ui.showSettingsModal = false;
+        this.ui.showCommunityListModal = false;
+        this.ui.showConfirmModal = false;
+        this.ui.backupsModalOpen = false;
+        this.ui.updateModalOpen = false;
+        this.ui.showDiscordModal = false;
+        setTimeout(() => { this.confirmTarget = null; }, 200);
+        if (this.ui.lastFocus) {
+            this.ui.lastFocus.focus();
+            this.ui.lastFocus = null;
+        }
+    },
+
+    async ignoreMod(id, localVer, latestVer, btnEvent) {
+        if (btnEvent) btnEvent.target.classList.add('is-loading');
+        try {
+            await ApiService.ignoreMod(id, localVer, latestVer);
+            this.showToast(`Successfully ignored ${id}.`, 'success');
+            this.selectedMod = null;
+            this.handleScan();
+        } catch (err) {
+            this.showToast(`Error ignoring mod: ${err.message}`, 'error');
+        } finally {
+            if (btnEvent) btnEvent.target.classList.remove('is-loading');
+        }
+    },
+
+    async unignoreMod(id, btnEvent, fromModal = false) {
+        if (btnEvent) btnEvent.target.classList.add('is-loading');
+        try {
+            await ApiService.unignoreMod(id);
+            this.showToast(`Successfully un-ignored ${id}.`, 'success');
+            if (fromModal) {
+                await this.loadIgnores();
+            } else {
+                this.selectedMod = null;
+            }
+            this.handleScan();
+        } catch (err) {
+            this.showToast(`Error un-ignoring mod: ${err.message}`, 'error');
+        } finally {
+            if (btnEvent) btnEvent.target.classList.remove('is-loading');
+        }
+    },
+
+    async bulkUpdate(btnEvent) {
+        const selectedMods = this.selectedMods;
+        if (btnEvent) btnEvent.target.classList.add('is-loading');
+        try {
+            for (const m of selectedMods) {
+                const url = m.downloadUrl || m.modUrl;
+                if (url) {
+                    try {
+                        await ApiService.systemOpen(url);
+                    } catch (e) {
+                        this.showToast(`Error opening URL for ${m.name}: ${e}`, 'error');
+                    }
+                }
+            }
+        } finally {
+            if (btnEvent) btnEvent.target.classList.remove('is-loading');
+        }
+    },
+
+    async bulkIgnore(btnEvent) {
+        const selectedMods = this.selectedMods.filter(mod => mod && mod.id > 0);
+        if (btnEvent) btnEvent.target.classList.add('is-loading');
+        try {
+            for (const mod of selectedMods) {
+                try {
+                    await ApiService.ignoreMod(mod.id, mod.localVersion, mod.latestVersion);
+                    this.showToast(`Successfully ignored ${mod.id}.`, 'success');
+                } catch (err) {
+                    this.showToast(`Error ignoring mod ${mod.id}: ${err.message}`, 'error');
+                }
+            }
+        } finally {
+            if (btnEvent) btnEvent.target.classList.remove('is-loading');
+        }
+        this.ui.selectedIds.clear();
+        this.selectedModIds = [];
+        this.handleScan();
+    },
+
+    async bulkDownloadUpdates() {
+        for (const m of this.downloadableUpdates) {
+            this.systemOpen(m.downloadUrl);
+        }
+    },
+
+    async bulkOpenPages() {
+        for (const m of this.pageUpdates) {
+            this.systemOpen(m.modUrl);
+        }
+    },
+
+    async showIgnoreDashboard() {
+        this.ui.lastFocus = document.activeElement;
+        this.ui.showIgnoreModal = true;
+        await this.loadIgnores();
+    },
+
+    async loadIgnores() {
+        this.ui.loadingIgnores = true;
+        try {
+            this.ignores = await ApiService.fetchIgnores();
+        } catch (e) {
+            this.showToast(`Error loading ignores: ${e.message}`, 'error');
+            this.ignores = [];
+        } finally {
+            this.ui.loadingIgnores = false;
+        }
+    },
+
+    getStatusClass(mod) {
+        if (!mod) return 'status-unknown';
+        if (mod.needsConfirmation) return 'status-update';
+        if (mod.isIgnored) return 'status-unknown';
+        if (mod.status === 'UpToDate') return 'status-ok';
+        if (mod.status === 'NewerInstalled') return 'status-newer';
+        if (mod.status === 'UpdateAvailable') return 'status-update';
+        if (['UpdateBlocked', 'Incompatible', 'Error', 'NoVersionsFound'].includes(mod.status)) return 'status-blocked';
+        return 'status-unknown';
+    },
+
+    getPillClass(mod) {
+        if (!mod) return 'status-pill-unknown';
+        if (mod.needsConfirmation) return 'status-pill-confirm';
+        if (mod.isIgnored) return 'status-pill-unknown';
+        if (mod.status === 'UpToDate') return 'status-pill-ok';
+        if (mod.status === 'NewerInstalled') return 'status-pill-newer';
+        if (mod.status === 'UpdateAvailable') return 'status-pill-update';
+        if (['UpdateBlocked', 'Incompatible', 'Error', 'NoVersionsFound'].includes(mod.status)) return 'status-pill-blocked';
+        return 'status-pill-unknown';
+    },
+
+    getPillText(mod) {
+        if (!mod) return 'UNKNOWN';
+        if (mod.needsConfirmation) return 'CONFIRM?';
+        if (mod.isIgnored) return mod.ignoreSource === 'User' ? 'IGNORED (YOU)' : (mod.ignoreSource === 'Remote' ? 'IGNORED (COMMUNITY)' : 'IGNORED');
+        if (mod.status === 'UpToDate') return 'UP TO DATE';
+        if (mod.status === 'NewerInstalled') return 'NEWER';
+        if (mod.status === 'UpdateAvailable') return 'UPDATE';
+        if (mod.status === 'UpdateBlocked') return 'BLOCKED';
+        if (mod.status === 'Incompatible') return 'INCOMPATIBLE';
+        return 'UNKNOWN';
+    },
+
+    handleKeydown(e) {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+
+        const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal;
+        if (e.key === 'Escape') {
+            if (modalOpen) {
+                this.closeModals();
+                return;
+            }
+            this.selectedMod = null;
+        } else if (!modalOpen && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            if (this.filteredMods.length === 0) return;
+            e.preventDefault();
+            let idx = -1;
+            if (this.selectedMod) {
+                idx = this.filteredMods.findIndex(m => m.localGuid ? m.localGuid === this.selectedMod.localGuid : m.id === this.selectedMod.id);
+            }
+
+            if (idx === -1) {
+                idx = 0;
+            } else {
+                if (e.key === 'j' || e.key === 'ArrowDown') idx = Math.min(idx + 1, this.filteredMods.length - 1);
+                if (e.key === 'k' || e.key === 'ArrowUp') idx = Math.max(idx - 1, 0);
+            }
+            this.selectedMod = this.filteredMods[idx];
+            if (this.selectedMod) {
+                this.ui.keyboardFocusedGuid = this.selectedMod.localGuid;
+                document.querySelector(`tr[data-guid="${this.selectedMod.localGuid}"]`)?.scrollIntoView({ block: 'nearest' });
+            }
+        }
+    }
+};

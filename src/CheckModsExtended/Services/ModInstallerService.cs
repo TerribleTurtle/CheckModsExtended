@@ -167,7 +167,9 @@ public sealed class ModInstallerService(
                     AuthorUnbumpedVersionWarning: false,
                     ErrorMessage: null,
                     BackupPath: null,
-                    ConfigNotices: dryRunNotices
+                    ConfigNotices: dryRunNotices,
+                    PlannedActions: plan.Actions,
+                    TargetDirectoriesToClean: plan.TargetDirectoriesToClean
                 );
             }
 
@@ -194,7 +196,9 @@ public sealed class ModInstallerService(
                         AuthorUnbumpedVersionWarning: false,
                         ErrorMessage: $"Backup failed: {backupResult.AsT1.Message}",
                         BackupPath: null,
-                        ConfigNotices: []
+                        ConfigNotices: [],
+                        PlannedActions: plan.Actions,
+                        TargetDirectoriesToClean: plan.TargetDirectoriesToClean
                     );
                 }
 
@@ -274,7 +278,9 @@ public sealed class ModInstallerService(
                         AuthorUnbumpedVersionWarning: false,
                         ErrorMessage: "Mod was not detected by scanner after installation and was rolled back.",
                         BackupPath: backupPath,
-                        ConfigNotices: configNotices
+                        ConfigNotices: configNotices,
+                        PlannedActions: plan.Actions,
+                        TargetDirectoriesToClean: plan.TargetDirectoriesToClean
                     );
                 }
 
@@ -288,7 +294,9 @@ public sealed class ModInstallerService(
                     AuthorUnbumpedVersionWarning: false,
                     ErrorMessage: "Mod was not detected by scanner after installation.",
                     BackupPath: backupPath,
-                    ConfigNotices: configNotices
+                    ConfigNotices: configNotices,
+                    PlannedActions: plan.Actions,
+                    TargetDirectoriesToClean: plan.TargetDirectoriesToClean
                 );
             }
 
@@ -316,7 +324,9 @@ public sealed class ModInstallerService(
                 AuthorUnbumpedVersionWarning: authorUnbumpedVersionWarning,
                 ErrorMessage: null,
                 BackupPath: backupPath,
-                ConfigNotices: configNotices
+                ConfigNotices: configNotices,
+                PlannedActions: plan.Actions,
+                TargetDirectoriesToClean: plan.TargetDirectoriesToClean
             );
         }
         catch (OperationCanceledException)

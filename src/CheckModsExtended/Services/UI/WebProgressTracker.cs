@@ -12,6 +12,12 @@ public sealed class WebProgressTracker : IWebProgressTracker
 {
     private string _currentText = string.Empty;
     private double? _currentProgress = 0;
+    private string? _currentPhase;
+    private int? _currentStep;
+    private int? _totalSteps;
+    private string? _activeItem;
+    private bool _isRateLimited;
+    private int? _rateLimitRetrySeconds;
     private readonly object _lock = new object();
 
     private readonly List<Channel<ScanProgress>> _subscribers = new();
@@ -24,7 +30,9 @@ public sealed class WebProgressTracker : IWebProgressTracker
         {
             _currentText = text;
             // Deliberately do NOT reset _currentProgress to 0 so we don't cause UI flashes
-            state = new ScanProgress(_currentText, _currentProgress);
+            _isRateLimited = false;
+            _rateLimitRetrySeconds = null;
+            state = CreateStateSnapshot();
         }
         Broadcast(state);
     }
@@ -36,9 +44,72 @@ public sealed class WebProgressTracker : IWebProgressTracker
         lock (_lock)
         {
             _currentProgress = progress;
-            state = new ScanProgress(_currentText, _currentProgress);
+            state = CreateStateSnapshot();
         }
         Broadcast(state);
+    }
+
+    /// <inheritdoc />
+    public void ReportStep(
+        string phase,
+        string text,
+        int? current = null,
+        int? total = null,
+        string? activeItem = null,
+        double? progress = null
+    )
+    {
+        ScanProgress state;
+        lock (_lock)
+        {
+            _currentPhase = phase;
+            _currentText = text;
+            _currentStep = current;
+            _totalSteps = total;
+            _activeItem = activeItem;
+            _isRateLimited = false;
+            _rateLimitRetrySeconds = null;
+
+            if (progress.HasValue)
+            {
+                _currentProgress = progress.Value;
+            }
+            else if (current.HasValue && total.HasValue && total.Value > 0)
+            {
+                _currentProgress = (current.Value * 100.0) / total.Value;
+            }
+
+            state = CreateStateSnapshot();
+        }
+        Broadcast(state);
+    }
+
+    /// <inheritdoc />
+    public void ReportRateLimit(int retrySeconds, string text)
+    {
+        ScanProgress state;
+        lock (_lock)
+        {
+            _isRateLimited = true;
+            _rateLimitRetrySeconds = retrySeconds;
+            _currentText = text;
+            state = CreateStateSnapshot();
+        }
+        Broadcast(state);
+    }
+
+    private ScanProgress CreateStateSnapshot()
+    {
+        return new ScanProgress(
+            _currentText,
+            _currentProgress,
+            _currentPhase,
+            _currentStep,
+            _totalSteps,
+            _activeItem,
+            _isRateLimited,
+            _rateLimitRetrySeconds
+        );
     }
 
     private void Broadcast(ScanProgress state)
@@ -68,7 +139,7 @@ public sealed class WebProgressTracker : IWebProgressTracker
         {
             _subscribers.Add(channel);
             // Send the current state immediately upon subscription
-            channel.Writer.TryWrite(new ScanProgress(_currentText, _currentProgress));
+            channel.Writer.TryWrite(CreateStateSnapshot());
         }
 
         try

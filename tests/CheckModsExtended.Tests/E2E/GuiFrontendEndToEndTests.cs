@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
@@ -9,6 +10,8 @@ using CheckModsExtended.Services.Web;
 using CheckModsExtended.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
+using OneOf;
+using OneOf.Types;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
 using WireMock.Server;
@@ -19,8 +22,116 @@ namespace CheckModsExtended.Tests.E2E;
 [Collection("Sequential")]
 public sealed class GuiFrontendEndToEndTests
 {
+    private sealed class E2EFakeModInstallerService : IModInstallerService
+    {
+        public Task<ModInstallResult> InstallModUpdateAsync(
+            Mod mod,
+            string sptPath,
+            ModInstallOptions options,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var plannedActions = new List<PlannedFileAction>
+            {
+                new(
+                    "user/mods/FakeMod/package.json",
+                    Path.Combine(sptPath, "user", "mods", "FakeMod", "package.json"),
+                    IsServerComponent: true,
+                    IsConfigFile: false,
+                    WillWriteDotNew: false
+                ),
+                new(
+                    "user/mods/FakeMod/config.json",
+                    Path.Combine(sptPath, "user", "mods", "FakeMod", "config.json"),
+                    IsServerComponent: true,
+                    IsConfigFile: true,
+                    WillWriteDotNew: true
+                ),
+            };
+
+            var configNotices = new List<ConfigDiffNotice>
+            {
+                new(
+                    "user/mods/FakeMod/config.json",
+                    Path.Combine(sptPath, "user", "mods", "FakeMod", "config.json.new"),
+                    new List<string> { "enableNewLootTable" }
+                ),
+            };
+
+            var result = new ModInstallResult(
+                mod.DisplayName,
+                mod.Api.ApiModId ?? 1,
+                mod.Local.LocalVersion,
+                mod.Update.LatestVersion ?? "1.0.1",
+                Success: true,
+                RolledBack: false,
+                AuthorUnbumpedVersionWarning: false,
+                ErrorMessage: null,
+                BackupPath: options.DryRun ? null : Path.Combine(sptPath, "backups", "FakeMod-1.0.0.zip"),
+                ConfigNotices: configNotices,
+                PlannedActions: plannedActions,
+                TargetDirectoriesToClean: new List<string> { Path.Combine(sptPath, "user", "mods", "FakeMod") }
+            );
+
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class E2EFakeModBackupService : IModBackupService
+    {
+        private readonly List<ModBackupEntry> _backups =
+        [
+            new ModBackupEntry(
+                @"C:\Backups\FakeMod-1.0.0.zip",
+                1,
+                "FakeMod",
+                "1.0.0",
+                DateTimeOffset.UtcNow.AddMinutes(-10),
+                new List<string> { "user/mods/FakeMod/package.json", "user/mods/FakeMod/config.json" }
+            ),
+        ];
+
+        public Task<OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
+            Mod mod,
+            string sptPath,
+            IReadOnlyList<string> relativePaths,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<OneOf<ModBackupEntry, BackupRestoreError>>(_backups[0]);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (string.IsNullOrWhiteSpace(modIdOrName))
+            {
+                return Task.FromResult<IReadOnlyList<ModBackupEntry>>(_backups);
+            }
+
+            var filtered = _backups
+                .Where(b =>
+                    string.Equals(b.ModName, modIdOrName, StringComparison.OrdinalIgnoreCase)
+                    || (b.ApiModId.HasValue && b.ApiModId.Value.ToString() == modIdOrName)
+                )
+                .ToList();
+            return Task.FromResult<IReadOnlyList<ModBackupEntry>>(filtered);
+        }
+
+        public Task<OneOf<Success, BackupRestoreError>> RestoreBackupAsync(
+            ModBackupEntry backup,
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<OneOf<Success, BackupRestoreError>>(new Success());
+        }
+    }
+
     [Fact]
-    public async Task WebManager_frontend_displays_mods_correctly()
+    public async Task WebManager_frontend_displays_mods_and_executes_inspector_updater_backup_and_export_workflows()
     {
         // Skip in CI since Playwright is causing flaky timeouts on shared runners
         if (Environment.GetEnvironmentVariable("CI") == "true")
@@ -222,6 +333,8 @@ public sealed class GuiFrontendEndToEndTests
                 {
                     services.AddSingleton<IBrowserLauncher>(launcher);
                     services.AddSingleton<IScanCacheService>(fakeCacheService);
+                    services.AddSingleton<IModInstallerService>(new E2EFakeModInstallerService());
+                    services.AddSingleton<IModBackupService>(new E2EFakeModBackupService());
                 }
             );
 
@@ -243,8 +356,23 @@ public sealed class GuiFrontendEndToEndTests
                 );
 
                 var page = await browser.NewPageAsync();
+                var externalRequests = new List<string>();
+                page.Request += (_, req) =>
+                {
+                    if (
+                        Uri.TryCreate(req.Url, UriKind.Absolute, out var reqUri)
+                        && (reqUri.Scheme == "http" || reqUri.Scheme == "https")
+                        && !reqUri.IsLoopback
+                    )
+                    {
+                        externalRequests.Add(req.Url);
+                    }
+                };
                 page.Console += (_, msg) => Console.WriteLine($"BROWSER: {msg.Text}");
                 await page.GotoAsync(url);
+
+                // Verify zero external CDN/Font requests (100% offline asset bundle)
+                Assert.Empty(externalRequests);
 
                 // Assert title
                 var title = await page.TitleAsync();
@@ -278,12 +406,72 @@ public sealed class GuiFrontendEndToEndTests
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Wait for the table to populate with the FakeMod
-                var modRow = page.Locator("text='FakeMod'");
+                var modRow = page.Locator("tr", new PageLocatorOptions { HasText = "FakeMod" }).First;
                 await modRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-                // Wait for version 1.0.1 (from the mocked API) to appear
-                var versionCell = page.Locator("text='v1.0.1'");
+                // Wait for version 1.0.1 (from the mocked API) and PATCH SemVer diff badge to appear
+                var versionCell = page.Locator("text='v1.0.1'").First;
                 await versionCell.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var patchBadge = modRow.Locator(".semver-badge", new LocatorLocatorOptions { HasText = "PATCH" });
+                await patchBadge.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // 6. Click row to open Split-View Docked Inspector Pane
+                await modRow.ClickAsync();
+                var inspectorDock = page.Locator("aside.inspector-dock");
+                await inspectorDock.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // 7. Dry-Run Update Preview in Inspector Updater Tab
+                var dryRunButton = inspectorDock
+                    .Locator("button:visible", new LocatorLocatorOptions { HasText = "Dry Run Preview" })
+                    .First;
+                await dryRunButton.ClickAsync();
+
+                var plannedActionsTable = inspectorDock.Locator(".planned-actions-table");
+                await plannedActionsTable.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                var configNoticeCard = inspectorDock
+                    .Locator(".config-diff-card")
+                    .Filter(new LocatorFilterOptions { HasText = "enableNewLootTable" });
+                await configNoticeCard.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // 8. Execute Update Installation from Inspector
+                var installButton = inspectorDock
+                    .Locator("button:visible", new LocatorLocatorOptions { HasText = "Install Update" })
+                    .First;
+                await installButton.ClickAsync();
+
+                var installSuccessBanner = inspectorDock.Locator("text='✓ Installation Succeeded'");
+                await installSuccessBanner.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+
+                // 9. Switch to Backups Tab and Execute Rollback
+                var backupsTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Backups" }
+                );
+                await backupsTab.ClickAsync();
+
+                var rollbackButton = inspectorDock
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Rollback" })
+                    .First;
+                await rollbackButton.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await rollbackButton.ClickAsync();
+
+                await toastContainer
+                    .Filter(new LocatorFilterOptions { HasText = "Restored FakeMod" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // 10. Verify Discord Support Markdown Exporter Modal
+                var discordBtn = page.Locator("button", new PageLocatorOptions { HasText = "DISCORD SUPPORT" });
+                await discordBtn.ClickAsync();
+
+                var discordTextarea = page.Locator("textarea[readonly]");
+                await discordTextarea.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var markdownValue = await discordTextarea.InputValueAsync();
+                Assert.Contains("SPT CheckMods Support Summary", markdownValue);
+                Assert.Contains("FakeMod", markdownValue);
 
                 // Cleanup
                 await browser.CloseAsync();

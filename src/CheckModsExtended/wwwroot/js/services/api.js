@@ -1,0 +1,290 @@
+import { logToConsole } from '../utils.js';
+
+/**
+ * Performs a lightweight local file scan.
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<Object>} Local mods found on disk.
+ */
+export async function fetchLocalScan(signal) {
+    const response = await fetch('/api/local', { signal });
+    if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
+    return await response.json();
+}
+
+/**
+ * Fetches the current status of the application.
+ * @returns {Promise<Object|null>} The status object (e.g., version, scan state) or null on error.
+ */
+export async function fetchStatus() {
+    try {
+        const response = await fetch('/api/status');
+        if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
+        return await response.json();
+    } catch (err) {
+        logToConsole(`Error connecting to core: ${err}`, 'error');
+        return null;
+    }
+}
+
+/**
+ * Initiates a new scan and fetches the results.
+ * @returns {Promise<Object>} The scan result containing the parsed mod data.
+ */
+export async function fetchScan() {
+    const response = await fetch('/api/scan', { method: 'POST' });
+    if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
+    return await response.json();
+}
+
+/**
+ * Fetches the list of ignored mods.
+ * @returns {Promise<Array<Object>>} Array of ignored mod objects.
+ */
+export async function fetchIgnores() {
+    const response = await fetch('/api/ignores');
+    if (!response.ok) throw new Error('Failed to fetch ignore list');
+    return await response.json();
+}
+
+/**
+ * Adds a mod to the ignore list.
+ * @param {string|number} id - Mod API ID.
+ * @param {string} localVersion - Currently installed version.
+ * @param {string} latestVersion - Latest version available.
+ * @returns {Promise<void>}
+ */
+export async function ignoreMod(id, localVersion, latestVersion) {
+    const response = await fetch('/api/ignore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: parseInt(id, 10), localVersion, latestVersion })
+    });
+    if (!response.ok) throw new Error('Failed to update ignore list');
+}
+
+/**
+ * Removes a mod from the ignore list.
+ * @param {string|number} id - Mod API ID.
+ * @returns {Promise<void>}
+ */
+export async function unignoreMod(id) {
+    const response = await fetch(`/api/ignore/${id}`, {
+        method: 'DELETE'
+    });
+    if (!response.ok) throw new Error('Failed to update ignore list');
+}
+
+/**
+ * Opens a given target URL or local directory in the host system.
+ * @param {string} target - The URL or local path to open.
+ * @returns {Promise<void>}
+ */
+export async function systemOpen(target) {
+    const response = await fetch('/api/system/open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: target })
+    });
+    if (!response.ok) throw new Error(`Failed to open target`);
+}
+
+/**
+ * Fetches the cached mod scan results.
+ * @returns {Promise<Object|null>} The cached scan response or null if no cache exists.
+ */
+export async function fetchCache() {
+    try {
+        const response = await fetch('/api/cache');
+        if (!response.ok) {
+            if (response.status === 404) return null;
+            throw new Error(`HTTP error! Status: ${response.status}`);
+        }
+        return await response.json();
+    } catch (err) {
+        logToConsole(`Error fetching cache: ${err}`, 'error');
+        return null;
+    }
+}
+
+/**
+ * Fetches the current settings from the backend.
+ * @returns {Promise<Object>} The settings object.
+ */
+export async function fetchSettings() {
+    const response = await fetch('/api/settings');
+    if (!response.ok) throw new Error('Failed to fetch settings');
+    return await response.json();
+}
+
+/**
+ * Saves the settings object to the backend.
+ * @param {Object} settings - The updated settings object.
+ * @returns {Promise<void>}
+ */
+export async function saveSettings(settings) {
+    const response = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings, null, 2)
+    });
+    if (!response.ok) throw new Error('Failed to save settings');
+}
+
+/**
+ * Confirms or rejects a candidate mod match.
+ * @param {string} localGuid - Local GUID of the mod.
+ * @param {boolean} accept - Whether to accept candidate match.
+ * @returns {Promise<Object>}
+ */
+export async function confirmModMatch(localGuid, accept) {
+    const res = await fetch('/api/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ localGuid, accept })
+    });
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Confirm failed (${res.status}): ${text}`);
+    }
+    return res.json();
+}
+
+/**
+ * Previews updates (dry run) without modifying disk files.
+ * @param {Object} [payload={}] - Update request payload.
+ * @returns {Promise<Object>} Update planning results.
+ */
+export async function planUpdates(payload = {}) {
+    const res = await fetch('/api/updates/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to plan updates (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
+ * Executes installation of mod updates.
+ * @param {Object} [payload={}] - Update request payload.
+ * @returns {Promise<Object>} Update installation results.
+ */
+export async function installUpdates(payload = {}) {
+    const res = await fetch('/api/updates/install', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to install updates (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
+ * Retrieves mod backup archives.
+ * @param {string|null} [mod=null] - Optional mod name or id filter.
+ * @returns {Promise<Object>} Backups response.
+ */
+export async function getBackups(mod = null) {
+    const url = mod ? `/api/backups?mod=${encodeURIComponent(mod)}` : '/api/backups';
+    const res = await fetch(url);
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to fetch backups (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
+ * Restores a mod backup from archive.
+ * @param {Object} [payload={}] - Restore request payload.
+ * @returns {Promise<Object>} Restore result.
+ */
+export async function restoreBackup(payload = {}) {
+    const res = await fetch('/api/backups/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to restore backup (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
+ * Sets or switches the active SPT installation directory.
+ * @param {string} path - Target directory path.
+ * @returns {Promise<Object>} Set path response.
+ */
+export async function setSptPath(path) {
+    const res = await fetch('/api/system/path', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path })
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to set SPT path (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
+ * Exports application diagnostic zip bundle.
+ * @returns {Promise<Object>} Diagnostic export response.
+ */
+export async function exportDiagnostics() {
+    const res = await fetch('/api/system/diag', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to export diagnostics (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
+ * Clears application cache and temporary scan state.
+ * @returns {Promise<Object>} Clean result.
+ */
+export async function cleanAppData() {
+    const res = await fetch('/api/system/clean', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to clean app data (${res.status})`);
+    }
+    return res.json();
+}
+
+export const ApiService = {
+    fetchLocalScan,
+    fetchStatus,
+    fetchScan,
+    fetchIgnores,
+    ignoreMod,
+    unignoreMod,
+    systemOpen,
+    fetchCache,
+    fetchSettings,
+    saveSettings,
+    confirmModMatch,
+    planUpdates,
+    installUpdates,
+    getBackups,
+    restoreBackup,
+    setSptPath,
+    exportDiagnostics,
+    cleanAppData
+};

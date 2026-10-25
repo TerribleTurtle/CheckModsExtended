@@ -1,14 +1,24 @@
+using System.Collections.Generic;
+using CheckModsExtended.Models;
+
 namespace CheckModsExtended.Services.Web;
 
 /// <summary>
 /// Response returned from the status API endpoint.
 /// </summary>
+/// <param name="Status">The current application status.</param>
+/// <param name="Version">The application version.</param>
+/// <param name="SptVersion">The detected SPT version, if available.</param>
+/// <param name="LatestAppVersion">The latest available application version, if checked.</param>
+/// <param name="AppUpdateAvailable">Whether an application update is available.</param>
+/// <param name="SptPath">The active SPT installation path, if resolved.</param>
 public sealed record StatusResponse(
     string Status,
     string Version,
     string? SptVersion,
     string? LatestAppVersion,
-    bool AppUpdateAvailable
+    bool AppUpdateAvailable,
+    string? SptPath = null
 );
 
 /// <summary>
@@ -126,3 +136,73 @@ public sealed record OpenSystemRequest(string Target);
 /// <param name="LocalGuid">The local GUID of the mod to confirm or reject.</param>
 /// <param name="Accept">True to confirm the match, false to reject it.</param>
 public sealed record ConfirmMatchRequest(string LocalGuid, bool Accept);
+
+/// <summary>
+/// Request payload for planning or executing mod updates.
+/// </summary>
+/// <param name="ModIds">Optional list of Forge API mod IDs to update.</param>
+/// <param name="ModNames">Optional list of mod names to update (matched against display name or local name).</param>
+/// <param name="ComponentFilter">Filter indicating which components to install: "all", "server", or "client".</param>
+/// <param name="KeepExtraFiles">If true, suppresses deletion of existing non-config files in target directories.</param>
+/// <param name="CreateBackup">If true, creates a zip backup before modifying installation files to enable rollback on failure.</param>
+public sealed record UpdateModsRequest(
+    IReadOnlyList<int>? ModIds = null,
+    IReadOnlyList<string>? ModNames = null,
+    string ComponentFilter = "all",
+    bool KeepExtraFiles = false,
+    bool CreateBackup = true
+);
+
+/// <summary>
+/// Response returned from update planning or execution API endpoints.
+/// </summary>
+/// <param name="Results">The list of mod installation or dry-run results.</param>
+public sealed record UpdateModsResponse(IReadOnlyList<ModInstallResult> Results);
+
+/// <summary>
+/// Response returned from the backups API endpoint containing available mod backups.
+/// </summary>
+/// <param name="Backups">Collection of mod backup records.</param>
+public sealed record BackupsResponse(IReadOnlyList<ModBackupEntry> Backups);
+
+/// <summary>
+/// Request payload to restore a mod backup archive.
+/// </summary>
+/// <param name="BackupZipPath">Optional explicit path to the backup zip file to restore.</param>
+/// <param name="ModIdOrName">Optional mod ID or name filter to locate the backup if path is omitted.</param>
+public sealed record RestoreBackupRequest(string? BackupZipPath = null, string? ModIdOrName = null);
+
+/// <summary>
+/// Response returned after successfully restoring a mod backup.
+/// </summary>
+/// <param name="ModName">The name of the mod that was restored.</param>
+/// <param name="RestoredVersion">The version of the mod restored from backup.</param>
+/// <param name="BackupZipPath">The path to the backup zip archive that was restored.</param>
+/// <param name="Message">User-friendly status message describing the restoration.</param>
+public sealed record RestoreBackupResponse(
+    string ModName,
+    string RestoredVersion,
+    string BackupZipPath,
+    string Message
+);
+
+/// <summary>
+/// Request payload to switch or set the active SPT installation path.
+/// </summary>
+/// <param name="Path">The target SPT installation directory path.</param>
+public sealed record SetSptPathRequest(string Path);
+
+/// <summary>
+/// Response returned after successfully setting the active SPT installation path.
+/// </summary>
+/// <param name="SptPath">The normalized full path to the SPT installation.</param>
+/// <param name="SptVersion">The detected SPT version.</param>
+/// <param name="Valid">Whether the target directory is a valid SPT installation.</param>
+public sealed record SetSptPathResponse(string SptPath, string SptVersion, bool Valid);
+
+/// <summary>
+/// Response returned after exporting a diagnostic bundle.
+/// </summary>
+/// <param name="ArchivePath">The path to the exported diagnostic zip archive.</param>
+/// <param name="Message">Status message describing the exported archive.</param>
+public sealed record DiagExportResponse(string ArchivePath, string Message);

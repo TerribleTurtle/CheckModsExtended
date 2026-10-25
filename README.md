@@ -22,7 +22,7 @@ For a detailed list of architectural changes and features introduced in this for
 - **Mod Match Confirmation**: Confirm or reject fuzzy Forge API mod matches via the Web Manager or interactive CLI, with confirmed matches saved locally and enriched immediately
 - **Dismissable Update Prompts**: Lets you ignore false-positive "update available" prompts for mods whose files are already current, with an optional shared community list
 - **SPT & Self-Update Checking**: Notifies you when new SPT versions or CheckModsExtended app versions are available
-- **Web Manager GUI**: A locally hosted web dashboard that caches previously scanned mods for local loading
+- **Web Manager GUI**: An offline-capable, locally hosted split-view web workspace with faceted status and scope filtering, an 8-column mod grid with SemVer diff badges (`MAJOR`/`MINOR`/`PATCH`), a 4-tab docked inspector (`Overview`, `Dependencies`, `Updater`, `Backups`), dry-run update previews, single and batch mod updating with `.new` configuration diff notices, backup rollback, runtime SPT path switching, and Discord support report export
 - **Offline CLI Commands**: Terminal commands allowing you to view and manage your mod list without an internet connection
 - **Security Analysis**: Statically extracts metadata without executing any underlying mod code
 - **Parallel Scanning**: Checks mods concurrently while respecting Forge API network limits
@@ -63,6 +63,15 @@ CheckModsExtended-win-x64.exe gui "/path/to/spt"
 # Linux
 ./CheckModsExtended-linux-x64
 ```
+
+From the Web Manager GUI, you can:
+- Switch and validate the active SPT installation path at runtime without restarting the server
+- Monitor live scan progress with phase indicators, item counters, active mod names, and Forge API rate-limit cooldown timers
+- Filter mods by status (`Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Ignored`) and scope (`Server`, `Client`, `Paired`)
+- Inspect mod metadata, dependency chains, blocking constraints, and fuzzy Forge API match candidates in the docked side inspector
+- Run dry-run update previews (`PlannedFileAction` tables and `.new` configuration key diffs) and install single or batch mod updates
+- View and restore pre-update mod backup archives
+- Export diagnostic log archives, reset application caches, and generate formatted Discord support Markdown summaries
 
 ### Command Line Interface (CLI)
 

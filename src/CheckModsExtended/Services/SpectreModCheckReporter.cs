@@ -87,7 +87,8 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     public void Heading(string text)
     {
         _activeHeading = text;
-        _webProgressTracker?.ReportStatus(text);
+        var phase = DeterminePhase(text);
+        _webProgressTracker?.ReportStep(phase, text);
         if (ShouldRender())
         {
             _textRenderer.Heading(text);
@@ -174,18 +175,23 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     )
     {
         var headingSnapshot = _activeHeading;
+        var phase = DeterminePhase(headingSnapshot);
+        var label = !string.IsNullOrWhiteSpace(headingSnapshot) ? headingSnapshot.TrimEnd('.') : "Processing";
         Func<Action<int>, Task> wrappedWork = async innerSet =>
         {
             await work(current =>
             {
                 if (total > 0)
                 {
-                    _webProgressTracker?.ReportProgress((current * 100.0) / total);
-                    if (!string.IsNullOrWhiteSpace(headingSnapshot))
-                    {
-                        var label = headingSnapshot.TrimEnd('.');
-                        _webProgressTracker?.ReportStatus($"{label} ({current}/{total})...");
-                    }
+                    var progress = (current * 100.0) / total;
+                    var text = $"{label} ({current}/{total})...";
+                    _webProgressTracker?.ReportStep(
+                        phase: phase,
+                        text: text,
+                        current: current,
+                        total: total,
+                        progress: progress
+                    );
                 }
                 innerSet(current);
             });
@@ -205,18 +211,23 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     )
     {
         var headingSnapshot = _activeHeading;
+        var phase = DeterminePhase(headingSnapshot);
+        var label = !string.IsNullOrWhiteSpace(headingSnapshot) ? headingSnapshot.TrimEnd('.') : "Processing";
         Func<Action<int>, Task<T>> wrappedWork = async innerSet =>
         {
             return await work(current =>
             {
                 if (total > 0)
                 {
-                    _webProgressTracker?.ReportProgress((current * 100.0) / total);
-                    if (!string.IsNullOrWhiteSpace(headingSnapshot))
-                    {
-                        var label = headingSnapshot.TrimEnd('.');
-                        _webProgressTracker?.ReportStatus($"{label} ({current}/{total})...");
-                    }
+                    var progress = (current * 100.0) / total;
+                    var text = $"{label} ({current}/{total})...";
+                    _webProgressTracker?.ReportStep(
+                        phase: phase,
+                        text: text,
+                        current: current,
+                        total: total,
+                        progress: progress
+                    );
                 }
                 innerSet(current);
             });
@@ -247,6 +258,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
     public void ValidatingSptVersion(string version)
     {
+        _webProgressTracker?.ReportStep("validating", $"Validating SPT version: {version}", activeItem: version);
         if (ShouldRender())
         {
             _textRenderer.ValidatingSptVersion(version);
@@ -535,5 +547,53 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
 
         return value;
+    }
+
+    private static string DeterminePhase(string? heading)
+    {
+        if (string.IsNullOrWhiteSpace(heading))
+        {
+            return "general";
+        }
+
+        var lower = heading.ToLowerInvariant();
+        if (lower.Contains("validat"))
+        {
+            return "validating";
+        }
+        if (lower.Contains("load") || lower.Contains("scan"))
+        {
+            return "loading";
+        }
+        if (lower.Contains("reconcil"))
+        {
+            return "reconciling";
+        }
+        if (lower.Contains("verify") || lower.Contains("verifying"))
+        {
+            return "verifying";
+        }
+        if (lower.Contains("enrich"))
+        {
+            return "enriching";
+        }
+        if (lower.Contains("compatib"))
+        {
+            return "compatibility";
+        }
+        if (lower.Contains("dependenc"))
+        {
+            return "dependencies";
+        }
+        if (lower.Contains("ignore"))
+        {
+            return "community_ignores";
+        }
+        if (lower.Contains("checkmodsextended update"))
+        {
+            return "checking_app_update";
+        }
+
+        return heading.TrimEnd('.');
     }
 }

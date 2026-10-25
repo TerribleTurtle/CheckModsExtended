@@ -1,0 +1,219 @@
+/**
+ * Mod Updater Component module.
+ * Provides dry-run preview and live update installation workflows for single mods,
+ * selected batches, and bulk safe updates.
+ */
+import { ApiService } from '../services/api.js';
+
+export const updaterMethods = {
+    openUpdateModal() {
+        this.ui.updateModalOpen = true;
+    },
+
+    closeUpdateModal() {
+        this.ui.updateModalOpen = false;
+    },
+
+    async planModUpdates({ modIds = null, modNames = null, componentFilter = null, keepExtraFiles = null, createBackup = null, openModal = false } = {}) {
+        const filter = componentFilter ?? this.updater.componentFilter ?? 'all';
+        const keepExtra = keepExtraFiles ?? this.updater.keepExtraFiles ?? false;
+        const backup = createBackup ?? this.updater.createBackup ?? true;
+
+        this.updater.planning = true;
+        try {
+            const payload = {
+                modIds: modIds && modIds.length > 0 ? modIds : null,
+                modNames: modNames && modNames.length > 0 ? modNames : null,
+                componentFilter: filter,
+                keepExtraFiles: keepExtra,
+                createBackup: backup
+            };
+            const res = await ApiService.planUpdates(payload);
+            const newResults = res.results || res.Results || [];
+
+            if (openModal || !this.updater.planResults || this.updater.planResults.length === 0) {
+                this.updater.planResults = newResults;
+            } else {
+                const modNamesSet = new Set(newResults.map(r => r.modName));
+                const modIdsSet = new Set(newResults.map(r => r.apiModId).filter(Boolean));
+                const filteredOld = this.updater.planResults.filter(r => !modNamesSet.has(r.modName) && (!r.apiModId || !modIdsSet.has(r.apiModId)));
+                this.updater.planResults = [...filteredOld, ...newResults];
+            }
+
+            if (openModal) {
+                this.openUpdateModal();
+            }
+            return res;
+        } catch (err) {
+            this.showToast(`Update planning failed: ${err.message}`, 'error');
+            throw err;
+        } finally {
+            this.updater.planning = false;
+        }
+    },
+
+    async installModUpdates({ modIds = null, modNames = null, componentFilter = null, keepExtraFiles = null, createBackup = null } = {}) {
+        const filter = componentFilter ?? this.updater.componentFilter ?? 'all';
+        const keepExtra = keepExtraFiles ?? this.updater.keepExtraFiles ?? false;
+        const backup = createBackup ?? this.updater.createBackup ?? true;
+
+        this.updater.installing = true;
+        try {
+            const payload = {
+                modIds: modIds && modIds.length > 0 ? modIds : null,
+                modNames: modNames && modNames.length > 0 ? modNames : null,
+                componentFilter: filter,
+                keepExtraFiles: keepExtra,
+                createBackup: backup
+            };
+            const res = await ApiService.installUpdates(payload);
+            const results = res.results || res.Results || [];
+
+            const modNamesSet = new Set(results.map(r => r.modName));
+            const modIdsSet = new Set(results.map(r => r.apiModId).filter(Boolean));
+            const filteredOld = (this.updater.installResults || []).filter(r => !modNamesSet.has(r.modName) && (!r.apiModId || !modIdsSet.has(r.apiModId)));
+            this.updater.installResults = [...filteredOld, ...results];
+
+            // Update local mod version state
+            for (const result of results) {
+                if (result.success && !result.rolledBack) {
+                    const mod = this.mods.find(m =>
+                        (result.apiModId && m.id === result.apiModId) ||
+                        (m.name === result.modName || m.localName === result.modName)
+                    );
+                    if (mod) {
+                        mod.localVersion = result.newVersion || mod.latestVersion || mod.localVersion;
+                        if (mod.latestVersion && mod.localVersion === mod.latestVersion) {
+                            mod.status = 'UpToDate';
+                        }
+                    }
+                }
+            }
+            if (typeof this.updateFilteredMods === 'function') {
+                this.updateFilteredMods();
+            }
+
+            // Refresh loadBackups()
+            if (typeof this.loadBackups === 'function') {
+                await this.loadBackups(this.selectedMod);
+            }
+
+            const successCount = results.filter(r => r.success && !r.rolledBack).length;
+            const failCount = results.length - successCount;
+            if (failCount > 0) {
+                this.showToast(`Updates completed with warnings/failures (${successCount} succeeded, ${failCount} failed).`, 'warning');
+            } else {
+                this.showToast('Updates installed successfully.', 'success');
+            }
+
+            return res;
+        } catch (err) {
+            this.showToast(`Update installation failed: ${err.message}`, 'error');
+            throw err;
+        } finally {
+            this.updater.installing = false;
+        }
+    },
+
+    async previewUpdate(mod = null) {
+        const target = mod || this.selectedMod;
+        if (!target) {
+            this.showToast('No mod selected to preview update.', 'warning');
+            return null;
+        }
+        if (typeof this.selectMod === 'function') {
+            this.selectMod(target);
+        } else {
+            this.selectedMod = target;
+        }
+        if (typeof this.setInspectorTab === 'function') {
+            this.setInspectorTab('updater');
+        } else {
+            this.ui.inspectorTab = 'updater';
+        }
+        const modIds = target.id && target.id > 0 ? [target.id] : null;
+        const modNames = !modIds ? [target.localName || target.name] : null;
+        return await this.planModUpdates({ modIds, modNames, openModal: false });
+    },
+
+    async applyUpdate(mod = null) {
+        const target = mod || this.selectedMod;
+        if (!target) {
+            this.showToast('No mod selected to update.', 'warning');
+            return null;
+        }
+        if (typeof this.selectMod === 'function') {
+            this.selectMod(target);
+        } else {
+            this.selectedMod = target;
+        }
+        if (typeof this.setInspectorTab === 'function') {
+            this.setInspectorTab('updater');
+        } else {
+            this.ui.inspectorTab = 'updater';
+        }
+        const modIds = target.id && target.id > 0 ? [target.id] : null;
+        const modNames = !modIds ? [target.localName || target.name] : null;
+        return await this.installModUpdates({ modIds, modNames });
+    },
+
+    async previewSelectedUpdates() {
+        const mods = this.selectedMods;
+        if (!mods || mods.length === 0) {
+            this.showToast('No mods selected.', 'warning');
+            return null;
+        }
+        const modIds = mods.filter(m => m.id && m.id > 0).map(m => m.id);
+        const modNames = mods.filter(m => !m.id || m.id <= 0).map(m => m.localName || m.name);
+        this.openUpdateModal();
+        return await this.planModUpdates({
+            modIds: modIds.length > 0 ? modIds : null,
+            modNames: modNames.length > 0 ? modNames : null,
+            openModal: true
+        });
+    },
+
+    async applySelectedUpdates() {
+        const mods = this.selectedMods;
+        if (!mods || mods.length === 0) {
+            this.showToast('No mods selected.', 'warning');
+            return null;
+        }
+        const modIds = mods.filter(m => m.id && m.id > 0).map(m => m.id);
+        const modNames = mods.filter(m => !m.id || m.id <= 0).map(m => m.localName || m.name);
+        return await this.installModUpdates({
+            modIds: modIds.length > 0 ? modIds : null,
+            modNames: modNames.length > 0 ? modNames : null
+        });
+    },
+
+    async previewAllSafeUpdates() {
+        const safeMods = this.updatesAvailable.filter(m => !m.hasWarnings && !m.needsConfirmation && m.status === 'UpdateAvailable');
+        if (safeMods.length === 0) {
+            this.showToast('No safe updates available to preview.', 'info');
+            return null;
+        }
+        const modIds = safeMods.filter(m => m.id && m.id > 0).map(m => m.id);
+        const modNames = safeMods.filter(m => !m.id || m.id <= 0).map(m => m.localName || m.name);
+        this.openUpdateModal();
+        return await this.planModUpdates({
+            modIds: modIds.length > 0 ? modIds : null,
+            modNames: modNames.length > 0 ? modNames : null,
+            openModal: true
+        });
+    },
+
+    async applyAllSafeUpdates() {
+        const safeMods = this.updatesAvailable.filter(m => !m.hasWarnings && !m.needsConfirmation && m.status === 'UpdateAvailable');
+        if (safeMods.length === 0) {
+            this.showToast('No safe updates available to install.', 'info');
+            return null;
+        }
+        const modIds = safeMods.filter(m => m.id && m.id > 0).map(m => m.id);
+        const modNames = safeMods.filter(m => !m.id || m.id <= 0).map(m => m.localName || m.name);
+        return await this.installModUpdates({
+            modIds: modIds.length > 0 ? modIds : null,
+            modNames: modNames.length > 0 ? modNames : null
+        });
+    }
+};

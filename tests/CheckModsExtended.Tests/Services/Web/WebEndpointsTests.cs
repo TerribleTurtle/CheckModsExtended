@@ -704,4 +704,51 @@ public class WebEndpointsTests
         }
         catch (System.OperationCanceledException) { }
     }
+
+    [Fact]
+    public async Task StaticAssets_ServesLocalAlpineBundleAndOfflineIndexHtml()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var urlTask = launcher.WaitForUrlAsync();
+        if (await Task.WhenAny(runTask, urlTask) == runTask)
+        {
+            await runTask;
+            throw new System.Exception("WebManagerHost exited prematurely.");
+        }
+
+        var url = await urlTask;
+        using var client = new HttpClient();
+
+        // 1. Verify index.html (served at root /)
+        var indexResponse = await client.GetAsync($"{url}/");
+        Assert.Equal(HttpStatusCode.OK, indexResponse.StatusCode);
+        var indexHtml = await indexResponse.Content.ReadAsStringAsync();
+        Assert.Contains("./js/vendor/alpine.esm.js", indexHtml);
+        Assert.DoesNotContain("cdn.jsdelivr.net", indexHtml);
+        Assert.DoesNotContain("fonts.googleapis.com", indexHtml);
+
+        // 2. Verify vendor Alpine ESM bundle
+        var alpineResponse = await client.GetAsync($"{url}/js/vendor/alpine.esm.js");
+        Assert.Equal(HttpStatusCode.OK, alpineResponse.StatusCode);
+        var alpineJs = await alpineResponse.Content.ReadAsStringAsync();
+        Assert.NotEmpty(alpineJs);
+        Assert.Contains("export", alpineJs);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
 }

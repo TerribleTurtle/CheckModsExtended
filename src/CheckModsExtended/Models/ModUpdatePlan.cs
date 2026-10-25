@@ -102,6 +102,8 @@ public sealed record ModBackupEntry(
 /// <param name="ErrorMessage">Error details if installation or rollback failed.</param>
 /// <param name="BackupPath">Path to the backup zip created before updating, if any.</param>
 /// <param name="ConfigNotices">List of notices regarding configuration changes or .new files.</param>
+/// <param name="PlannedActions">The collection of planned file actions, if available.</param>
+/// <param name="TargetDirectoriesToClean">Target directories cleaned or planned to be cleaned, if available.</param>
 public sealed record ModInstallResult(
     string ModName,
     int? ApiModId,
@@ -112,5 +114,7 @@ public sealed record ModInstallResult(
     bool AuthorUnbumpedVersionWarning,
     string? ErrorMessage,
     string? BackupPath,
-    IReadOnlyList<ConfigDiffNotice> ConfigNotices
+    IReadOnlyList<ConfigDiffNotice> ConfigNotices,
+    IReadOnlyList<PlannedFileAction>? PlannedActions = null,
+    IReadOnlyList<string>? TargetDirectoriesToClean = null
 );
