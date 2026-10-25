@@ -21,7 +21,7 @@ public interface IUpdateOrchestrationService
     Task CheckForSptUpdatesAsync(Version currentVersion, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Checks whether a newer version of Check Mods is available on the Forge and displays the result.
+    /// Checks whether a newer version of Check Mods is available on GitHub Releases and displays the result.
     /// </summary>
     /// <param name="sptVersion">The current SPT version.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>

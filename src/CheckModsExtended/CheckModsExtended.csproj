@@ -103,6 +103,17 @@
           if (File.Exists(DestinationArchive)) File.Delete(DestinationArchive);
           using var archive = ZipFile.Open(DestinationArchive, ZipArchiveMode.Create);
           archive.CreateEntryFromFile(SourceFile, Path.GetFileName(SourceFile), CompressionLevel.Optimal);
+          var repoRoot = Path.GetFullPath(Path.Combine(ProjectDirectory, "..", ".."));
+          var licensePath = Path.Combine(repoRoot, "LICENSE");
+          if (File.Exists(licensePath))
+          {
+              archive.CreateEntryFromFile(licensePath, "LICENSE", CompressionLevel.Optimal);
+          }
+          var noticesPath = Path.Combine(repoRoot, "THIRD-PARTY-NOTICES.md");
+          if (File.Exists(noticesPath))
+          {
+              archive.CreateEntryFromFile(noticesPath, "THIRD-PARTY-NOTICES.md", CompressionLevel.Optimal);
+          }
         ]]>
       </Code>
     </Task>

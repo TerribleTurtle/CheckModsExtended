@@ -761,7 +761,7 @@ public sealed class GuiFrontendEndToEndTests
                 var discordTextarea = page.Locator("textarea[readonly]");
                 await discordTextarea.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 var markdownValue = await discordTextarea.InputValueAsync();
-                Assert.Contains("SPT CheckMods Support Summary", markdownValue);
+                Assert.Contains("CheckModsExtended Support Summary", markdownValue);
                 Assert.Contains("FakeMod", markdownValue);
 
                 foreach (

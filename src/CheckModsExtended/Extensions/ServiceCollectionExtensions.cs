@@ -47,7 +47,6 @@ public static class ServiceCollectionExtensions
         services.Configure<ModScannerOptions>(configuration.GetSection("ModScannerOptions"));
         services.Configure<AppPaths>(configuration.GetSection("AppPaths"));
         services.Configure<LoggingOptions>(configuration.GetSection("LoggingOptions"));
-        services.Configure<UpdateCheckOptions>(configuration.GetSection("UpdateCheckOptions"));
         services.Configure<IgnoredUpdateOptions>(configuration.GetSection("IgnoredUpdateOptions"));
 
         services.AddMemoryCache();

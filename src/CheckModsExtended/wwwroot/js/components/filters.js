@@ -283,7 +283,7 @@ export const filterMethods = {
 
     get documentTitle() {
         const outdatedCount = this.updatesAvailable.length + this.updatesBlocked.length;
-        return outdatedCount > 0 ? `(${outdatedCount} outdated) Check Mods Extended` : "CheckModsExtended // MANAGER";
+        return outdatedCount > 0 ? `(${outdatedCount} outdated) CheckModsExtended` : "CheckModsExtended // MANAGER";
     },
 
     get counts() {

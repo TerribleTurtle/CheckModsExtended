@@ -4,12 +4,12 @@ using SemanticVersioning;
 namespace CheckModsExtended.Services.Interfaces;
 
 /// <summary>
-/// Checks whether a newer version of Check Mods is available on the Forge.
+/// Checks whether a newer version of Check Mods is available on GitHub Releases.
 /// </summary>
 public interface IUpdateCheckService
 {
     /// <summary>
-    /// Checks the Forge for a newer version of Check Mods, relative to the running build.
+    /// Checks GitHub Releases for a newer version of Check Mods, relative to the running build.
     /// </summary>
     /// <param name="sptVersion">The installed SPT version, used for compatibility filtering by the Forge API.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>

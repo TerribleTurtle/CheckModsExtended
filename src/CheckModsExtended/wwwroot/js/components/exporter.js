@@ -77,7 +77,7 @@ export const exporterMethods = {
         const ignoredCount = this.ignoredMods.length;
 
         const lines = [
-            '**SPT CheckMods Support Summary**',
+            '**CheckModsExtended Support Summary**',
             '```yaml',
             `SPT Version: ${sptVer}`,
             `App Version: ${appVer}`,

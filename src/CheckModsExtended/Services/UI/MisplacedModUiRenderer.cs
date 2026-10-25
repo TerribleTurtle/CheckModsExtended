@@ -58,7 +58,7 @@ public sealed class MisplacedModUiRenderer(ITextRenderer textRenderer) : IMispla
         AnsiConsole.MarkupLine(
             "[red]These mods are being skipped for the rest of this check. Move them to the correct location and run this tool again to have them included.[/]"
         );
-        AnsiConsole.MarkupLine("[grey]If this incorrect, please create a Github issue and provide logs.[/]");
+        AnsiConsole.MarkupLine("[grey]If this is incorrect, please create a GitHub issue and provide logs.[/]");
         AnsiConsole.WriteLine();
         textRenderer.Rule();
     }

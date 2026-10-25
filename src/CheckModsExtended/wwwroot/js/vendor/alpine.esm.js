@@ -1,3 +1,4 @@
+/** Alpine.js v3.14.8 | Copyright (c) 2019-2024 Caleb Porzio and Alpine contributors | MIT License (https://github.com/alpinejs/alpine/blob/main/LICENSE.md) */
 // packages/alpinejs/src/scheduler.js
 var flushPending = false;
 var flushing = false;

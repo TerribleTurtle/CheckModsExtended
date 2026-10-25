@@ -187,7 +187,7 @@ public sealed class TextRenderer : ITextRenderer
 
             case CheckModsExtendedUpdateStatus.UnrecognizedBuild:
                 AnsiConsole.MarkupLine(
-                    $"[grey]You're running an unrecognized CheckModsExtended build (v{result.CurrentVersion.EscapeMarkup()}). Consider the stable version on the Forge: v{(result.LatestVersion ?? "?").EscapeMarkup()}.[/]"
+                    $"[grey]You're running an unrecognized CheckModsExtended build (v{result.CurrentVersion.EscapeMarkup()}). Consider the stable version on GitHub Releases: v{(result.LatestVersion ?? "?").EscapeMarkup()}.[/]"
                 );
                 if (!string.IsNullOrWhiteSpace(result.DownloadLink))
                 {

@@ -14,7 +14,7 @@ public enum CheckModsExtendedUpdateStatus
     /// <summary>A newer release exists but isn't compatible with the installed SPT version.</summary>
     IncompatibleWithSpt,
 
-    /// <summary>The running version wasn't recognized by the Forge (e.g. a self-compiled/dev build).</summary>
+    /// <summary>The running version wasn't recognized on GitHub Releases (e.g. a self-compiled/dev build).</summary>
     UnrecognizedBuild,
 
     /// <summary>The check couldn't be completed (mod not listed, or an API error).</summary>

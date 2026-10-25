@@ -92,10 +92,10 @@ public sealed class Program
     ///   [SptPath]               (Default Command) Checks for mod updates in the specified SPT path (or current directory).
     ///   list [SptPath]          Lists locally installed mods without checking for updates.
     ///   update [SptPath]        Downloads and installs safe mod updates.
-    ///   rollback [SptPath]      Restores previously backed up mod versions.
+    ///   rollback [SptPath]      Restores previously backed up mod versions (or creates backups with --create).
     ///   license                 Displays the application license.
     ///   clean                   Clears the application data directory (configuration overrides, ignored updates, confirmed matches, scan cache, logs).
-    ///   diag                    Zips and exports the application's log files for easy sharing.
+    ///   diag                    Zips and exports the application's log files for easy sharing (-o|--output).
     ///   ignore                  Manages the ignored updates list (subcommands: list, add, remove).
     /// </param>
     /// <returns>An exit code representing the execution result (<see cref="ExitCodes"/>).</returns>
@@ -279,7 +279,10 @@ public sealed class Program
                     config.AddExample(["cli", "update", @"C:\Games\SPT", "--all"]);
                     config.AddExample(["cli", "update", "--dry-run"]);
                     config.AddExample(["cli", "rollback", "--list"]);
+                    config.AddExample(["cli", "rollback", "--create"]);
                     config.AddExample(["cli", "rollback", "-m", "1234"]);
+                    config.AddExample(["cli", "diag"]);
+                    config.AddExample(["cli", "diag", "-o", @"C:\Logs\diag.zip"]);
 
                     config
                         .AddCommand<ListModsCommand>("list")
@@ -294,8 +297,9 @@ public sealed class Program
 
                     config
                         .AddCommand<RollbackModsCommand>("rollback")
-                        .WithDescription("Restore previously backed-up mod versions.")
+                        .WithDescription("Restore previously backed-up mod versions or create new backups (--create).")
                         .WithExample(["cli", "rollback", "--list"])
+                        .WithExample(["cli", "rollback", "--create"])
                         .WithExample(["cli", "rollback", "-m", "1234"]);
 
                     config.AddCommand<LicenseCommand>("license").WithDescription("Display the application license.");
@@ -308,7 +312,11 @@ public sealed class Program
 
                     config
                         .AddCommand<DiagCommand>("diag")
-                        .WithDescription("Zip and export the application's log files from AppData for easy sharing.");
+                        .WithDescription(
+                            "Zip and export the application's log files from AppData for easy sharing (-o|--output <PATH>)."
+                        )
+                        .WithExample(["cli", "diag"])
+                        .WithExample(["cli", "diag", "-o", @"C:\Logs\diag.zip"]);
 
                     config.AddBranch(
                         "ignore",
