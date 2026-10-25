@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.0.0] - 2026-07-16
+## [2.0.0] - 2026-10-25
 
 This release incorporates structural changes to the command-line interface, output formatting, dependency injection initialization, and cross-platform compilation capabilities, as well as introducing a Web Manager GUI.
 
@@ -16,7 +16,7 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
   - Supports both full Forge API compatibility scans (`RESCAN MODS` / `POST /api/scan`) and offline local disk scans (`LOCAL SCAN` / `GET /api/local`) that reconcile disk additions/removals while preserving cached Forge API statuses for unchanged mods.
   - Streams structured Server-Sent Events (`/api/scan/progress`) with scan phases, item counters, active mod names, and Forge API rate-limit cooldown countdowns across both scanning and mod update planning/installation.
   - Provides dry-run update previews (`POST /api/updates/plan`) and single or batch mod update installation (`POST /api/updates/install`) with component filtering (`all`, `server`, `client`), target cleanup preview, and `.new` configuration diff notices.
-  - Supports on-demand manual backup creation (`POST /api/backups/create`) per mod, for selected batches, or across all installed mods, alongside backup listing (`GET /api/backups`) and one-click rollback (`POST /api/backups/restore`).
+  - Supports on-demand manual backup creation (`POST /api/backups/create`) per mod, for selected batches, or across all installed mods, alongside backup listing (`GET /api/backups`) and rollback support (`POST /api/backups/restore`).
   - Includes runtime SPT root path switching (`POST /api/system/path`), a diagnostic bundle confirmation modal supporting both custom disk destination paths (`POST /api/system/diag`) and direct browser `.zip` downloads (`GET /api/system/diag/download`), cache reset (`POST /api/system/clean`), source-filtered ignore list management (`All`, `User`, `Community`), and multi-format exports (Discord support Markdown summary, Markdown table, JSON, and plain mod list).
 - **Mod Match Confirmation**: Interactive CLI prompt and Web Manager `CONFIRM?` modal (`POST /api/confirm`) for confirming or rejecting fuzzy Forge API mod matches, stored in `confirmed-matches.json`, with immediate version compatibility and dependency enrichment in the Web GUI.
 - **Misplaced Mod Warning Banner**: Displays a collapsible warning banner in the Web GUI when misplaced mod files or folders are detected during a scan.
@@ -29,7 +29,7 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **Code Standards**: Enforced `public sealed` composition, explicit typing, XML documentation, and strict exception filtering per `.editorconfig`.
 - **CLI Framework Integration**: The command-line interface is handled by `Spectre.Console.Cli`, supporting explicit subcommands and options:
   - `update`: Downloads, extracts, verifies, and installs mod updates (`--all`, `--mod`, `--type`, `--dry-run`, `--keep-extra-files`, `--no-backup`) while preserving existing user configuration files (writing incoming changed default configs as `.new`) and creating automatic rollback backups.
-  - `rollback`: Lists (`--list`), creates (`-c|--create`), or restores (`-m|--mod`, `--file <PATH>`) mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
+  - `rollback`: Lists (`-l|--list`), creates manual backup snapshots without rolling back (`-c|--create [<MOD>]`), or restores (`-m|--mod`, `--file <PATH>`) mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
   - `list`: Lists locally installed mods without initiating external network requests to check for updates.
   - `ignore list | add | remove`: Views or modifies the ignored updates list (`--source` filter and sorting).
   - `clean`: Clears the local application data directory (configuration overrides, ignored updates, confirmed matches, scan cache, and logs).
@@ -63,7 +63,8 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **UI Sorting**: Set the default UI sort to place "Status" (needs updating) on top, with a fallback to alphabetical name sort.
 - **Cache Scoping**: Scoped the mod cache strictly to the specific SPT installation path it was scanned from, preventing prompts to load results from a different SPT installation.
 - **Immediate Exit**: Removed the redundant "Press any key to exit..." prompt after selecting "Close CheckModsExtended" at the end of a CLI run or when executing one-shot CLI subcommands (`list`, `clean`, `diag`, `license`, `ignore`).
-- **Metadata & Licensing**: Added `TerribleTurtle` alongside `Refringe` to the assembly metadata and copyright headers to attribute the fork.
+- **Metadata & Licensing**: Added `TerribleTurtle` alongside `Refringe` to the assembly metadata and copyright headers, restored the MIT copyright header in `alpine.esm.js`, added `THIRD-PARTY-NOTICES.md` and `CONTRIBUTING.md`, and bundled `LICENSE` and `THIRD-PARTY-NOTICES.md` in published release `.zip` archives.
+- **Self-Update Configuration & Copy**: Removed unused `UpdateCheckOptions` (`ForgeModId = 2471`) configuration and updated unrecognized build self-update notices to reference GitHub Releases.
 - **Configuration Safety Adjustments**: Modified `appsettings.example.json` to remove empty string fallbacks for file paths. Relative and rooted paths are resolved through the dependency injection container, preventing logs or data files from being written to unintended working directories.
 - **Deterministic Stream Disposal**: Wrapped `Mono.Cecil` module streams in explicit `using` declarations in `BinaryParser` so scanned DLL file handles are closed immediately after inspection, and added null-conditional assembly guards for `.netmodule` files.
 - **Dependency & Local Version Normalization**: Standardized 1-part (`1`), 2-part (`1.0`), 4-part (`1.0.4.0`), and `v`-prefixed version normalization across `SemVer.NormalizeForApiQuery`, `SemVer.ParseOrDefault`, `CompatibilityValidationService`, and `ModInstallerService` so non-strict local version strings resolve installed dependencies, SPT compatibility checks, and enrichment queries consistently.

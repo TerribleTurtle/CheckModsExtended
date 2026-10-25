@@ -1,6 +1,6 @@
 # Architectural & Feature Additions
 
-This project is a fork of the original [SPT-Check-Mods](https://github.com/refringe/SPT-Check-Mods) repository by Refringe. The original application established a foundation for mod management, including API integration, server/client mod reconciliation, dependency analysis, and update detection.
+`CheckModsExtended` began as a fork of Refringe's [SPT-Check-Mods](https://github.com/refringe) repository (`v1.2.1`, MIT License). The original repository and SPT Forge listing are no longer publicly hosted. The original application established a foundation for mod management, including API integration, server/client mod reconciliation, dependency analysis, and update detection.
 
 This fork builds upon that foundation by modifying the internal architecture and introducing several features. Below is a factual list of the structural and functional changes introduced in this repository.
 
@@ -37,10 +37,10 @@ This fork builds upon that foundation by modifying the internal architecture and
   - Source-filtered ignore list management (`All`, `User`, `Community`) and multi-format export tools (Discord support Markdown summary, Markdown table, JSON, and plain mod list).
 - **Mod Match Confirmation:** Confirm or reject fuzzy Forge API mod matches from the CLI or Web GUI (`POST /api/confirm`), persisted in `confirmed-matches.json`, with immediate version and dependency enrichment upon confirmation.
 - **CLI Commands & Mod Updater:** Built with `Spectre.Console.Cli`, the application switches to CLI mode when passed `cli` or any command-line arguments, supporting `table`, `json`, and `csv` output formats and distinct exit codes (`--fail-on <incompatible|outdated>`, `-t|--type <all|server|client>`):
-  - `update`: Downloads, verifies magic bytes (`.zip`, `.7z`, `.rar`), normalizes archive directory layouts across server (`SPT/user/mods` or SPT 4.1 `SPT_Runtime/user/mods`) and client (`BepInEx/plugins` and `BepInEx/patchers`) roots while unwrapping wrapper folders that contain root documentation files, creates pre-update backups, preserves user configuration files by writing changed upstream defaults to `<filename>.new` with added-key diffs, and re-scans disk to verify installation.
-  - `rollback`: Lists, creates (`-c|--create`), or restores (`-m|--mod`, `--file`) mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
+  - `update`: Downloads, verifies magic bytes (`.zip`, `.7z`, `.rar`), extracts `.zip` and `.tar.gz`/`.tgz` archives natively while delegating `.7z` and `.rar` extraction to the system `tar` (`bsdtar`) command on `PATH` (included with Windows 10/11 and standard Linux/macOS installs), normalizes archive directory layouts across server (`SPT/user/mods` or SPT 4.1 `SPT_Runtime/user/mods`) and client (`BepInEx/plugins` and `BepInEx/patchers`) roots while unwrapping wrapper folders that contain root documentation files, creates pre-update backups, preserves user configuration files by writing changed upstream defaults to `<filename>.new` with added-key diffs, and re-scans disk to verify installation.
+  - `rollback`: Lists (`-l|--list`), creates manual backup snapshots without rolling back (`-c|--create [<MOD>]`), or restores (`-m|--mod`, `--file <PATH>`) mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
   - `list`: View installed mods locally without network requests.
   - `ignore`: Manage the ignore list manually (`list`, `add`, `remove`).
   - `clean`: Clear local caches, confirmed matches, ignored updates, and overrides.
-  - `diag`: Zip and export application logs for debugging, with optional custom output path (`-o|--output`).
+  - `diag`: Zip and export application logs for debugging, with optional custom output path (`-o|--output <PATH>`).
   - `license`: Display the application license in the terminal.

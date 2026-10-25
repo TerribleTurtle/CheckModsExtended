@@ -7,7 +7,7 @@ A .NET 10 console and web application that validates Single Player Tarkov (SPT) 
 
 ## Acknowledgments
 
-This project is a fork of the original [SPT Check Mods](https://github.com/refringe/SPT-Check-Mods) by Refringe. We are grateful for their foundational work and continued contributions to the SPT modding community.
+`CheckModsExtended` began as a fork of Refringe's [SPT Check Mods](https://github.com/refringe) (`v1.2.1`, MIT License). The original repository and SPT Forge listing are no longer publicly hosted. Thank you to Refringe for their foundational work in the SPT modding community.
 
 For a detailed list of architectural changes and features introduced in this fork, please read [Architectural & Feature Additions](CHANGES_FROM_ORIGINAL.md).
 
@@ -32,6 +32,7 @@ For a detailed list of architectural changes and features introduced in this for
 
 - A valid SPT 4.0 or 4.1+ installation (supports both `<GameRoot>/SPT` and SPT 4.1 `<GameRoot>/SPT_Runtime` split layouts)
 - .NET 10.0 SDK (only required when building from source; standalone release binaries are Native AOT compiled)
+- System `tar` (`bsdtar`) command on `PATH` for `.7z` and `.rar` archive extraction (included with Windows 10/11 and standard Linux/macOS installs). `.zip` and `.tar.gz`/`.tgz` archives are extracted natively.
 
 ## Installation
 
@@ -70,8 +71,8 @@ From the Web Manager GUI, you can:
 - Monitor live scan progress with phase indicators, item counters, active mod names, and Forge API rate-limit cooldown timers
 - Filter mods by status (`All`, `Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Unknown`, `Ignored`) and scope (`All`, `Server`, `Client`, `Paired`)
 - Inspect mod metadata (`Forge ID`, `GUID`, target SPT version, load warnings, duplicate alerts, fallback GitHub source links), dependency chains, conflict badges, blocking constraints, and fuzzy Forge API match candidates in the docked side inspector
-- Run dry-run update previews (`PlannedFileAction` tables, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates
-- Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in the `BACKUPS` modal) and restore any backup with one click
+- Run dry-run update previews (planned file changes, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates
+- Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in the `BACKUPS` modal) and restore any backup from the Backups tab
 - Manage ignored mod updates with `All` / `User` / `Community` source filtering and search in the `IGNORED` modal
 - Export diagnostic log archives (`DIAGNOSTICS`), reset application caches (`SETTINGS` → `Clear Cache & Reset State`), and generate formatted Discord support summaries, Markdown tables, JSON exports, or plain mod lists (`DISCORD SUPPORT`)
 
@@ -111,7 +112,19 @@ CheckModsExtended-win-x64.exe cli "/path/to/spt" -y --type server --fail-on inco
 
 ### CLI Commands
 
-The application supports additional commands for specific tasks:
+CheckModsExtended provides subcommands for automated checking, updating, rollback, diagnostics, and mod listing.
+
+### Updating & Rolling Back Mods
+
+CheckModsExtended downloads, verifies, backs up, and installs mod updates while preserving existing user configurations:
+
+- **Archive Extraction**: `.zip` and `.tar.gz`/`.tgz` archives are extracted natively. Extraction of `.7z` and `.rar` archives uses the system `tar` (`bsdtar`) command on `PATH` (included with Windows 10/11 and standard Linux/macOS installs).
+- **Configuration Preservation**: Existing configuration files (`BepInEx/config/**`, `user/mods/<Mod>/config/**`, `*.cfg`, `config*.json*`, `settings*.json*`) are never overwritten. If an updated mod archive includes a modified default configuration file, your existing file is kept and the incoming default is written alongside it as `<filename>.new` with any newly added keys listed in the summary.
+- **Rollback Backups**: Up to 3 backup archives are retained per mod in `<AppData>/backups`. You can create a manual backup snapshot without rolling back using `rollback -c|--create [<MOD>]`, list backups using `rollback -l|--list`, or restore a previous version using `rollback -m|--mod <ID_OR_NAME>` or `--file <PATH>`.
+
+### Command-Line Options
+
+The application supports the following subcommands and options:
 
 - **Update Mods**: Downloads, verifies, backs up, and installs available mod updates while preserving existing user configuration files.
   ```bash
@@ -126,17 +139,15 @@ The application supports additional commands for specific tasks:
   - `--no-backup`: Skip creating a pre-update backup archive
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
-  *Configuration Preservation*: Existing configuration files (`BepInEx/config/**`, `user/mods/<Mod>/config/**`, `*.cfg`, `config*.json*`, `settings*.json*`) are never overwritten. If an updated mod archive includes a modified default configuration file, your existing file is kept and the incoming default is written alongside it as `<filename>.new` with any newly added keys listed in the summary.
-
 - **Rollback Mods**: Creates on-demand mod backups or restores a mod from its backup archive (up to 3 backups are retained per mod in `<AppData>/backups`).
   ```bash
   CheckModsExtended-win-x64.exe rollback [SptPath] [OPTIONS]
   ```
   Options:
   - `-m`, `--mod <ID_OR_NAME>`: Mod Forge API ID, GUID, or name to back up or roll back (restores the most recent backup or backs up all mods when `--create` is passed without `--mod`)
-  - `-c`, `--create`: Create a manual backup archive instead of restoring
+  - `-c`, `--create`: Create a manual backup snapshot without rolling back (for `<MOD>` or all installed mods if omitted)
+  - `-l`, `--list`: List available backups without restoring
   - `--file <PATH>`: Restore from a specific backup `.zip` file path
-  - `--list`: List available backups without restoring
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
 - **List Local Mods**: Prints a table (or `json`/`csv` via `-f|--format`) of locally installed client and server mods without checking the internet for updates.
@@ -191,10 +202,12 @@ The application supports additional commands for specific tasks:
 - `-f` or `--format <TYPE>`: Sets output format (`table`, `json`, `csv`).
 - `-y` or `--no-prompt`: Runs headless without interactive prompts.
 
-**Exit Codes:**
+### Exit Codes
+
 - `0`: Execution succeeded.
 - `1`: Invalid SPT installation path or unrecognized SPT version.
 - `2`: Unhandled error or failed update/rollback/diagnostic operation.
+- `3`: User requested exit during an interactive prompt.
 - `4`: Incompatible mods or missing/conflicting dependencies detected (when `--fail-on incompatible` or `--fail-on outdated` is specified).
 - `5`: Available mod updates detected (when `--fail-on outdated` is specified).
 
@@ -238,7 +251,7 @@ CheckModsExtended keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows
 
 Bug reports, issues, and suggestions are welcome via the GitHub Issue tracker.
 
-Please note that this is primarily a personal fork. While feedback and community input are appreciated, I do not maintain an active community presence and may not respond quickly to pull requests or feature ideas. Feel free to use and modify the code as you see fit.
+Please note that this is primarily a personal fork. While feedback and community input are appreciated, I do not maintain an active community presence and may not respond quickly to pull requests or feature ideas. Feel free to use and modify the code as you see fit. For contribution guidelines and verification workflows, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security
 
@@ -248,10 +261,10 @@ All binary releases attached to this repository are verified through automated C
 - **VirusTotal Scanning**: Every release archive is uploaded to VirusTotal and scanned by 70+ antivirus engines. A link to the scan report is appended to the release notes.
 - **Checksums**: SHA256 checksums are generated and provided alongside the releases for manual verification.
 
-For general security concerns, please review our [Security Policy](.github/SECURITY.md).
+For general security concerns, please review the [Security Policy](.github/SECURITY.md).
 
-For details regarding static assembly inspection and `AssemblyLoadContext` behavior, please read our [Security Advisory](SECURITY_ADVISORY.md).
+For details regarding static assembly inspection and `AssemblyLoadContext` behavior, please read the [Security Advisory](SECURITY_ADVISORY.md).
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party open-source notices.

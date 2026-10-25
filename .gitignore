@@ -141,6 +141,7 @@ appsettings.*.json
 # Test Results
 TestResults/
 
+# Executables
 *.exe
 
 # OS Artifacts

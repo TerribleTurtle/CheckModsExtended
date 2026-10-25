@@ -24,8 +24,8 @@ body:
             "apiModId": 1234,
             "name": "Some Mod",
             "guid": "com.author.somemod",
-            "localVersion": "1.2.3",
-            "ignoredLatestVersion": "1.2.4"
+            "localVersion": "4.0.1",
+            "ignoredLatestVersion": "4.0.2"
           }
         ]
         ```
