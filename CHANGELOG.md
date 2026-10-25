@@ -9,12 +9,15 @@ This release incorporates structural changes to the command-line interface, outp
 First, thank you to Refringe for the foundational work on the original SPT-Check-Mods. This fork builds upon that project with architectural changes, concurrency support, and static metadata analysis.
 
 ### Added
-- **Web Manager GUI**: Added a browser-based Graphical User Interface for managing mods.
-  - Running the executable without arguments launches the local Web Manager GUI on `http://localhost:37194`, while passing `cli` (or using `run-cli.bat`) or any CLI arguments runs the terminal mode.
-  - Features a Tarkov-themed interface built with HTML/CSS/JS.
-  - Served over a dynamically bound local Kestrel web server.
-  - Allows ignoring updates with a single click.
-  - Includes integrated links to download mod ZIP files and view mod pages directly.
+- **Web Manager GUI**: Added an offline-capable, locally hosted split-view web workspace for managing mods.
+  - Running the executable without arguments launches the local Web Manager GUI on `http://localhost:37194`, while passing `cli` or any CLI arguments runs the terminal mode.
+  - Structured into ES modules (`wwwroot/js/{state,services,components}`) with a locally bundled Alpine.js 3 runtime (`wwwroot/js/vendor/alpine.esm.js`) and system font stacks for zero external CDN or font dependencies.
+  - Features a faceted filter bar (`All`, `Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Unknown`, `Ignored`; plus `All`/`Server`/`Client`/`Paired` scope toggles), an 8-column mod grid with SemVer diff badges (`MAJOR`, `MINOR`, `PATCH`), and a 4-tab docked side inspector (`Overview`, `Dependencies`, `Updater`, `Backups`).
+  - Supports both full Forge API compatibility scans (`RESCAN MODS` / `POST /api/scan`) and offline local disk scans (`LOCAL SCAN` / `GET /api/local`) that reconcile disk additions/removals while preserving cached Forge API statuses for unchanged mods.
+  - Streams structured Server-Sent Events (`/api/scan/progress`) with scan phases, item counters, active mod names, and Forge API rate-limit cooldown countdowns across both scanning and mod update planning/installation.
+  - Provides dry-run update previews (`POST /api/updates/plan`) and single or batch mod update installation (`POST /api/updates/install`) with component filtering (`all`, `server`, `client`), target cleanup preview, and `.new` configuration diff notices.
+  - Supports on-demand manual backup creation (`POST /api/backups/create`) per mod, for selected batches, or across all installed mods, alongside backup listing (`GET /api/backups`) and one-click rollback (`POST /api/backups/restore`).
+  - Includes runtime SPT root path switching (`POST /api/system/path`), a diagnostic bundle confirmation modal supporting both custom disk destination paths (`POST /api/system/diag`) and direct browser `.zip` downloads (`GET /api/system/diag/download`), cache reset (`POST /api/system/clean`), source-filtered ignore list management (`All`, `User`, `Community`), and multi-format exports (Discord support Markdown summary, Markdown table, JSON, and plain mod list).
 - **Mod Match Confirmation**: Interactive CLI prompt and Web Manager `CONFIRM?` modal (`POST /api/confirm`) for confirming or rejecting fuzzy Forge API mod matches, stored in `confirmed-matches.json`, with immediate version compatibility and dependency enrichment in the Web GUI.
 - **Misplaced Mod Warning Banner**: Displays a collapsible warning banner in the Web GUI when misplaced mod files or folders are detected during a scan.
 - **Cache-then-Network Loading**: Added a persistent disk cache (`scan_cache.json`) that stores scan results locally. The Web GUI and CLI load cached data on startup and trigger a fresh scan in the background.
@@ -26,11 +29,11 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **Code Standards**: Enforced `public sealed` composition, explicit typing, XML documentation, and strict exception filtering per `.editorconfig`.
 - **CLI Framework Integration**: The command-line interface is handled by `Spectre.Console.Cli`, supporting explicit subcommands and options:
   - `update`: Downloads, extracts, verifies, and installs mod updates (`--all`, `--mod`, `--type`, `--dry-run`, `--keep-extra-files`, `--no-backup`) while preserving existing user configuration files (writing incoming changed default configs as `.new`) and creating automatic rollback backups.
-  - `rollback`: Lists or restores pre-update mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
+  - `rollback`: Lists (`--list`), creates (`-c|--create`), or restores (`-m|--mod`, `--file <PATH>`) mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
   - `list`: Lists locally installed mods without initiating external network requests to check for updates.
   - `ignore list | add | remove`: Views or modifies the ignored updates list (`--source` filter and sorting).
   - `clean`: Clears the local application data directory (configuration overrides, ignored updates, confirmed matches, scan cache, and logs).
-  - `diag`: Zips and exports application log files for troubleshooting.
+  - `diag`: Zips and exports application log files for troubleshooting, with optional custom output path (`-o|--output <PATH>`).
   - `license`: Displays the application license in the terminal.
   - `--fail-on <incompatible|outdated>` and `-t|--type <all|server|client>`: Supports component filtering and distinct exit codes (`1` for invalid path, `4` for incompatible mods, `5` for outdated mods) for automated scripts.
   - `-y` or `--no-prompt`: Executes in headless mode, skipping interactive prompts and utilizing default selections.
@@ -70,3 +73,6 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **CLI Exit Codes, Redirection & Metadata Extraction**: Returned exit code `1` (`InvalidPath`) when SPT version/executable validation fails, included `IsLocalSptIncompatible` in `--fail-on incompatible` exit code `4` checks, detected `Console.IsOutputRedirected` for headless piping, supported `--source community` in `ignore list`, and added base-type traversal and 3-int `Version` constructor parsing in `BinaryParser`.
 - **Path & Settings Persistence Hardening**: Rejected UNC network paths in `SecurityHelper.GetSafePath`, validated `LoggingOptions.LogFilePath` in `SettingsService`, guarded against non-object JSON roots in `UpdateIgnoredUpdateOptionsAsync`, and cleaned up temporary `.tmp` files in `finally` blocks.
 - **Native AOT Command & Decorator Registration**: Replaced reflection-based `ActivatorUtilities.CreateInstance` calls with explicit constructor instantiation and registered `Spectre.Console.Cli` commands and settings with `[DynamicallyAccessedMembers]` and `[DynamicDependency]` annotations for Native AOT builds.
+- **Warm-Cache & Post-Mutation State Synchronization**: Hydrated `IPendingScanState` from `scan_cache.json` on `GET /api/cache` so update planning, installation, and backup creation work immediately on warm startup without requiring a full rescan, and synchronized `IPendingScanState` in place after update installation, backup rollback, and ignore mutations.
+- **Subprocess Extraction & Mid-Install Cancellation Rollback**: Drained `tar` standard output and error streams concurrently in `ModInstallerService.ExtractTarSafelyAsync` with process tree termination on cancellation, included BepInEx `.cfg` files in pre-update backups via `ModBackupService.CollectModRelativePaths`, and automatically restored pre-update backups if an installation is canceled after disk mutation begins.
+- **Pre-Release SPT SemVer Matching & Paired Fallback Links**: Added base `Major.Minor.Patch` fallback evaluation in `CompatibilityValidationService.SatisfiesRange` when the installed SPT version carries a pre-release label (e.g., `4.0.0-rc1`), preserved fallback GitHub repository URLs for paired mods in `ScanAndReconcileModsStep`, guarded against null or empty dependency GUIDs in `DependencyGraphBuilder`, and cleared rate-limit UI banners upon cooldown expiry in `ForgeRateLimitGate`.
