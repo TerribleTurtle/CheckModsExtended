@@ -70,6 +70,113 @@ public class ValidModMetadata : AbstractModMetadata
     }
 
     [Fact]
+    public void Extractservermodmetadata_walks_base_type_chain_to_match_abstractmodmetadata()
+    {
+        var dllPath = Path.Combine(_sptPath, "InheritedServer.dll");
+        var code =
+            @"
+using System;
+public abstract class AbstractModMetadata { }
+public abstract class IntermediateModBase : AbstractModMetadata { }
+public class DerivedModMetadata : IntermediateModBase
+{
+    public string ModGuid { get; } = ""Author-DerivedMod"";
+    public string Name { get; } = ""Derived Mod"";
+    public string Author { get; } = ""Author"";
+    public string Version { get; } = ""3.1.4"";
+    public string SptVersion { get; } = ""4.1.0"";
+}
+";
+        _fixture.CompileDummyDll(dllPath, code);
+
+        var metadata = _parser.ExtractServerModMetadata(dllPath);
+
+        Assert.NotNull(metadata);
+        Assert.Equal("Author-DerivedMod", metadata!.Guid);
+        Assert.Equal("Derived Mod", metadata.Name);
+        Assert.Equal("3.1.4", metadata.Version);
+        Assert.Equal("4.1.0", metadata.SptVersion);
+    }
+
+    [Fact]
+    public void Extractservermodmetadata_extracts_semanticversioning_version_with_3_ints()
+    {
+        var dllPath = Path.Combine(_sptPath, "SemVerServer.dll");
+        var code =
+            @"
+using System;
+namespace SemanticVersioning
+{
+    public class Version
+    {
+        public Version(int major, int minor, int patch) {}
+    }
+}
+
+public abstract class AbstractModMetadata { }
+public class SemVerModMetadata : AbstractModMetadata
+{
+    public string ModGuid { get; } = ""Author-SemVerMod"";
+    public string Name { get; } = ""SemVer Mod"";
+    public string Author { get; } = ""Author"";
+    public SemanticVersioning.Version Version { get; } = new SemanticVersioning.Version(1, 2, 3);
+    public string SptVersion { get; } = ""4.1.0"";
+}
+";
+        _fixture.CompileDummyDll(dllPath, code);
+
+        var metadata = _parser.ExtractServerModMetadata(dllPath);
+
+        Assert.NotNull(metadata);
+        Assert.Equal("Author-SemVerMod", metadata!.Guid);
+        Assert.Equal("SemVer Mod", metadata.Name);
+        Assert.Equal("1.2.3", metadata.Version);
+        Assert.Equal("4.1.0", metadata.SptVersion);
+    }
+
+    [Fact]
+    public void Extractservermodmetadata_extracts_semanticversioning_version_from_getter()
+    {
+        var dllPath = Path.Combine(_sptPath, "SemVerGetterServer.dll");
+        var code =
+            @"
+using System;
+namespace SemanticVersioning
+{
+    public class Version
+    {
+        public Version(int major, int minor, int patch) {}
+    }
+}
+
+public abstract class AbstractModMetadata { }
+public class SemVerGetterModMetadata : AbstractModMetadata
+{
+    public string ModGuid { get; } = ""Author-GetterMod"";
+    public string Name { get; } = ""Getter Mod"";
+    public string Author { get; } = ""Author"";
+    public SemanticVersioning.Version Version
+    {
+        get
+        {
+            return new SemanticVersioning.Version(5, 6, 7);
+        }
+    }
+    public string SptVersion { get; } = ""4.1.0"";
+}
+";
+        _fixture.CompileDummyDll(dllPath, code);
+
+        var metadata = _parser.ExtractServerModMetadata(dllPath);
+
+        Assert.NotNull(metadata);
+        Assert.Equal("Author-GetterMod", metadata!.Guid);
+        Assert.Equal("Getter Mod", metadata.Name);
+        Assert.Equal("5.6.7", metadata.Version);
+        Assert.Equal("4.1.0", metadata.SptVersion);
+    }
+
+    [Fact]
     public void Extractbepinplugin_throwsbadimageformatexception_forcorrupteddll()
     {
         var dllPath = Path.Combine(_sptPath, "Corrupted.dll");

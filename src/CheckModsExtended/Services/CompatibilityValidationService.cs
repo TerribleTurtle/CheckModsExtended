@@ -61,7 +61,7 @@ public sealed class CompatibilityValidationService : ICompatibilityValidationSer
 
         // Find the version that matches the installed local version.
         var installedApiVersion = mod.Api.ApiVersions!.FirstOrDefault(v =>
-            string.Equals(v.Version, mod.Local.LocalVersion, StringComparison.OrdinalIgnoreCase)
+            SemVer.AreVersionsEquivalent(v.Version, mod.Local.LocalVersion)
         );
 
         if (installedApiVersion == null)

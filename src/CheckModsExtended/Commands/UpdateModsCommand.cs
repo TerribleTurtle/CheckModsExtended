@@ -119,7 +119,7 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
 
             var args = string.IsNullOrWhiteSpace(settings.SptPath) ? [] : new[] { settings.SptPath };
             var contextResult = await _orchestrator.RunPipelineAsync(args, cancellationToken);
-            if (contextResult?.SptPath is null)
+            if (contextResult?.SptPath is null || contextResult.IsInvalidSptInstallation)
             {
                 return ExitCodes.InvalidPath;
             }

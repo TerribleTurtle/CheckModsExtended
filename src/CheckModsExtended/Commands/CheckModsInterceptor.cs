@@ -34,6 +34,7 @@ public sealed class CheckModsInterceptor : ICommandInterceptor
         {
             _runtimeConfig.IsHeadless = globalSettings.NoPrompt;
             _runtimeConfig.IsVerbose = globalSettings.Verbose;
+            _runtimeConfig.IsDebug = globalSettings.Debug;
             _runtimeConfig.Format = globalSettings.Format;
 
             // Implicit headless mode side-effect:

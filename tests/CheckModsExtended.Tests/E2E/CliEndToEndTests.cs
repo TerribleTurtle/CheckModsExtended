@@ -339,13 +339,16 @@ public sealed class CliEndToEndTests
     [Fact]
     public async Task Program_main_when_update_format_is_json_outputs_pure_valid_json()
     {
+        var server = WireMockServer.Start();
         var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         var sptRoot = Path.Combine(tempDir, "SPT");
         var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        var originalForgeApiUrl = Environment.GetEnvironmentVariable("ForgeApiOptions__BaseUrl");
         Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
 
         try
         {
+            Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", server.Urls[0] + "/");
             Directory.CreateDirectory(tempDir);
             var fakeModDir = Path.Combine(sptRoot, "user", "mods", "FakeMod");
             Directory.CreateDirectory(fakeModDir);
@@ -360,7 +363,37 @@ public sealed class CliEndToEndTests
                 """
             );
             File.WriteAllText(Path.Combine(sptRoot, "SPTarkov.Server.Core.dll"), "dummy");
-            File.WriteAllText(Path.Combine(sptRoot, ".spt_version_test"), "3.8.0");
+            File.WriteAllText(Path.Combine(sptRoot, ".spt_version_test"), "4.1.6");
+
+            server
+                .Given(Request.Create().WithPath("/spt/versions").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "version": "4.1.6",
+                                  "version_major": 4,
+                                  "version_minor": 1,
+                                  "version_patch": 6,
+                                  "version_labels": "",
+                                  "mod_count": 1
+                                }
+                              ]
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods").UsingGet())
+                .RespondWith(Response.Create().WithStatusCode(200).WithBody("""{"success": true, "data": []}"""));
 
             var originalAnsiConsole = Spectre.Console.AnsiConsole.Console;
             var testConsole = new Spectre.Console.Testing.TestConsole();
@@ -389,6 +422,293 @@ public sealed class CliEndToEndTests
         }
         finally
         {
+            server.Stop();
+            server.Dispose();
+            Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", originalForgeApiUrl);
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Program_main_when_existing_directory_has_no_spt_executable_returns_invalid_path_exit_code()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var exitCode = await Program.Main(["cli", tempDir, "-y"]);
+            Assert.Equal(ExitCodes.InvalidPath, exitCode);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Program_main_when_spt_41_runtime_layout_and_fail_on_outdated_returns_updates_available_exit_code()
+    {
+        var server = WireMockServer.Start();
+        var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var gameRoot = Path.Combine(tempDir, "SPTnewer");
+        var sptRuntime = Path.Combine(gameRoot, "SPT_Runtime");
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        var originalForgeApiUrl = Environment.GetEnvironmentVariable("ForgeApiOptions__BaseUrl");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", server.Urls[0] + "/");
+            Directory.CreateDirectory(Path.Combine(gameRoot, "BepInEx", "plugins"));
+            var fakeModDir = Path.Combine(sptRuntime, "user", "mods", "FakeMod");
+            Directory.CreateDirectory(fakeModDir);
+            File.WriteAllText(
+                Path.Combine(fakeModDir, "package.json"),
+                """
+                {
+                  "name": "FakeMod",
+                  "version": "1.0.0",
+                  "author": "FakeAuthor"
+                }
+                """
+            );
+            File.WriteAllText(Path.Combine(sptRuntime, "SPT.Server.exe"), "dummy");
+            File.WriteAllText(Path.Combine(sptRuntime, ".spt_version_test"), "4.1.6");
+
+            server
+                .Given(Request.Create().WithPath("/spt/versions").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "version": "4.1.6",
+                                  "version_major": 4,
+                                  "version_minor": 1,
+                                  "version_patch": 6,
+                                  "version_labels": "",
+                                  "mod_count": 1
+                                }
+                              ]
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "name": "FakeMod",
+                                  "slug": "fakemod",
+                                  "downloads": 0,
+                                  "owner": {
+                                    "id": 1,
+                                    "name": "FakeAuthor"
+                                  },
+                                  "versions": [
+                                    {
+                                      "id": 1,
+                                      "mod_id": 1,
+                                      "version": "1.0.0",
+                                      "spt_version_constraint": "~4.1.0"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods/updates").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "updates": [
+                                  {
+                                    "current_version": { "mod_id": 1, "version": "1.0.0" },
+                                    "recommended_version": { "mod_id": 1, "version": "1.0.1", "link": "https://example.com/FakeMod.zip" }
+                                  }
+                                ]
+                              }
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods/dependencies").UsingGet())
+                .RespondWith(Response.Create().WithStatusCode(200).WithBody("""{"success": true, "data": []}"""));
+
+            var exitCode = await Program.Main(["cli", gameRoot, "-y", "--fail-on", "outdated"]);
+            Assert.Equal(ExitCodes.UpdatesAvailable, exitCode);
+        }
+        finally
+        {
+            server.Stop();
+            server.Dispose();
+            Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", originalForgeApiUrl);
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Program_main_when_spt_40_mod_is_incompatible_with_spt_41_returns_incompatible_exit_code()
+    {
+        var server = WireMockServer.Start();
+        var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var gameRoot = Path.Combine(tempDir, "SPTnewer");
+        var sptRuntime = Path.Combine(gameRoot, "SPT_Runtime");
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        var originalForgeApiUrl = Environment.GetEnvironmentVariable("ForgeApiOptions__BaseUrl");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", server.Urls[0] + "/");
+            Directory.CreateDirectory(Path.Combine(gameRoot, "BepInEx", "plugins"));
+            var fakeModDir = Path.Combine(sptRuntime, "user", "mods", "FakeMod");
+            Directory.CreateDirectory(fakeModDir);
+            File.WriteAllText(
+                Path.Combine(fakeModDir, "package.json"),
+                """
+                {
+                  "name": "FakeMod",
+                  "version": "1.0.0.0",
+                  "author": "FakeAuthor"
+                }
+                """
+            );
+            File.WriteAllText(Path.Combine(sptRuntime, "SPT.Server.exe"), "dummy");
+            File.WriteAllText(Path.Combine(sptRuntime, ".spt_version_test"), "4.1.6");
+
+            server
+                .Given(Request.Create().WithPath("/spt/versions").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "version": "4.1.6",
+                                  "version_major": 4,
+                                  "version_minor": 1,
+                                  "version_patch": 6,
+                                  "version_labels": "",
+                                  "mod_count": 1
+                                }
+                              ]
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "name": "FakeMod",
+                                  "slug": "fakemod",
+                                  "downloads": 0,
+                                  "owner": {
+                                    "id": 1,
+                                    "name": "FakeAuthor"
+                                  },
+                                  "versions": [
+                                    {
+                                      "id": 1,
+                                      "mod_id": 1,
+                                      "version": "1.0.0",
+                                      "spt_version_constraint": "~4.0.0"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods/updates").UsingGet())
+                .RespondWith(Response.Create().WithStatusCode(200).WithBody("""{"success": true, "data": {}}"""));
+
+            server
+                .Given(Request.Create().WithPath("/mods/dependencies").UsingGet())
+                .RespondWith(Response.Create().WithStatusCode(200).WithBody("""{"success": true, "data": []}"""));
+
+            var exitCode = await Program.Main(["cli", gameRoot, "-y", "--fail-on", "incompatible"]);
+            Assert.Equal(ExitCodes.IncompatibleMods, exitCode);
+        }
+        finally
+        {
+            server.Stop();
+            server.Dispose();
+            Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", originalForgeApiUrl);
             Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
             if (Directory.Exists(tempDir))
             {

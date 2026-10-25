@@ -44,23 +44,24 @@ public sealed class LicenseCommand : AsyncCommand<LicenseCommand.Settings>
     internal static Task<int> ExecuteInternalAsync(
         CommandContext context,
         Settings settings,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Assembly? assembly = null
     )
     {
-        var assembly = Assembly.GetExecutingAssembly();
+        assembly ??= Assembly.GetExecutingAssembly();
         var resourceName = "CheckModsExtended.LICENSE";
 
         using Stream? stream = assembly.GetManifestResourceStream(resourceName);
         if (stream == null)
         {
             AnsiConsole.MarkupLine("[red]Error: LICENSE file not found in assembly.[/]");
-            return Task.FromResult(1);
+            return Task.FromResult(ExitCodes.Error);
         }
 
         using StreamReader reader = new StreamReader(stream);
         var licenseText = reader.ReadToEnd();
         AnsiConsole.WriteLine(licenseText);
 
-        return Task.FromResult(0);
+        return Task.FromResult(ExitCodes.Success);
     }
 }

@@ -263,14 +263,14 @@ public sealed class ModInstallerService(
 
                 if (options.CreateBackup && backupEntry is not null)
                 {
-                    await backupService.RestoreBackupAsync(backupEntry, sptPath, cancellationToken);
+                    var restoreResult = await backupService.RestoreBackupAsync(backupEntry, sptPath, cancellationToken);
                     return new ModInstallResult(
                         mod.DisplayName,
                         mod.Api.ApiModId,
                         mod.Local.LocalVersion,
                         mod.Update.LatestVersion ?? string.Empty,
                         Success: false,
-                        RolledBack: true,
+                        RolledBack: restoreResult.IsT0,
                         AuthorUnbumpedVersionWarning: false,
                         ErrorMessage: "Mod was not detected by scanner after installation and was rolled back.",
                         BackupPath: backupPath,
@@ -297,8 +297,7 @@ public sealed class ModInstallerService(
             {
                 var expectedVer = mod.Update.LatestVersion.Trim();
                 bool anyMatchedExpectedVersion = detectedMods.Any(d =>
-                    d.Local.LocalVersion.Trim().Equals(expectedVer, StringComparison.OrdinalIgnoreCase)
-                    || SemVer.AreVersionsEquivalent(d.Local.LocalVersion.Trim(), expectedVer)
+                    SemVer.AreVersionsEquivalent(d.Local.LocalVersion, expectedVer)
                 );
 
                 if (!anyMatchedExpectedVersion)
@@ -332,14 +331,18 @@ public sealed class ModInstallerService(
             {
                 try
                 {
-                    await backupService.RestoreBackupAsync(backupEntry, sptPath, CancellationToken.None);
+                    var restoreResult = await backupService.RestoreBackupAsync(
+                        backupEntry,
+                        sptPath,
+                        CancellationToken.None
+                    );
                     return new ModInstallResult(
                         mod.DisplayName,
                         mod.Api.ApiModId,
                         mod.Local.LocalVersion,
                         mod.Update.LatestVersion ?? string.Empty,
                         Success: false,
-                        RolledBack: true,
+                        RolledBack: restoreResult.IsT0,
                         AuthorUnbumpedVersionWarning: false,
                         ErrorMessage: ex.Message,
                         BackupPath: backupPath,
@@ -570,7 +573,28 @@ public sealed class ModInstallerService(
         if (File.Exists(fullPath))
         {
             relativePaths.Add(Path.GetRelativePath(sptPath, fullPath));
-            if (Path.GetFileName(fullPath).Equals("package.json", StringComparison.OrdinalIgnoreCase))
+
+            var serverModsRoot =
+                Path.GetFullPath(Path.Combine(sptPath, "user", "mods"))
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+            if (fullPath.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                var rel = fullPath.Substring(serverModsRoot.Length);
+                var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
+                {
+                    var modDir = Path.Combine(sptPath, "user", "mods", segments[0]);
+                    if (Directory.Exists(modDir))
+                    {
+                        foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories))
+                        {
+                            relativePaths.Add(Path.GetRelativePath(sptPath, file));
+                        }
+                    }
+                }
+            }
+            else if (Path.GetFileName(fullPath).Equals("package.json", StringComparison.OrdinalIgnoreCase))
             {
                 var dir = Path.GetDirectoryName(fullPath);
                 if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))

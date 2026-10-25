@@ -39,10 +39,9 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         }
 
         var clientRoot = ResolveClientRoot(sptPath);
-        var isSptSubfolder = Path.GetFileName(
-                sptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            )
-            .Equals("SPT", StringComparison.OrdinalIgnoreCase);
+        var isSptSubfolder = IsSptServerSubfolderName(
+            Path.GetFileName(sptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        );
 
         var rawActions = new List<PlannedFileAction>();
 
@@ -50,10 +49,19 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         bool hasBepInEx = Directory.Exists(Path.Combine(effectiveDir, "BepInEx"));
         bool hasUser = Directory.Exists(Path.Combine(effectiveDir, "user"));
         bool hasSpt =
-            Directory.Exists(Path.Combine(effectiveDir, "SPT"))
-            && (
-                Directory.Exists(Path.Combine(effectiveDir, "SPT", "user"))
-                || Directory.Exists(Path.Combine(effectiveDir, "SPT", "BepInEx"))
+            (
+                Directory.Exists(Path.Combine(effectiveDir, "SPT"))
+                && (
+                    Directory.Exists(Path.Combine(effectiveDir, "SPT", "user"))
+                    || Directory.Exists(Path.Combine(effectiveDir, "SPT", "BepInEx"))
+                )
+            )
+            || (
+                Directory.Exists(Path.Combine(effectiveDir, "SPT_Runtime"))
+                && (
+                    Directory.Exists(Path.Combine(effectiveDir, "SPT_Runtime", "user"))
+                    || Directory.Exists(Path.Combine(effectiveDir, "SPT_Runtime", "BepInEx"))
+                )
             );
 
         if (hasBepInEx || hasUser || hasSpt)
@@ -68,6 +76,13 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                     if (isSptSubfolder || !Directory.Exists(Path.Combine(sptPath, "SPT")))
                     {
                         normalizedRel = normalizedRel.Substring(4);
+                    }
+                }
+                else if (normalizedRel.StartsWith("SPT_Runtime/", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (isSptSubfolder || !Directory.Exists(Path.Combine(sptPath, "SPT_Runtime")))
+                    {
+                        normalizedRel = normalizedRel.Substring("SPT_Runtime/".Length);
                     }
                 }
 
@@ -90,6 +105,11 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 }
                 else
                 {
+                    if (!normalizedRel.Contains('/') && IsNoiseFile(normalizedRel))
+                    {
+                        continue;
+                    }
+
                     isServerComponent = mod.Local.IsServerMod;
                     targetAbsolutePath = Path.GetFullPath(
                         Path.Combine(sptPath, normalizedRel.Replace('/', Path.DirectorySeparatorChar))
@@ -216,19 +236,20 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
             var files = Directory.GetFiles(effectiveDir);
             var dirs = Directory.GetDirectories(effectiveDir);
 
-            if (files.Length > 0)
-            {
-                break;
-            }
-
             if (dirs.Length == 1)
             {
                 var dirName = Path.GetFileName(dirs[0]);
                 if (
                     dirName.Equals("BepInEx", StringComparison.OrdinalIgnoreCase)
                     || dirName.Equals("user", StringComparison.OrdinalIgnoreCase)
-                    || dirName.Equals("SPT", StringComparison.OrdinalIgnoreCase)
+                    || IsSptServerSubfolderName(dirName)
                 )
+                {
+                    break;
+                }
+
+                var significantFiles = files.Where(f => !IsNoiseFile(f)).ToArray();
+                if (significantFiles.Length > 0)
                 {
                     break;
                 }
@@ -246,23 +267,75 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
     private static string ResolveClientRoot(string sptPath)
     {
-        var sptFolderName = Path.GetFileName(
-            sptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-        );
+        var trimmed = sptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var sptFolderName = Path.GetFileName(trimmed);
 
-        if (sptFolderName.Equals("SPT", StringComparison.OrdinalIgnoreCase))
+        if (IsSptServerSubfolderName(sptFolderName) || !Directory.Exists(Path.Combine(trimmed, "BepInEx")))
         {
-            var parentDir = Path.GetDirectoryName(
-                sptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            );
+            var parentDir = Path.GetDirectoryName(trimmed);
 
-            if (parentDir != null && Directory.Exists(Path.Combine(parentDir, "BepInEx")))
+            if (
+                !string.IsNullOrEmpty(parentDir)
+                && (
+                    Directory.Exists(Path.Combine(parentDir, "BepInEx"))
+                    || File.Exists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
+                )
+            )
             {
                 return parentDir;
             }
         }
 
         return sptPath;
+    }
+
+    /// <summary>
+    /// Determines whether the specified directory name represents an SPT server subfolder (e.g. "SPT" or "SPT_Runtime").
+    /// </summary>
+    public static bool IsSptServerSubfolderName(string name)
+    {
+        return name.Equals("SPT", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("SPT_Runtime", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Determines whether a file is a non-mod root noise file (e.g. README, LICENSE, CHANGELOG, .DS_Store, Thumbs.db, *.md, *.txt).
+    /// </summary>
+    public static bool IsNoiseFile(string pathOrName)
+    {
+        var fileName = Path.GetFileName(pathOrName);
+        if (string.IsNullOrEmpty(fileName))
+        {
+            return false;
+        }
+
+        if (
+            fileName.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return true;
+        }
+
+        if (
+            fileName.StartsWith("README", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("LICENSE", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("CHANGELOG", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return true;
+        }
+
+        var ext = Path.GetExtension(fileName);
+        if (
+            ext.Equals(".md", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".txt", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static bool IsDirectServerModLayout(string effectiveDir, Mod mod, string[] allStagedFiles)

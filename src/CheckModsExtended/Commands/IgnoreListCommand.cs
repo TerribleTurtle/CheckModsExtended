@@ -21,10 +21,10 @@ public sealed class IgnoreListCommand : AsyncCommand<IgnoreListCommand.Settings>
     public sealed class Settings : GlobalSettings
     {
         /// <summary>
-        /// Gets or sets the source filter (e.g., user, community).
+        /// Gets or sets the source filter (e.g., user, remote, community).
         /// </summary>
         [CommandOption("--source|-s|--status <SOURCE>")]
-        [Description("Filter by source (e.g., user, community)")]
+        [Description("Filter by source (e.g., user, remote, community)")]
         public string? Source { get; set; }
 
         /// <summary>

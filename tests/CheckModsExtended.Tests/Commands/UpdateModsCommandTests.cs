@@ -81,6 +81,35 @@ public sealed class UpdateModsCommandTests
         Assert.NotNull(rollbackCmd);
     }
 
+    /// <summary>
+    /// Verifies that when the SPT installation is invalid, InvalidPath exit code is returned.
+    /// </summary>
+    [Fact]
+    public async Task Execute_async_when_spt_installation_invalid_returns_invalid_path()
+    {
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = @"C:\Games\SPT",
+                IsInvalidSptInstallation = true,
+                Mods = [],
+            },
+        };
+        var installer = new FakeModInstallerService();
+        var command = new UpdateModsCommand(orchestrator, installer);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new UpdateModsCommand.Settings { SptPath = @"C:\Games\SPT" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.InvalidPath, exitCode);
+        Assert.Empty(installer.Calls);
+    }
+
     [Fact]
     public async Task Execute_async_when_path_invalid_returns_invalid_path()
     {

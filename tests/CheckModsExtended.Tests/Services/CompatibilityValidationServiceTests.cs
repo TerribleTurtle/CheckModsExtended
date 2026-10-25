@@ -127,4 +127,43 @@ public sealed class CompatibilityValidationServiceTests
         Assert.False(mod.Update.IsLocalSptIncompatible);
         Assert.Contains(result.ValidationEvents, w => w.Contains("invalid version constraint"));
     }
+
+    [Fact]
+    public void Checkmodversioncompatibility_matches_semver_equivalent_installed_version()
+    {
+        // Arrange
+        var sptVersion = new Version("3.9.0");
+        var mod = ModFixture.CreateServerMod("test", "TestMod");
+        // Local version has leading 'v'
+        mod = mod with
+        {
+            Local = mod.Local with { LocalVersion = "v1.0.0" },
+        };
+
+        var apiResult = new ModSearchResult(
+            1,
+            null,
+            "Test Mod",
+            "test-mod",
+            null,
+            null,
+            0,
+            null,
+            "url",
+            new ModAuthor(1, "Author", null),
+            [
+                new ModVersion(1, null, "1.0.0", null, "url", "~3.8.0", null, 0, null, null, null),
+                new ModVersion(2, null, "2.0.0", null, "url", "~3.9.0", null, 0, null, null, null),
+            ]
+        );
+        mod = mod.WithApiMatch(apiResult);
+
+        // Act
+        var result = _sut.CheckModVersionCompatibility([mod], sptVersion);
+        mod = result.UpdatedMods[0];
+
+        // Assert
+        Assert.True(mod.Update.IsLocalSptIncompatible);
+        Assert.Equal("2.0.0", mod.Update.CompatibleVersionString);
+    }
 }

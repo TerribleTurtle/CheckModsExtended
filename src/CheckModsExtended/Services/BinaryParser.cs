@@ -109,7 +109,7 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
         using var stream = fileSystem.Open(dllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var module = ModuleDefinition.ReadModule(stream);
 
-        var metadataType = module.Types.FirstOrDefault(t => t.BaseType?.Name == "AbstractModMetadata" && !t.IsAbstract);
+        var metadataType = module.Types.FirstOrDefault(t => !t.IsAbstract && InheritsFrom(t, "AbstractModMetadata"));
 
         if (metadataType is null)
         {
@@ -119,13 +119,126 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
         var modGuid = GetStringProperty(metadataType, "ModGuid");
         var name = GetStringProperty(metadataType, "Name");
         var author = GetStringProperty(metadataType, "Author");
-        var modVersion = GetStringProperty(metadataType, "Version");
+        var modVersion = GetStringProperty(metadataType, "Version") ?? GetSemanticVersionProperty(metadataType);
         var sptVersion = GetStringProperty(metadataType, "SptVersion");
         var modUrl = GetStringProperty(metadataType, "Url");
 
         var version = modVersion ?? GetAssemblyVersion(module);
 
         return new ServerModBinaryInfo(modGuid, name, author, version, sptVersion, modUrl);
+    }
+
+    private static bool InheritsFrom(TypeDefinition type, string baseTypeName)
+    {
+        var current = type.BaseType;
+        while (current is not null)
+        {
+            if (current.Name == baseTypeName)
+            {
+                return true;
+            }
+
+            try
+            {
+                var resolved = current.Resolve();
+                current = resolved?.BaseType;
+            }
+            catch
+            {
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? GetSemanticVersionProperty(TypeDefinition type)
+    {
+        var current = type;
+        while (current is not null)
+        {
+            var getter = current.Methods.FirstOrDefault(m => m.Name == "get_Version");
+            if (getter?.HasBody == true)
+            {
+                var v = ExtractVersionFromInstructions(getter.Body.Instructions);
+                if (v is not null)
+                {
+                    return v;
+                }
+            }
+
+            foreach (var ctor in current.Methods.Where(m => m.IsConstructor && !m.IsStatic && m.HasBody))
+            {
+                var v = ExtractVersionFromInstructions(ctor.Body.Instructions);
+                if (v is not null)
+                {
+                    return v;
+                }
+            }
+
+            try
+            {
+                current = current.BaseType?.Resolve();
+            }
+            catch
+            {
+                break;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ExtractVersionFromInstructions(
+        Mono.Collections.Generic.Collection<Mono.Cecil.Cil.Instruction> instructions
+    )
+    {
+        for (int i = 0; i < instructions.Count; i++)
+        {
+            var instruction = instructions[i];
+            if (
+                instruction.OpCode.Code == Mono.Cecil.Cil.Code.Newobj
+                && instruction.Operand is MethodReference methodRef
+                && methodRef.DeclaringType.Name == "Version"
+                && methodRef.Name == ".ctor"
+                && methodRef.Parameters.Count == 3
+            )
+            {
+                if (i >= 3)
+                {
+                    var major = GetLdcI4Value(instructions[i - 3]);
+                    var minor = GetLdcI4Value(instructions[i - 2]);
+                    var patch = GetLdcI4Value(instructions[i - 1]);
+
+                    if (major.HasValue && minor.HasValue && patch.HasValue)
+                    {
+                        return $"{major.Value}.{minor.Value}.{patch.Value}";
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static int? GetLdcI4Value(Mono.Cecil.Cil.Instruction instruction)
+    {
+        return instruction.OpCode.Code switch
+        {
+            Mono.Cecil.Cil.Code.Ldc_I4_0 => 0,
+            Mono.Cecil.Cil.Code.Ldc_I4_1 => 1,
+            Mono.Cecil.Cil.Code.Ldc_I4_2 => 2,
+            Mono.Cecil.Cil.Code.Ldc_I4_3 => 3,
+            Mono.Cecil.Cil.Code.Ldc_I4_4 => 4,
+            Mono.Cecil.Cil.Code.Ldc_I4_5 => 5,
+            Mono.Cecil.Cil.Code.Ldc_I4_6 => 6,
+            Mono.Cecil.Cil.Code.Ldc_I4_7 => 7,
+            Mono.Cecil.Cil.Code.Ldc_I4_8 => 8,
+            Mono.Cecil.Cil.Code.Ldc_I4_M1 => -1,
+            Mono.Cecil.Cil.Code.Ldc_I4_S => Convert.ToInt32(instruction.Operand),
+            Mono.Cecil.Cil.Code.Ldc_I4 => Convert.ToInt32(instruction.Operand),
+            _ => null,
+        };
     }
 
     private static string? GetStringProperty(TypeDefinition type, string propertyName)

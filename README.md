@@ -30,7 +30,7 @@ For a detailed list of architectural changes and features introduced in this for
 
 ## Requirements
 
-- A valid SPT 4.0+ installation
+- A valid SPT 4.0 or 4.1+ installation (supports both `<GameRoot>/SPT` and SPT 4.1 `<GameRoot>/SPT_Runtime` split layouts)
 - .NET 10.0 SDK (only required when building from source; standalone release binaries are Native AOT compiled)
 
 ## Installation
@@ -57,6 +57,8 @@ The **Web Manager GUI** is the default execution mode. Double-click the executab
 ```bash
 # Windows
 CheckModsExtended-win-x64.exe
+# Or explicitly specify the GUI mode with a custom SPT directory:
+CheckModsExtended-win-x64.exe gui "/path/to/spt"
 
 # Linux
 ./CheckModsExtended-linux-x64
@@ -140,7 +142,7 @@ The application supports additional commands for specific tasks:
   CheckModsExtended-win-x64.exe ignore list
   ```
   Options:
-  - `--source <SOURCE>` (or `-s`, `--status <SOURCE>`): Filter by source (`User` or `Remote`)
+  - `--source <SOURCE>` (or `-s`, `--status <SOURCE>`): Filter by source (`User`, `Remote`, or `Community`)
   - `--sort <SORT>`: Sort by field (`id`, `name`, `localversion`, `ignoredversion`, `source`)
   - `-l`, `--limit <LIMIT>`: Limit the number of results
   - `--search <SEARCH>`: Search by name or API mod ID
@@ -176,8 +178,8 @@ The application supports additional commands for specific tasks:
 
 **Exit Codes:**
 - `0`: Execution succeeded.
-- `1`: Invalid SPT installation path.
-- `2`: Unhandled error or failed update/rollback operation.
+- `1`: Invalid SPT installation path or unrecognized SPT version.
+- `2`: Unhandled error or failed update/rollback/diagnostic operation.
 - `4`: Incompatible mods or missing/conflicting dependencies detected (when `--fail-on incompatible` or `--fail-on outdated` is specified).
 - `5`: Available mod updates detected (when `--fail-on outdated` is specified).
 
@@ -214,7 +216,7 @@ CheckModsExtended keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows
 > **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTP GET request to that URL to fetch suppressed updates. You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
 
 ### Supported Mod Formats
-- **Server Mods**: SPT mods with `AbstractModMetadata` (including `.dll` files in subdirectories) or `package.json` in `SPT/user/mods`
+- **Server Mods**: SPT mods with `AbstractModMetadata` (including `.dll` files in subdirectories) or `package.json` in `SPT/user/mods` (SPT 4.0) or `SPT_Runtime/user/mods` (SPT 4.1)
 - **Client Mods**: BepInEx plugins with `BepInPlugin` attribute in `BepInEx/plugins`
 
 ## Issues & Feedback

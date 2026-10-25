@@ -322,10 +322,19 @@ public sealed class ModBackupService(
         var trimmed = fullSptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var folderName = Path.GetFileName(trimmed);
 
-        if (string.Equals(folderName, "SPT", StringComparison.OrdinalIgnoreCase))
+        if (
+            ArchiveLayoutAnalyzer.IsSptServerSubfolderName(folderName)
+            || !fileSystem.DirectoryExists(Path.Combine(trimmed, "BepInEx"))
+        )
         {
             var parentDir = Path.GetDirectoryName(trimmed);
-            if (!string.IsNullOrEmpty(parentDir) && fileSystem.DirectoryExists(Path.Combine(parentDir, "BepInEx")))
+            if (
+                !string.IsNullOrEmpty(parentDir)
+                && (
+                    fileSystem.DirectoryExists(Path.Combine(parentDir, "BepInEx"))
+                    || fileSystem.FileExists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
+                )
+            )
             {
                 return parentDir;
             }

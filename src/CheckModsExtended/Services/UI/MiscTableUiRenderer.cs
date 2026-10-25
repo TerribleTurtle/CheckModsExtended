@@ -75,8 +75,10 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
         var sourceFilter = options?.Source ?? options?.Status;
         if (!string.IsNullOrWhiteSpace(sourceFilter))
         {
+            var isCommunity = sourceFilter.Equals("community", StringComparison.OrdinalIgnoreCase);
             filtered = filtered.Where(i =>
-                i.Source.ToString().Equals(sourceFilter, StringComparison.OrdinalIgnoreCase)
+                (isCommunity && i.Source == IgnoreSource.Remote)
+                || i.Source.ToString().Equals(sourceFilter, StringComparison.OrdinalIgnoreCase)
             );
         }
 

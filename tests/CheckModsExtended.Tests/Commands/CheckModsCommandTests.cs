@@ -100,6 +100,107 @@ public class CheckModsCommandTests
         Assert.Equal(ExitCodes.LaunchWebGui, exitCode);
     }
 
+    /// <summary>
+    /// Verifies that when the SPT installation is invalid, InvalidPath exit code is returned.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_When_IsInvalidSptInstallation_returns_invalid_path_exit_code()
+    {
+        // Arrange
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            IsInvalidSptInstallation = true,
+            Mods = new List<Mod>(),
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow();
+        var fakeScanCache = new FakePluginScanCache();
+        var fakeCacheManager = new FakeCacheManager();
+
+        var command = new CheckModsCommand(fakeOrchestrator, fakeWorkflow, fakeScanCache, fakeCacheManager);
+        var settings = new CheckModsCommand.Settings();
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ExitCodes.InvalidPath, exitCode);
+    }
+
+    /// <summary>
+    /// Verifies that DetermineIsHeadless returns true when output is redirected.
+    /// </summary>
+    [Fact]
+    public void DetermineIsHeadless_When_OutputRedirected_ReturnsTrue()
+    {
+        var originalOut = Console.Out;
+        try
+        {
+            using var sw = new System.IO.StringWriter();
+            Console.SetOut(sw);
+            Assert.True(Console.IsOutputRedirected);
+
+            var isHeadless = Program.DetermineIsHeadless(new RuntimeConfig(), []);
+            Assert.True(isHeadless);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that DetermineIsHeadless returns true when args contain --no-prompt or -y.
+    /// </summary>
+    [Fact]
+    public void DetermineIsHeadless_When_NoPromptArg_ReturnsTrue()
+    {
+        Assert.True(Program.DetermineIsHeadless(new RuntimeConfig(), ["--no-prompt"]));
+        Assert.True(Program.DetermineIsHeadless(new RuntimeConfig(), ["-y"]));
+    }
+
+    /// <summary>
+    /// Verifies that DetermineIsHeadless returns true when RuntimeConfig.IsHeadless is set.
+    /// </summary>
+    [Fact]
+    public void DetermineIsHeadless_When_RuntimeConfigIsHeadless_ReturnsTrue()
+    {
+        var config = new RuntimeConfig { IsHeadless = true };
+        Assert.True(Program.DetermineIsHeadless(config, []));
+    }
+
+    /// <summary>
+    /// Verifies that CheckModsInterceptor copies Debug setting to RuntimeConfig.
+    /// </summary>
+    [Fact]
+    public void CheckModsInterceptor_Sets_IsDebug_FromGlobalSettings()
+    {
+        var runtimeConfig = new RuntimeConfig();
+        var interceptor = new CheckModsInterceptor(runtimeConfig);
+        var settings = new GlobalSettings { Debug = true };
+
+        interceptor.Intercept(null!, settings);
+
+        Assert.True(runtimeConfig.IsDebug);
+    }
+
+    /// <summary>
+    /// Verifies that CheckModsInterceptor sets IsHeadless for non-table format.
+    /// </summary>
+    [Fact]
+    public void CheckModsInterceptor_Sets_IsHeadless_ForNonTableFormat()
+    {
+        var runtimeConfig = new RuntimeConfig();
+        var interceptor = new CheckModsInterceptor(runtimeConfig);
+        var settings = new GlobalSettings { Format = "json" };
+
+        interceptor.Intercept(null!, settings);
+
+        Assert.True(runtimeConfig.IsHeadless);
+    }
+
     [Fact]
     public async Task ExecuteAsync_When_spt_path_is_null_returns_invalid_path_exit_code()
     {

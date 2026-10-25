@@ -400,11 +400,7 @@ public sealed class Program
                 }
             }
 
-            var isHeadless =
-                (runtimeConfig?.IsHeadless == true)
-                || Console.IsInputRedirected
-                || args.Contains("--no-prompt")
-                || args.Contains("-y");
+            var isHeadless = DetermineIsHeadless(runtimeConfig, args);
 
             if (
                 isTableOutput
@@ -439,5 +435,20 @@ public sealed class Program
         _wasCancelled = true;
         _cts?.Cancel();
         AnsiConsole.MarkupLine("[yellow]Cancellation requested. Shutting down gracefully...[/]");
+    }
+
+    /// <summary>
+    /// Determines whether headless execution should be used.
+    /// </summary>
+    /// <param name="runtimeConfig">The runtime configuration.</param>
+    /// <param name="args">The command line arguments.</param>
+    /// <returns><c>true</c> if headless mode should be used; otherwise, <c>false</c>.</returns>
+    internal static bool DetermineIsHeadless(RuntimeConfig? runtimeConfig, string[] args)
+    {
+        return (runtimeConfig?.IsHeadless == true)
+            || Console.IsInputRedirected
+            || Console.IsOutputRedirected
+            || args.Contains("--no-prompt")
+            || args.Contains("-y");
     }
 }

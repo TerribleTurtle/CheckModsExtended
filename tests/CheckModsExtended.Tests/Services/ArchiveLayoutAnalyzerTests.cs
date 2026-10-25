@@ -338,4 +338,164 @@ public sealed class ArchiveLayoutAnalyzerTests : IDisposable
             plan.TargetDirectoriesToClean
         );
     }
+
+    [Fact]
+    public void IsSptServerSubfolderName_ReturnsTrueForSptAndSptRuntime_CaseInsensitive()
+    {
+        Assert.True(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("SPT"));
+        Assert.True(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("spt"));
+        Assert.True(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("SPT_Runtime"));
+        Assert.True(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("spt_runtime"));
+        Assert.False(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("BepInEx"));
+        Assert.False(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("user"));
+        Assert.False(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("Client"));
+    }
+
+    [Fact]
+    public void IsNoiseFile_CorrectlyIdentifiesNoiseAndNonNoiseFiles()
+    {
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("README.md"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("README"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("readme_first.txt"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("LICENSE"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("license.txt"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("CHANGELOG.md"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile(".DS_Store"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("Thumbs.db"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("notes.txt"));
+        Assert.True(ArchiveLayoutAnalyzer.IsNoiseFile("doc.md"));
+
+        Assert.False(ArchiveLayoutAnalyzer.IsNoiseFile("package.json"));
+        Assert.False(ArchiveLayoutAnalyzer.IsNoiseFile("mod.dll"));
+        Assert.False(ArchiveLayoutAnalyzer.IsNoiseFile("mod.js"));
+        Assert.False(ArchiveLayoutAnalyzer.IsNoiseFile("config.json"));
+    }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_SptRuntimeSplitLayout_ResolvesClientRootToParentDirectory()
+    {
+        var gameRoot = Path.Combine(_testRoot, "GameWithSptRuntime");
+        var sptRuntimeDir = Path.Combine(gameRoot, "SPT_Runtime");
+        var bepInExDir = Path.Combine(gameRoot, "BepInEx");
+        Directory.CreateDirectory(sptRuntimeDir);
+        Directory.CreateDirectory(bepInExDir);
+
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "test-split-guid",
+                FilePath = "user\\mods\\SplitMod\\package.json",
+                PairedComponentPath = "BepInEx\\plugins\\SplitMod\\plugin.dll",
+                IsServerMod = true,
+                LocalName = "SplitMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiName = "SplitMod" },
+        };
+
+        var stagingServer = Path.Combine(_stagingDirectory, "user", "mods", "SplitMod");
+        var stagingClient = Path.Combine(_stagingDirectory, "BepInEx", "plugins", "SplitMod");
+        Directory.CreateDirectory(stagingServer);
+        Directory.CreateDirectory(stagingClient);
+
+        File.WriteAllText(Path.Combine(stagingServer, "package.json"), "{}");
+        File.WriteAllText(Path.Combine(stagingClient, "plugin.dll"), "bin");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, sptRuntimeDir, _stagingDirectory, "all");
+
+        Assert.True(result.IsT0);
+        var plan = result.AsT0;
+
+        var serverAction = Assert.Single(plan.Actions, a => a.IsServerComponent);
+        Assert.Equal(
+            Path.Combine(sptRuntimeDir, "user", "mods", "SplitMod", "package.json"),
+            serverAction.TargetAbsolutePath
+        );
+
+        var clientAction = Assert.Single(plan.Actions, a => !a.IsServerComponent);
+        Assert.Equal(
+            Path.Combine(gameRoot, "BepInEx", "plugins", "SplitMod", "plugin.dll"),
+            clientAction.TargetAbsolutePath
+        );
+    }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_SptRuntimePrefixInArchive_StripsPrefixAndDeploysCorrectly()
+    {
+        var gameRoot = Path.Combine(_testRoot, "GameForPrefix");
+        var sptRuntimeDir = Path.Combine(gameRoot, "SPT_Runtime");
+        var bepInExDir = Path.Combine(gameRoot, "BepInEx");
+        Directory.CreateDirectory(sptRuntimeDir);
+        Directory.CreateDirectory(bepInExDir);
+
+        var mod = CreateServerMod("RuntimePrefixedMod");
+
+        var stagedModDir = Path.Combine(_stagingDirectory, "SPT_Runtime", "user", "mods", "RuntimePrefixedMod");
+        Directory.CreateDirectory(stagedModDir);
+        File.WriteAllText(Path.Combine(stagedModDir, "package.json"), "{}");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, sptRuntimeDir, _stagingDirectory);
+
+        Assert.True(result.IsT0);
+        var plan = result.AsT0;
+
+        var action = Assert.Single(plan.Actions);
+        Assert.Equal(
+            Path.Combine(sptRuntimeDir, "user", "mods", "RuntimePrefixedMod", "package.json"),
+            action.TargetAbsolutePath
+        );
+    }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_UnwrapsWrapperFolderWithRootNoiseFiles()
+    {
+        var mod = CreateServerMod("UnwrapNoiseMod");
+
+        var wrapperDir = Path.Combine(_stagingDirectory, "Release-Archive-v1.0.0");
+        var modUserDir = Path.Combine(wrapperDir, "user", "mods", "UnwrapNoiseMod");
+        Directory.CreateDirectory(modUserDir);
+
+        File.WriteAllText(Path.Combine(wrapperDir, "README.md"), "# Readme");
+        File.WriteAllText(Path.Combine(wrapperDir, "LICENSE.txt"), "MIT");
+        File.WriteAllText(Path.Combine(modUserDir, "package.json"), "{}");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, _sptDirectory, _stagingDirectory);
+
+        Assert.True(result.IsT0);
+        var plan = result.AsT0;
+
+        var action = Assert.Single(plan.Actions);
+        Assert.Equal(
+            Path.Combine(_sptDirectory, "user", "mods", "UnwrapNoiseMod", "package.json"),
+            action.TargetAbsolutePath
+        );
+    }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_FiltersOutRootNoiseFilesFromRootRelativeArchive()
+    {
+        var mod = CreateServerMod("RootNoiseMod");
+
+        var modUserDir = Path.Combine(_stagingDirectory, "user", "mods", "RootNoiseMod");
+        Directory.CreateDirectory(modUserDir);
+
+        File.WriteAllText(Path.Combine(_stagingDirectory, "README.md"), "# Readme");
+        File.WriteAllText(Path.Combine(_stagingDirectory, "LICENSE"), "MIT");
+        File.WriteAllText(Path.Combine(_stagingDirectory, "CHANGELOG.md"), "v1.0");
+        File.WriteAllText(Path.Combine(_stagingDirectory, ".DS_Store"), "binary");
+        File.WriteAllText(Path.Combine(modUserDir, "package.json"), "{}");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, _sptDirectory, _stagingDirectory);
+
+        Assert.True(result.IsT0);
+        var plan = result.AsT0;
+
+        var action = Assert.Single(plan.Actions);
+        Assert.Equal(
+            Path.Combine(_sptDirectory, "user", "mods", "RootNoiseMod", "package.json"),
+            action.TargetAbsolutePath
+        );
+    }
 }

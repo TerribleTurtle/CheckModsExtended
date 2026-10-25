@@ -382,4 +382,44 @@ public sealed class ModBackupServiceTests : IDisposable
         Assert.Equal("client-v1.5.4", await File.ReadAllTextAsync(clientDll));
         Assert.False(File.Exists(extraClientFile));
     }
+
+    [Fact]
+    public async Task RestoreBackupAsync_SplitSpt41RuntimeInstallation_RestoresClientFilesInParentBepInExAndCleansNewFiles()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("RuntimeMod", "1.0.0", 2001);
+
+        var nestedRuntimeDir = Path.Combine(_sptDirectory, "SPT_Runtime");
+        var serverModDir = Path.Combine(nestedRuntimeDir, "user", "mods", "RuntimeModServer");
+        var clientPluginDir = Path.Combine(_sptDirectory, "BepInEx", "plugins", "RuntimeModClient");
+
+        Directory.CreateDirectory(serverModDir);
+        Directory.CreateDirectory(clientPluginDir);
+
+        var serverDll = Path.Combine(serverModDir, "RuntimeModServer.dll");
+        var clientDll = Path.Combine(clientPluginDir, "RuntimeModClient.dll");
+
+        await File.WriteAllTextAsync(serverDll, "server-v1.0.0");
+        await File.WriteAllTextAsync(clientDll, "client-v1.0.0");
+
+        var relServerDll = Path.GetRelativePath(nestedRuntimeDir, serverDll);
+        var relClientDll = Path.GetRelativePath(nestedRuntimeDir, clientDll);
+
+        var backupResult = await service.CreateBackupAsync(mod, nestedRuntimeDir, [relServerDll, relClientDll]);
+        Assert.True(backupResult.IsT0);
+        var backup = backupResult.AsT0;
+
+        // Simulate update to 1.1.0 and a newly added file
+        await File.WriteAllTextAsync(serverDll, "server-v1.1.0");
+        await File.WriteAllTextAsync(clientDll, "client-v1.1.0");
+        var extraClientFile = Path.Combine(clientPluginDir, "new_extra.dll");
+        await File.WriteAllTextAsync(extraClientFile, "extra");
+
+        var restoreResult = await service.RestoreBackupAsync(backup, nestedRuntimeDir);
+        Assert.True(restoreResult.IsT0);
+
+        Assert.Equal("server-v1.0.0", await File.ReadAllTextAsync(serverDll));
+        Assert.Equal("client-v1.0.0", await File.ReadAllTextAsync(clientDll));
+        Assert.False(File.Exists(extraClientFile));
+    }
 }

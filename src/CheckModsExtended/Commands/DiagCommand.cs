@@ -53,7 +53,7 @@ public sealed class DiagCommand : AsyncCommand<GlobalSettings>
         catch (Exception ex) when (ex is System.IO.IOException or System.UnauthorizedAccessException)
         {
             AnsiConsole.MarkupLine($"[red]Failed to export logs: {ex.Message}[/]");
-            return 1;
+            return ExitCodes.Error;
         }
     }
 }

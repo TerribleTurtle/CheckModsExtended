@@ -45,6 +45,12 @@ public sealed class UpdateWorkflowContext
     public List<PendingConfirmation> PendingConfirmations { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets a value indicating whether the SPT installation is invalid.
+    /// Set when SPT version detection or validation fails.
+    /// </summary>
+    public bool IsInvalidSptInstallation { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the workflow is cancelled.
     /// Set by any step in the pipeline to gracefully halt further execution.
     /// </summary>

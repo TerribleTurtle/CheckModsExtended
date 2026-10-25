@@ -105,7 +105,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
         while (true)
         {
             var contextResult = await _orchestrator.RunPipelineAsync(args, cancellationToken);
-            if (contextResult?.SptPath is null)
+            if (contextResult?.SptPath is null || contextResult.IsInvalidSptInstallation)
             {
                 return ExitCodes.InvalidPath;
             }
@@ -220,7 +220,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
 
     private static bool HasIncompatibleIssues(Mod mod)
     {
-        if (mod.Update.UpdateStatus == UpdateStatus.Incompatible)
+        if (mod.Update.UpdateStatus == UpdateStatus.Incompatible || mod.Update.IsLocalSptIncompatible)
         {
             return true;
         }

@@ -533,6 +533,119 @@ public sealed class ModInstallerServiceTests : IDisposable
         Assert.False(pluginCache.TryGetPlugins(Path.Combine(_sptDir, "BepInEx", "plugins", "MyClientMod"), out _));
     }
 
+    [Fact]
+    public void CollectRelativePathsToBackup_IncludesAllFilesInsideUserModsDirectory_WhenServerModIsDll()
+    {
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "csharp-mod-guid",
+                FilePath = "user\\mods\\CSharpMod\\CSharpMod.dll",
+                IsServerMod = true,
+                LocalName = "CSharpMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiName = "CSharpMod" },
+        };
+
+        var modDir = Path.Combine(_sptDir, "user", "mods", "CSharpMod");
+        var subDir = Path.Combine(modDir, "sub");
+        Directory.CreateDirectory(subDir);
+
+        File.WriteAllText(Path.Combine(modDir, "CSharpMod.dll"), "dll");
+        File.WriteAllText(Path.Combine(modDir, "config.json"), "cfg");
+        File.WriteAllText(Path.Combine(subDir, "helper.dll"), "helper");
+
+        var plan = new ModUpdatePlan(mod, _sptDir, Actions: [], TargetDirectoriesToClean: []);
+
+        var relativePaths = ModInstallerService.CollectRelativePathsToBackup(mod, plan, _sptDir);
+
+        var normalized = new HashSet<string>(
+            relativePaths.Select(p => p.Replace('\\', '/')),
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        Assert.Contains("user/mods/CSharpMod/CSharpMod.dll", normalized);
+        Assert.Contains("user/mods/CSharpMod/config.json", normalized);
+        Assert.Contains("user/mods/CSharpMod/sub/helper.dll", normalized);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_SetsRolledBackFalse_WhenRestoreBackupFails()
+    {
+        var mod = CreateTestMod("RollbackFailureMod", "1.0.0", "1.1.0");
+        var modDir = Path.Combine(_sptDir, "user", "mods", "RollbackFailureMod");
+        Directory.CreateDirectory(modDir);
+
+        var zipSource = Path.Combine(_testRoot, "disappearing_fail_update.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string>
+            {
+                ["package.json"] = "{\"name\":\"RollbackFailureMod\",\"version\":\"1.1.0\"}",
+            }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService
+        {
+            RestoreBackupResult = new BackupRestoreError("RollbackFailureMod", "Backup archive not found at fake.zip"),
+        };
+        var scanner = new FakeModScannerService();
+        // Scanner returns empty list: mod disappeared!
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.False(result.Success);
+        Assert.False(result.RolledBack);
+        Assert.Equal(1, backupService.RestoreBackupCallCount);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_MatchesSemVerEquivalentLeadingV_WithoutAuthorUnbumpedWarning()
+    {
+        var zipPath = CreateZipArchive(
+            Path.Combine(_testRoot, "sem-equiv-v.zip"),
+            new Dictionary<string, string>
+            {
+                ["user/mods/LeadingVMod/package.json"] = "{\"name\":\"LeadingVMod\",\"version\":\"v1.2.0\"}",
+            }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipPath);
+        var backupService = new FakeModBackupService();
+        var scannerService = new FakeModScannerService();
+
+        var mod = CreateTestMod("LeadingVMod", "1.1.0", "1.2.0");
+        scannerService.ScannedMods.Add(CreateTestMod("LeadingVMod", "v1.2.0", "1.2.0"));
+
+        var service = new ModInstallerService(
+            downloader,
+            new ArchiveLayoutAnalyzer(),
+            backupService,
+            scannerService,
+            new FakeProcessRunner(),
+            Options.Create(new AppPaths { AppDataDirectory = _appDataDir })
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.True(result.Success);
+        Assert.False(result.AuthorUnbumpedVersionWarning);
+    }
+
     #region Hand-crafted Test Fakes
 
     private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null) : IModArchiveDownloader
@@ -592,6 +705,8 @@ public sealed class ModInstallerServiceTests : IDisposable
             return Task.FromResult<IReadOnlyList<ModBackupEntry>>([]);
         }
 
+        public OneOf<Success, BackupRestoreError> RestoreBackupResult { get; set; } = new Success();
+
         public Task<OneOf<Success, BackupRestoreError>> RestoreBackupAsync(
             ModBackupEntry backup,
             string sptPath,
@@ -599,7 +714,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         )
         {
             RestoreBackupCallCount++;
-            return Task.FromResult<OneOf<Success, BackupRestoreError>>(new Success());
+            return Task.FromResult(RestoreBackupResult);
         }
     }
 

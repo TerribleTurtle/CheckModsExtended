@@ -28,6 +28,7 @@ public sealed class ValidateSptVersionStep(
         if (context.SptVersion is null)
         {
             logger.LogWarning("SPT version validation failed, exiting");
+            context.IsInvalidSptInstallation = true;
             context.IsCancelled = true;
             return;
         }
