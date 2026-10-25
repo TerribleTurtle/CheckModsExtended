@@ -84,7 +84,9 @@ public sealed class PendingScanState : IPendingScanState
     {
         lock (_lock)
         {
-            var conf = _pendingConfirmations.FirstOrDefault(c => c.OriginalMod.Local.Guid == localGuid);
+            var conf = _pendingConfirmations.FirstOrDefault(c =>
+                string.Equals(c.OriginalMod.Local.Guid, localGuid, StringComparison.OrdinalIgnoreCase)
+            );
             if (conf != null)
             {
                 _pendingConfirmations.Remove(conf);
@@ -99,7 +101,9 @@ public sealed class PendingScanState : IPendingScanState
     {
         lock (_lock)
         {
-            confirmation = _pendingConfirmations.FirstOrDefault(c => c.OriginalMod.Local.Guid == localGuid);
+            confirmation = _pendingConfirmations.FirstOrDefault(c =>
+                string.Equals(c.OriginalMod.Local.Guid, localGuid, StringComparison.OrdinalIgnoreCase)
+            );
             return confirmation != null;
         }
     }
@@ -109,7 +113,9 @@ public sealed class PendingScanState : IPendingScanState
     {
         lock (_lock)
         {
-            var index = _mods.FindIndex(m => m.Local.Guid == mod.Local.Guid);
+            var index = _mods.FindIndex(m =>
+                string.Equals(m.Local.Guid, mod.Local.Guid, StringComparison.OrdinalIgnoreCase)
+            );
             if (index >= 0)
             {
                 _mods[index] = mod;

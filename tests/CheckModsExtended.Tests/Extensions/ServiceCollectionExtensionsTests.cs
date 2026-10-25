@@ -33,6 +33,7 @@ public sealed class ServiceCollectionExtensionsTests
         var sptVersionClient = serviceProvider.GetRequiredService<ISptVersionClient>();
         var modSearchClient = serviceProvider.GetRequiredService<IModSearchClient>();
         var modUpdateClient = serviceProvider.GetRequiredService<IModUpdateClient>();
+        var modDependencyService = serviceProvider.GetRequiredService<IModDependencyService>();
         var forgeApiClient = serviceProvider.GetRequiredService<IForgeApiClient>();
         var rateLimiter = serviceProvider.GetRequiredService<System.Threading.RateLimiting.TokenBucketRateLimiter>();
         var rateLimiter2 = serviceProvider.GetRequiredService<System.Threading.RateLimiting.TokenBucketRateLimiter>();
@@ -40,6 +41,7 @@ public sealed class ServiceCollectionExtensionsTests
         Assert.NotNull(sptVersionClient);
         Assert.NotNull(modSearchClient);
         Assert.NotNull(modUpdateClient);
+        Assert.NotNull(modDependencyService);
         Assert.NotNull(forgeApiClient);
         Assert.NotNull(rateLimiter);
         Assert.Same(rateLimiter, rateLimiter2);

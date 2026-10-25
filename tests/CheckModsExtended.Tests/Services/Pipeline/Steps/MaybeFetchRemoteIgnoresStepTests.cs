@@ -11,21 +11,6 @@ namespace CheckModsExtended.Tests.Services.Pipeline.Steps;
 
 public class MaybeFetchRemoteIgnoresStepTests
 {
-    private sealed class FakeOptionsSnapshot<T> : IOptionsSnapshot<T>
-        where T : class
-    {
-        private readonly T _value;
-
-        public FakeOptionsSnapshot(T value)
-        {
-            _value = value;
-        }
-
-        public T Value => _value;
-
-        public T Get(string? name) => _value;
-    }
-
     [Fact]
     public async Task ExecuteAsync_WhenConfigured_FetchesAndStores()
     {
@@ -33,7 +18,7 @@ public class MaybeFetchRemoteIgnoresStepTests
         var store = new FakeIgnoredUpdateStore();
         var reporter = new FakeModCheckReporter();
         var logger = new FakeLogger<MaybeFetchRemoteIgnoresStep>();
-        var options = new FakeOptionsSnapshot<IgnoredUpdateOptions>(new IgnoredUpdateOptions());
+        var options = Microsoft.Extensions.Options.Options.Create(new IgnoredUpdateOptions());
         var settingsService = new FakeSettingsService();
         var step = new MaybeFetchRemoteIgnoresStep(client, store, reporter, logger, options, settingsService);
 

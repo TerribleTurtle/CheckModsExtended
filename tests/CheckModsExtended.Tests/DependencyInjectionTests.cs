@@ -29,7 +29,6 @@ public sealed class DependencyInjectionTests
 
         // Emulate what WebManagerHost does to configure services
         services.AddCheckModsExtendedServices(configuration, runtimeConfig);
-        services.AddSingleton(runtimeConfig);
 
         // WebManagerHost adds logging, which services might depend on
         services.AddLogging();
@@ -39,6 +38,9 @@ public sealed class DependencyInjectionTests
         // Act & Assert - Ensure we can resolve critical orchestration and root services
         // If any dependencies are missing (e.g. IScanCacheService is required by IModScannerService),
         // GetRequiredService will throw an InvalidOperationException.
+
+        var resolvedRuntimeConfig = serviceProvider.GetRequiredService<RuntimeConfig>();
+        Assert.Same(runtimeConfig, resolvedRuntimeConfig);
 
         var orchestrator = serviceProvider.GetRequiredService<IUpdateWorkflowOrchestrator>();
         Assert.NotNull(orchestrator);
@@ -77,8 +79,12 @@ public sealed class DependencyInjectionTests
 
         var fileSystem = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IFileSystem>();
         Assert.NotNull(fileSystem);
+        var fileSystem2 = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IFileSystem>();
+        Assert.Same(fileSystem, fileSystem2);
 
         var processRunner = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IProcessRunner>();
         Assert.NotNull(processRunner);
+        var processRunner2 = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IProcessRunner>();
+        Assert.Same(processRunner, processRunner2);
     }
 }

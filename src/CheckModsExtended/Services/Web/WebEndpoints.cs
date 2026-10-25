@@ -25,6 +25,7 @@ namespace CheckModsExtended.Services.Web;
 public static class WebEndpoints
 {
     private static readonly SemaphoreSlim _statusLock = new(1, 1);
+    private static readonly SemaphoreSlim _scanLock = new(1, 1);
 
     /// <summary>
     /// Maps the Web Manager endpoints to the provided application.
@@ -150,10 +151,13 @@ public static class WebEndpoints
         [FromServices] IModScannerService scannerService,
         [FromServices] IModReconciliationService reconciliationService,
         [FromServices] IMisplacedModAnalyzerService misplacedModAnalyzer,
+        [FromServices] IPluginScanCache pluginScanCache,
         [FromServices] CommandLineArgs cmdArgs,
         CancellationToken token
     )
     {
+        pluginScanCache.Clear();
+
         var sptPath = initService.ResolveSptPath(cmdArgs.Args);
         if (sptPath == null)
         {
@@ -183,18 +187,26 @@ public static class WebEndpoints
         CancellationToken token
     )
     {
-        pluginScanCache.Clear();
-        cacheManager.Clear();
+        await _scanLock.WaitAsync(token);
+        try
+        {
+            pluginScanCache.Clear();
+            cacheManager.Clear();
 
-        var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
-        pendingScanState.UpdateState(
-            context.Mods,
-            context.PendingConfirmations,
-            context.SptVersion,
-            context.MisplacedReport
-        );
-        var response = ScanResponseMapper.Map(context);
-        return Results.Ok(response);
+            var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
+            pendingScanState.UpdateState(
+                context.Mods,
+                context.PendingConfirmations,
+                context.SptVersion,
+                context.MisplacedReport
+            );
+            var response = ScanResponseMapper.Map(context);
+            return Results.Ok(response);
+        }
+        finally
+        {
+            _scanLock.Release();
+        }
     }
 
     private static async Task<IResult> PostIgnoreAsync(
@@ -270,7 +282,9 @@ public static class WebEndpoints
             return Results.NotFound(new ErrorResponse("Pending confirmation not found"));
         }
 
-        var mod = pendingState.Mods.FirstOrDefault(m => m.Local.Guid == req.LocalGuid);
+        var mod = pendingState.Mods.FirstOrDefault(m =>
+            string.Equals(m.Local.Guid, req.LocalGuid, StringComparison.OrdinalIgnoreCase)
+        );
         if (mod == null)
         {
             return Results.NotFound(new ErrorResponse("Mod not found in state"));
@@ -360,7 +374,9 @@ public static class WebEndpoints
             pendingState.UpdateMod(updated);
         }
 
-        return pendingState.Mods.FirstOrDefault(m => m.Local.Guid == localGuid) ?? mod;
+        return pendingState.Mods.FirstOrDefault(m =>
+                string.Equals(m.Local.Guid, localGuid, StringComparison.OrdinalIgnoreCase)
+            ) ?? mod;
     }
 
     private static IResult PostSystemOpen(

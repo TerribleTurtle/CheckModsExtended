@@ -13,6 +13,6 @@ public sealed class RemoveLegacyApiKeyStep(IInitializationService initialization
     /// <inheritdoc />
     public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
     {
-        await initializationService.RemoveLegacyApiKeyFileAsync();
+        await initializationService.RemoveLegacyApiKeyFileAsync(cancellationToken);
     }
 }

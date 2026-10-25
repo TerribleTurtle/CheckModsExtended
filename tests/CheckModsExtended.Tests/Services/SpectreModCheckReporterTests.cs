@@ -114,4 +114,28 @@ public class SpectreModCheckReporterTests
         Assert.Equal(1, tracker.ReportStatusCallCount);
         Assert.Equal("Test Heading", tracker.LastReportedStatus);
     }
+
+    [Fact]
+    public void Status_CallsWebProgressTracker()
+    {
+        var tracker = new FakeWebProgressTracker();
+        var config = new RuntimeConfig { Format = "table" };
+        var reporter = new SpectreModCheckReporter(
+            new DummyTextRenderer(),
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            new DummyProgressRenderer(),
+            tracker,
+            config
+        );
+
+        reporter.Status("Test Status");
+
+        Assert.Equal(1, tracker.ReportStatusCallCount);
+        Assert.Equal("Test Status", tracker.LastReportedStatus);
+    }
 }

@@ -254,4 +254,93 @@ public sealed class ModEnrichmentServiceTests
         Assert.Contains((1300, "1.0.0"), _forgeApiService.LastRequestedModUpdates);
         Assert.All(results, r => Assert.Equal(UpdateStatus.UpToDate, r.Update.UpdateStatus));
     }
+
+    [Fact]
+    public async Task Enriches_duplicate_mod_installations_with_same_guid_without_throwing()
+    {
+        var mod1 = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "com.author.duplicate",
+                FilePath = "dir1/Mod.dll",
+                IsServerMod = false,
+                LocalName = "Duplicate Mod",
+                LocalAuthor = "Author",
+                LocalVersion = "2.0.0",
+            },
+        }.WithApiMatch(new ModSearchResult(500, null, "Duplicate Mod", "dup", null, null, 0, null, null, null, null));
+
+        var mod2 = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "com.author.duplicate",
+                FilePath = "dir2/Mod.dll",
+                IsServerMod = false,
+                LocalName = "Duplicate Mod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+        }.WithApiMatch(new ModSearchResult(500, null, "Duplicate Mod", "dup", null, null, 0, null, null, null, null));
+
+        _forgeApiService.OnGetModUpdates = () =>
+            new ModUpdatesData(null, null, [new UpToDateMod(null, 500, null, null, "2.0.0", null)], null);
+
+        var results = await _service.EnrichAllWithVersionDataAsync([mod1, mod2], _sptVersion);
+
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r => Assert.True(r.IsDuplicate));
+        var highest = results.Single(r => r.Local.LocalVersion == "2.0.0");
+        var older = results.Single(r => r.Local.LocalVersion == "1.0.0");
+        Assert.Equal(UpdateStatus.UpToDate, highest.Update.UpdateStatus);
+        Assert.Equal(UpdateStatus.UpdateAvailable, older.Update.UpdateStatus);
+        Assert.Equal("2.0.0", older.Update.LatestVersion);
+    }
+
+    [Fact]
+    public async Task Enriches_mods_with_empty_guids_without_throwing()
+    {
+        var mod1 = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "",
+                FilePath = "mod1.dll",
+                IsServerMod = false,
+                LocalName = "Mod One",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+        }.WithApiMatch(new ModSearchResult(501, null, "Mod One", "mod-one", null, null, 0, null, null, null, null));
+
+        var mod2 = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "",
+                FilePath = "mod2.dll",
+                IsServerMod = false,
+                LocalName = "Mod Two",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+        }.WithApiMatch(new ModSearchResult(502, null, "Mod Two", "mod-two", null, null, 0, null, null, null, null));
+
+        _forgeApiService.OnGetModUpdates = () =>
+            new ModUpdatesData(
+                null,
+                null,
+                [
+                    new UpToDateMod(null, 501, null, null, "1.0.0", null),
+                    new UpToDateMod(null, 502, null, null, "1.0.0", null),
+                ],
+                null
+            );
+
+        var results = await _service.EnrichAllWithVersionDataAsync([mod1, mod2], _sptVersion);
+
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r => Assert.Equal(UpdateStatus.UpToDate, r.Update.UpdateStatus));
+    }
 }

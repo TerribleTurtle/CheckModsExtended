@@ -169,8 +169,9 @@ document.addEventListener('alpine:init', () => {
         get upToDateMods() { return this.activeMods.filter(m => ['UpToDate', 'NewerInstalled'].includes(m.status)); },
         get downloadableUpdates() { return this.updatesAvailable.filter(m => m.downloadUrl); },
         get pageUpdates() { return this.updatesAvailable.filter(m => m.modUrl); },
-        get isAllSelected() { return this.filteredMods.length > 0 && this.filteredMods.every(m => this.ui.selectedIds.has(String(m.id))); },
-        get isIndeterminate() { return this.filteredMods.some(m => this.ui.selectedIds.has(String(m.id))) && !this.isAllSelected; },
+        get selectedMods() { return this.mods.filter(m => this.isSelected(m)); },
+        get isAllSelected() { return this.filteredMods.length > 0 && this.filteredMods.every(m => this.isSelected(m)); },
+        get isIndeterminate() { return this.filteredMods.some(m => this.isSelected(m)) && !this.isAllSelected; },
         get documentTitle() {
             const outdatedCount = this.updatesAvailable.length + this.updatesBlocked.length;
             return outdatedCount > 0 ? `(${outdatedCount} outdated) Check Mods Extended` : "CheckModsExtended // MANAGER";
@@ -272,16 +273,33 @@ document.addEventListener('alpine:init', () => {
             localStorage.setItem('cme-sort-direction', this.sort.direction);
         },
 
-        toggleSelect(id, event) {
-            if (this.ui.selectedIds.has(id)) this.ui.selectedIds.delete(id);
-            else this.ui.selectedIds.add(id);
+        getModKey(mod) {
+            if (!mod) return '';
+            return mod.localGuid || String(mod.id);
+        },
+
+        isSelected(mod) {
+            if (!mod) return false;
+            return this.ui.selectedIds.has(this.getModKey(mod));
+        },
+
+        toggleSelect(modOrId, event) {
+            let key;
+            if (typeof modOrId === 'object' && modOrId !== null) {
+                key = this.getModKey(modOrId);
+            } else {
+                const found = this.mods.find(m => String(m.id) === String(modOrId) || m.localGuid === modOrId);
+                key = found ? this.getModKey(found) : String(modOrId);
+            }
+            if (this.ui.selectedIds.has(key)) this.ui.selectedIds.delete(key);
+            else this.ui.selectedIds.add(key);
         },
 
         toggleSelectAll() {
             if (this.isAllSelected) {
-                this.filteredMods.forEach(m => this.ui.selectedIds.delete(String(m.id)));
+                this.filteredMods.forEach(m => this.ui.selectedIds.delete(this.getModKey(m)));
             } else {
-                this.filteredMods.forEach(m => this.ui.selectedIds.add(String(m.id)));
+                this.filteredMods.forEach(m => this.ui.selectedIds.add(this.getModKey(m)));
             }
         },
 
@@ -400,6 +418,8 @@ document.addEventListener('alpine:init', () => {
                 this.handleScan();
             } catch (err) {
                 this.showToast(`Error ignoring mod: ${err.message}`, 'error');
+            } finally {
+                if(btnEvent) btnEvent.target.classList.remove('is-loading');
             }
         },
 
@@ -416,37 +436,45 @@ document.addEventListener('alpine:init', () => {
                 this.handleScan();
             } catch (err) {
                 this.showToast(`Error un-ignoring mod: ${err.message}`, 'error');
+            } finally {
+                if(btnEvent) btnEvent.target.classList.remove('is-loading');
             }
         },
 
         async bulkUpdate(btnEvent) {
-            const selectedMods = this.mods.filter(m => this.ui.selectedIds.has(String(m.id)));
+            const selectedMods = this.selectedMods;
             if(btnEvent) btnEvent.target.classList.add('is-loading');
-            for (const m of selectedMods) {
-                const url = m.downloadUrl || m.modUrl;
-                if (url) {
-                    try {
-                        await systemOpen(url);
-                    } catch (e) {
-                        this.showToast(`Error opening URL for ${m.name}: ${e}`, 'error');
+            try {
+                for (const m of selectedMods) {
+                    const url = m.downloadUrl || m.modUrl;
+                    if (url) {
+                        try {
+                            await systemOpen(url);
+                        } catch (e) {
+                            this.showToast(`Error opening URL for ${m.name}: ${e}`, 'error');
+                        }
                     }
                 }
+            } finally {
+                if(btnEvent) btnEvent.target.classList.remove('is-loading');
             }
-            if(btnEvent) btnEvent.target.classList.remove('is-loading');
         },
 
         async bulkIgnore(btnEvent) {
-            const selectedMods = this.mods.filter(m => this.ui.selectedIds.has(String(m.id)));
+            const selectedMods = this.selectedMods.filter(mod => mod && mod.id > 0);
             if(btnEvent) btnEvent.target.classList.add('is-loading');
-            for (const mod of selectedMods) {
-                try {
-                    await ignoreMod(mod.id, mod.localVersion, mod.latestVersion);
-                    this.showToast(`Successfully ignored ${mod.id}.`, 'success');
-                } catch(err) {
-                    this.showToast(`Error ignoring mod ${mod.id}: ${err.message}`, 'error');
+            try {
+                for (const mod of selectedMods) {
+                    try {
+                        await ignoreMod(mod.id, mod.localVersion, mod.latestVersion);
+                        this.showToast(`Successfully ignored ${mod.id}.`, 'success');
+                    } catch(err) {
+                        this.showToast(`Error ignoring mod ${mod.id}: ${err.message}`, 'error');
+                    }
                 }
+            } finally {
+                if(btnEvent) btnEvent.target.classList.remove('is-loading');
             }
-            if(btnEvent) btnEvent.target.classList.remove('is-loading');
             this.ui.selectedIds.clear();
             this.handleScan();
         },

@@ -285,6 +285,27 @@ public class DisposalPlugin {}
         Assert.All(_fixture.FileSystem.OpenedStreams, stream => Assert.False(stream.CanRead));
     }
 
+    [Fact]
+    public void Readplugindllinfo_returns_assembly_name_from_file_when_present()
+    {
+        var dllPath = Path.Combine("BepInEx", "plugins", "name-mod", "CustomAssemblyName.dll");
+        var code =
+            @"
+using System;
+public class BepInPluginAttribute : Attribute { public BepInPluginAttribute(string g, string n, string v) {} }
+[BepInPlugin(""com.name.test"", ""Name Mod"", ""1.0.0"")]
+public class NamePlugin {}
+";
+        var fullPath = _fixture.CompileDummyDll(dllPath, code);
+        var binaryParser = new BinaryParser(_fixture.FileSystem);
+
+        var (plugin, assemblyName, _) = binaryParser.ReadPluginDllInfo(fullPath);
+
+        Assert.NotNull(plugin);
+        Assert.NotNull(assemblyName);
+        Assert.Equal("CustomAssemblyName", assemblyName);
+    }
+
     public void Dispose()
     {
         _fixture.Dispose();

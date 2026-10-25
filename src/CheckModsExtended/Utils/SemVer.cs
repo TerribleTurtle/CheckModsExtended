@@ -46,7 +46,13 @@ public static class SemVer
     /// <returns>The parsed version or 0.0.0.</returns>
     public static SemanticVersioning.Version ParseOrDefault(this string? version)
     {
-        if (string.IsNullOrWhiteSpace(version) || !SemanticVersioning.Version.TryParse(version, out var parsed))
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return new SemanticVersioning.Version(0, 0, 0);
+        }
+
+        var normalized = NormalizeForApiQuery(version);
+        if (!SemanticVersioning.Version.TryParse(normalized, out var parsed))
         {
             return new SemanticVersioning.Version(0, 0, 0);
         }
@@ -112,6 +118,11 @@ public static class SemVer
         if (SemanticVersioning.Version.TryParse(trimmed, out var parsedSemVer))
         {
             return parsedSemVer.ToString();
+        }
+
+        if (int.TryParse(trimmed, out var singleInt) && singleInt >= 0)
+        {
+            return $"{singleInt}.0.0";
         }
 
         if (System.Version.TryParse(trimmed, out var sysVer))

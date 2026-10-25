@@ -51,7 +51,15 @@ public sealed class ModScannerService(
             cancellationToken,
             async (modDir, ct) =>
             {
-                var dllFiles = fileSystem.GetFiles(modDir, "*.dll", SearchOption.AllDirectories);
+                var dllFiles = fileSystem
+                    .GetFiles(modDir, "*.dll", SearchOption.AllDirectories)
+                    .OrderBy(p =>
+                    {
+                        var rel = Path.GetRelativePath(modDir, p);
+                        return rel.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);
+                    })
+                    .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
                 bool foundMod = false;
 
                 foreach (var dllPath in dllFiles)

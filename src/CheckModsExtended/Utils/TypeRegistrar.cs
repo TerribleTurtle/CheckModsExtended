@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Spectre.Console.Cli;
 
 namespace CheckModsExtended.Utils;
@@ -31,7 +32,7 @@ public sealed class TypeRegistrar : ITypeRegistrar
     /// <inheritdoc />
     public void Register(Type service, Type implementation)
     {
-        _builder.AddSingleton(service, implementation);
+        _builder.TryAddSingleton(service, implementation);
     }
 #pragma warning restore IL2067
 

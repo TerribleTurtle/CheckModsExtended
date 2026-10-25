@@ -151,4 +151,171 @@ public sealed class SettingsServiceTests
 
         Assert.Equal(@"C:\Valid\Path", appPaths.AppDataDirectory);
     }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_ReturnsApiError_WhenLogFilePathContainsTraversal()
+    {
+        string traversalJson = "{\"LoggingOptions\": {\"LogFilePath\": \"../escape/log.txt\"}}";
+
+        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(traversalJson);
+
+        Assert.True(result.IsT1);
+        Assert.False(_fileSystem.FileExists("appsettings.json"));
+    }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_ReturnsApiError_WhenLogFilePathFailsGetSafePath()
+    {
+        string uncJson = "{\"LoggingOptions\": {\"LogFilePath\": \"\\\\\\\\remote\\\\share\\\\log.txt\"}}";
+
+        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(uncJson);
+
+        Assert.True(result.IsT1);
+        Assert.False(_fileSystem.FileExists("appsettings.json"));
+    }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_ReturnsSuccess_WhenLogFilePathIsValid()
+    {
+        string validJson = "{\"LoggingOptions\": {\"LogFilePath\": \"C:\\\\Valid\\\\log.txt\"}}";
+
+        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(validJson);
+
+        Assert.True(result.IsT0);
+        Assert.True(_fileSystem.FileExists("appsettings.json"));
+    }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_CleansUpTempFile_WhenMoveFails()
+    {
+        var fakeFs = new FakeFileSystem();
+        var failingFs = new FailingMoveFileSystem(fakeFs);
+        var service = new SettingsService(failingFs);
+
+        await Assert.ThrowsAsync<System.IO.IOException>(async () =>
+        {
+            await service.UpdateSettingsAsync("{\"setting\": \"val\"}");
+        });
+
+        Assert.False(fakeFs.FileExists("appsettings.json.tmp"));
+    }
+
+    [Fact]
+    public async Task UpdateIgnoredUpdateOptionsAsync_DoesNotThrow_WhenSettingsJsonIsArray()
+    {
+        _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes("[1, 2, 3]");
+
+        var result = await _settingsService.UpdateIgnoredUpdateOptionsAsync(options =>
+        {
+            options.UseCommunityList = true;
+        });
+
+        Assert.True(result.IsT0);
+    }
+
+    [Fact]
+    public async Task UpdateIgnoredUpdateOptionsAsync_DoesNotThrow_WhenSettingsJsonIsPrimitive()
+    {
+        _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes("\"plain text\"");
+
+        var result = await _settingsService.UpdateIgnoredUpdateOptionsAsync(options =>
+        {
+            options.UseCommunityList = true;
+        });
+
+        Assert.True(result.IsT0);
+    }
+
+    private sealed class FailingMoveFileSystem(FakeFileSystem inner) : CheckModsExtended.Utils.IFileSystem
+    {
+        public bool FileExists(string path)
+        {
+            return inner.FileExists(path);
+        }
+
+        public System.IO.Stream OpenRead(string path)
+        {
+            return inner.OpenRead(path);
+        }
+
+        public System.IO.Stream Open(
+            string path,
+            System.IO.FileMode mode,
+            System.IO.FileAccess access,
+            System.IO.FileShare share
+        )
+        {
+            return inner.Open(path, mode, access, share);
+        }
+
+        public void DeleteFile(string path)
+        {
+            inner.DeleteFile(path);
+        }
+
+        public System.Threading.Tasks.Task DeleteFileAsync(
+            string path,
+            System.Threading.CancellationToken cancellationToken = default
+        )
+        {
+            return inner.DeleteFileAsync(path, cancellationToken);
+        }
+
+        public System.Threading.Tasks.Task<string> ReadAllTextAsync(
+            string path,
+            System.Threading.CancellationToken cancellationToken = default
+        )
+        {
+            return inner.ReadAllTextAsync(path, cancellationToken);
+        }
+
+        public System.Threading.Tasks.Task WriteAllTextAsync(
+            string path,
+            string contents,
+            System.Threading.CancellationToken cancellationToken = default
+        )
+        {
+            return inner.WriteAllTextAsync(path, contents, cancellationToken);
+        }
+
+        public void MoveFile(string sourceFileName, string destFileName, bool overwrite)
+        {
+            throw new System.IO.IOException("Simulated disk error during move");
+        }
+
+        public void CreateDirectory(string path)
+        {
+            inner.CreateDirectory(path);
+        }
+
+        public bool DirectoryExists(string path)
+        {
+            return inner.DirectoryExists(path);
+        }
+
+        public string[] GetDirectories(string path)
+        {
+            return inner.GetDirectories(path);
+        }
+
+        public string[] GetFiles(string path, string searchPattern, System.IO.SearchOption searchOption)
+        {
+            return inner.GetFiles(path, searchPattern, searchOption);
+        }
+
+        public string GetCurrentDirectory()
+        {
+            return inner.GetCurrentDirectory();
+        }
+
+        public string? GetFileVersion(string path)
+        {
+            return inner.GetFileVersion(path);
+        }
+
+        public long GetFileLength(string path)
+        {
+            return inner.GetFileLength(path);
+        }
+    }
 }

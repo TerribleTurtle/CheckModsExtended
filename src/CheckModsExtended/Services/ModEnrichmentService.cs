@@ -29,18 +29,22 @@ public sealed class ModEnrichmentService(
     {
         logger.LogDebug("Enriching mods with version data");
 
-        var matchedMods = mods.Where(m => m.IsMatched && m.Api.ApiModId.HasValue).ToList();
+        var modList = mods.ToList();
+        var matchedMods = modList
+            .Select((mod, index) => (Mod: mod, Index: index))
+            .Where(x => x.Mod.IsMatched && x.Mod.Api.ApiModId.HasValue)
+            .ToList();
 
         // Group by API mod ID to deduplicate.
         var uniqueModsById = matchedMods
-            .GroupBy(m => m.Api.ApiModId!.Value)
+            .GroupBy(x => x.Mod.Api.ApiModId!.Value)
             .ToDictionary(
                 g => g.Key,
                 g =>
-                    g.OrderByDescending(m =>
+                    g.OrderByDescending(x =>
                             CheckModsExtended
                                 .Utils.SemVer.TryParse(
-                                    CheckModsExtended.Utils.SemVer.NormalizeForApiQuery(m.Local.LocalVersion),
+                                    CheckModsExtended.Utils.SemVer.NormalizeForApiQuery(x.Mod.Local.LocalVersion),
                                     "ModEnrichment"
                                 )
                                 .Match(v => v, _ => new SemanticVersioning.Version(0, 0, 0))
@@ -51,7 +55,7 @@ public sealed class ModEnrichmentService(
         if (uniqueModsById.Count == 0)
         {
             logger.LogDebug("No matched mods to enrich");
-            return mods.ToList();
+            return modList;
         }
 
         logger.LogDebug("Enriching {ModCount} unique mods", uniqueModsById.Count);
@@ -60,7 +64,9 @@ public sealed class ModEnrichmentService(
             .Select(kvp =>
                 (
                     ModId: kvp.Key,
-                    CurrentVersion: CheckModsExtended.Utils.SemVer.NormalizeForApiQuery(kvp.Value[0].Local.LocalVersion)
+                    CurrentVersion: CheckModsExtended.Utils.SemVer.NormalizeForApiQuery(
+                        kvp.Value[0].Mod.Local.LocalVersion
+                    )
                 )
             )
             .ToList();
@@ -69,10 +75,8 @@ public sealed class ModEnrichmentService(
 
         if (!updatesResult.TryPickT0(out var updatesData, out _))
         {
-            return mods.ToList();
+            return modList;
         }
-
-        var modsDict = mods.ToDictionary(m => m.Local.Guid);
 
         /// <summary>
         /// Processes updates for a generic collection of items in batches to avoid rate limits.
@@ -84,14 +88,18 @@ public sealed class ModEnrichmentService(
                 return;
             }
 
-            var modsToUpdate = updates
-                .Where(u => uniqueModsById.ContainsKey(getModId(u)))
-                .SelectMany(u => uniqueModsById[getModId(u)].Select(m => (Mod: m, Update: u)));
-
-            foreach (var (mod, update) in modsToUpdate)
+            foreach (var update in updates)
             {
-                var originalMod = modsDict[mod.Local.Guid];
-                modsDict[mod.Local.Guid] = updateAction(originalMod, update);
+                var modId = getModId(update);
+                if (!uniqueModsById.TryGetValue(modId, out var group))
+                {
+                    continue;
+                }
+
+                foreach (var (_, index) in group)
+                {
+                    modList[index] = updateAction(modList[index], update);
+                }
             }
         }
 
@@ -109,9 +117,9 @@ public sealed class ModEnrichmentService(
         );
 
         // GitHub API Fallback for missing download links
-        foreach (var modId in modsDict.Keys.ToList())
+        for (var i = 0; i < modList.Count; i++)
         {
-            var mod = modsDict[modId];
+            var mod = modList[i];
             var sourceUrl = !string.IsNullOrWhiteSpace(mod.Api.ApiSourceCodeUrl)
                 ? mod.Api.ApiSourceCodeUrl
                 : mod.Local.Url;
@@ -121,7 +129,7 @@ public sealed class ModEnrichmentService(
                 var assetUrl = await gitHubReleaseClient.TryGetLatestReleaseAssetUrlAsync(sourceUrl, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(assetUrl))
                 {
-                    modsDict[modId] = mod with { Update = mod.Update with { DownloadLink = assetUrl } };
+                    modList[i] = mod with { Update = mod.Update with { DownloadLink = assetUrl } };
                 }
             }
         }
@@ -129,17 +137,17 @@ public sealed class ModEnrichmentService(
         // Fix duplicate mod statuses: if a mod is an older duplicate, it cannot be UpToDate.
         foreach (var group in uniqueModsById.Values.Where(g => g.Count > 1))
         {
-            foreach (var mod in group)
+            foreach (var (_, index) in group)
             {
-                modsDict[mod.Local.Guid] = modsDict[mod.Local.Guid] with { IsDuplicate = true };
+                modList[index] = modList[index] with { IsDuplicate = true };
             }
 
-            var highestMod = modsDict[group[0].Local.Guid];
+            var highestMod = modList[group[0].Index];
             var latestVer = highestMod.Update.LatestVersion ?? highestMod.Local.LocalVersion;
 
-            for (int i = 1; i < group.Count; i++)
+            for (var i = 1; i < group.Count; i++)
             {
-                var olderMod = modsDict[group[i].Local.Guid];
+                var olderMod = modList[group[i].Index];
 
                 var inheritedStatus = highestMod.Update.UpdateStatus;
 
@@ -158,7 +166,7 @@ public sealed class ModEnrichmentService(
                     inheritedStatus = UpdateStatus.UpdateAvailable;
                 }
 
-                modsDict[group[i].Local.Guid] = olderMod with
+                modList[group[i].Index] = olderMod with
                 {
                     Update = olderMod.Update with
                     {
@@ -172,6 +180,6 @@ public sealed class ModEnrichmentService(
             }
         }
 
-        return modsDict.Values.ToList();
+        return modList;
     }
 }

@@ -2,7 +2,9 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Pipeline.Steps;
 using Spectre.Console.Cli;
 
 namespace CheckModsExtended.Commands;
@@ -15,6 +17,7 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
     private readonly IInitializationService _initializationService;
     private readonly IModScannerService _scannerService;
     private readonly IModCheckReporter _reporter;
+    private readonly IMisplacedModAnalyzerService _misplacedModAnalyzer;
 
     /// <summary>
     /// Settings for the list command.
@@ -32,15 +35,18 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
     /// <param name="initializationService">The initialization service.</param>
     /// <param name="scannerService">The mod scanner service.</param>
     /// <param name="reporter">The mod check reporter.</param>
+    /// <param name="misplacedModAnalyzer">The misplaced mod analyzer service.</param>
     public ListModsCommand(
         IInitializationService initializationService,
         IModScannerService scannerService,
-        IModCheckReporter reporter
+        IModCheckReporter reporter,
+        IMisplacedModAnalyzerService? misplacedModAnalyzer = null
     )
     {
         _initializationService = initializationService;
         _scannerService = scannerService;
         _reporter = reporter;
+        _misplacedModAnalyzer = misplacedModAnalyzer ?? new MisplacedModAnalyzerService();
     }
 
     /// <summary>
@@ -66,7 +72,14 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
             return 1;
         }
 
-        var (serverMods, clientMods) = await _scannerService.ScanAllModsAsync(sptPath, cancellationToken);
+        var misplacedReport = await _scannerService.DetectMisplacedModsAsync(sptPath, cancellationToken);
+        var (serverMods, clientMods) = await ScanAndReconcileModsStep.ScanAndExcludeMisplacedAsync(
+            _scannerService,
+            _misplacedModAnalyzer,
+            sptPath,
+            misplacedReport,
+            cancellationToken
+        );
 
         var options = new ListFilterOptions
         {

@@ -134,4 +134,23 @@ public sealed class SemVerTests
         Assert.Equal("1.2.3", SemVer.NormalizeForApiQuery("v1.2.3"));
         Assert.Equal("1.0.0-beta.1", SemVer.NormalizeForApiQuery("1.0.0-beta.1"));
     }
+
+    [Fact]
+    public void Normalizeforapiquery_normalizes_single_integer_version()
+    {
+        Assert.Equal("1.0.0", SemVer.NormalizeForApiQuery("1"));
+        Assert.Equal("2.0.0", SemVer.NormalizeForApiQuery("v2"));
+    }
+
+    [Fact]
+    public void Parseordefault_parses_two_part_four_part_v_prefixed_and_single_integer_versions()
+    {
+        Assert.Equal(new SemanticVersioning.Version(1, 2, 0), SemVer.ParseOrDefault("1.2"));
+        Assert.Equal(new SemanticVersioning.Version(1, 0, 4), SemVer.ParseOrDefault("1.0.4.0"));
+        Assert.Equal(new SemanticVersioning.Version(1, 2, 3), SemVer.ParseOrDefault("v1.2.3"));
+        Assert.Equal(new SemanticVersioning.Version(2, 0, 0), SemVer.ParseOrDefault("2"));
+        Assert.Equal(new SemanticVersioning.Version(3, 0, 0), SemVer.ParseOrDefault("v3"));
+        Assert.Equal(new SemanticVersioning.Version(0, 0, 0), SemVer.ParseOrDefault(null));
+        Assert.Equal(new SemanticVersioning.Version(0, 0, 0), SemVer.ParseOrDefault("invalid"));
+    }
 }

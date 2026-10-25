@@ -149,26 +149,48 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
         );
 
         // Apply deltas
-        var modIndexMap = new Dictionary<Mod, int>();
+        var guidToIndices = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < modList.Count; i++)
         {
-            modIndexMap.TryAdd(modList[i], i);
+            var guid = modList[i].Local.Guid;
+            if (!string.IsNullOrEmpty(guid))
+            {
+                if (!guidToIndices.TryGetValue(guid, out var indices))
+                {
+                    indices = [];
+                    guidToIndices[guid] = indices;
+                }
+
+                indices.Add(i);
+            }
         }
 
         foreach (var (groupMods, delta) in updateDeltas)
         {
+            var updatedIndices = new HashSet<int>();
             foreach (var mod in groupMods)
             {
-                if (modIndexMap.TryGetValue(mod, out var idx))
+                if (!string.IsNullOrEmpty(mod.Local.Guid) && guidToIndices.TryGetValue(mod.Local.Guid, out var indices))
                 {
-                    modList[idx] = mod.WithUpdateDependencyChanges(delta);
+                    foreach (var idx in indices)
+                    {
+                        if (updatedIndices.Add(idx))
+                        {
+                            modList[idx] = modList[idx].WithUpdateDependencyChanges(delta);
+                        }
+                    }
                 }
                 else
                 {
-                    idx = modList.IndexOf(mod);
-                    if (idx >= 0)
+                    for (var i = 0; i < modList.Count; i++)
                     {
-                        modList[idx] = mod.WithUpdateDependencyChanges(delta);
+                        if (modList[i].Equals(mod))
+                        {
+                            if (updatedIndices.Add(i))
+                            {
+                                modList[i] = modList[i].WithUpdateDependencyChanges(delta);
+                            }
+                        }
                     }
                 }
             }

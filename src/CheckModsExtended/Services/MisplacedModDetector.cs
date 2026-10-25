@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -29,30 +30,8 @@ public sealed class MisplacedModDetector(
         CancellationToken cancellationToken = default
     )
     {
-        List<MisplacedMod> wrongFolder = [];
-
         var serverModsDir = Path.Combine(sptPath, "user", "mods");
-        if (fileSystem.DirectoryExists(serverModsDir))
-        {
-            foreach (var dllPath in fileSystem.GetFiles(serverModsDir, "*.dll", SearchOption.AllDirectories))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var clientMod = await pluginExtractor.TryDetectClientModAsync(dllPath, cancellationToken);
-                if (clientMod is not null)
-                {
-                    wrongFolder.Add(
-                        new MisplacedMod(
-                            false,
-                            clientMod.Local.Guid,
-                            clientMod.Local.LocalName,
-                            clientMod.Local.LocalVersion,
-                            dllPath
-                        )
-                    );
-                }
-            }
-        }
+        var clientModsInServerTask = CheckClientModsInServerDirAsync(serverModsDir, cancellationToken);
 
         var pluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
 
@@ -78,14 +57,149 @@ public sealed class MisplacedModDetector(
             }
         }
 
-        var crossInstalled = await DetectCrossInstalledDirectoriesAsync(pluginsDir, cancellationToken);
+        var crossInstalled = await CheckCrossInstalledDirectoriesAsync(pluginsDir, cancellationToken);
+        var serverModsInClient = await CheckServerModsInClientDirAsync(pluginsDir, sptPath, cancellationToken);
+        var clientModsInServer = await clientModsInServerTask;
 
-        if (fileSystem.DirectoryExists(pluginsDir))
+        List<MisplacedMod> wrongFolder = [.. clientModsInServer, .. serverModsInClient];
+
+        logger.LogDebug(
+            "Detected {WrongFolder} misplaced mods and {CrossInstalled} cross-installed directories",
+            wrongFolder.Count,
+            crossInstalled.Count
+        );
+
+        return new MisplacedModReport(wrongFolder, crossInstalled);
+    }
+
+    /// <summary>
+    /// Checks for client mods erroneously placed in the server mods directory.
+    /// </summary>
+    private async Task<List<MisplacedMod>> CheckClientModsInServerDirAsync(
+        string serverModsDir,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!fileSystem.DirectoryExists(serverModsDir))
         {
-            foreach (var dllPath in pluginExtractor.GetValidClientDllFiles(pluginsDir))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
+            return [];
+        }
 
+        var dllFiles = fileSystem.GetFiles(serverModsDir, "*.dll", SearchOption.AllDirectories);
+        var wrongFolder = new ConcurrentBag<MisplacedMod>();
+
+        await Parallel.ForEachAsync(
+            dllFiles,
+            cancellationToken,
+            async (dllPath, ct) =>
+            {
+                var clientMod = await pluginExtractor.TryDetectClientModAsync(dllPath, ct);
+                if (clientMod is not null)
+                {
+                    wrongFolder.Add(
+                        new MisplacedMod(
+                            false,
+                            clientMod.Local.Guid,
+                            clientMod.Local.LocalName,
+                            clientMod.Local.LocalVersion,
+                            dllPath
+                        )
+                    );
+                }
+            }
+        );
+
+        return wrongFolder.ToList();
+    }
+
+    /// <summary>
+    /// Detects directories inside BepInEx/plugins that contain multiple unrelated mods installed together.
+    /// </summary>
+    private async Task<List<CrossInstalledDirectory>> CheckCrossInstalledDirectoriesAsync(
+        string pluginsDir,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!fileSystem.DirectoryExists(pluginsDir))
+        {
+            return [];
+        }
+
+        var dllsByDirectory = ModPathUtils.GroupDllsByDirectory(
+            pluginExtractor.GetValidClientDllFiles(pluginsDir),
+            pluginsDir
+        );
+
+        // Cache loose client plugins directly in BepInEx/plugins
+        if (dllsByDirectory.TryGetValue(pluginsDir, out var looseDlls))
+        {
+            if (!pluginScanCache.TryGetPlugins(pluginsDir, out _))
+            {
+                var loosePlugins = await pluginExtractor.ReadPluginDllsAsync(looseDlls, cancellationToken);
+                pluginScanCache.AddPlugins(pluginsDir, loosePlugins);
+            }
+
+            dllsByDirectory.Remove(pluginsDir);
+        }
+
+        var crossInstalled = new ConcurrentBag<CrossInstalledDirectory>();
+
+        await Parallel.ForEachAsync(
+            dllsByDirectory,
+            cancellationToken,
+            async (kvp, ct) =>
+            {
+                var directory = kvp.Key;
+                var directoryDlls = kvp.Value;
+
+                if (!pluginScanCache.TryGetPlugins(directory, out var pluginsAsReadOnly))
+                {
+                    var p = await pluginExtractor.ReadPluginDllsAsync(directoryDlls, ct);
+                    pluginScanCache.AddPlugins(directory, p);
+                    pluginsAsReadOnly = p;
+                }
+
+                var plugins = pluginsAsReadOnly!.ToList();
+                if (plugins.Count < 2)
+                {
+                    return;
+                }
+
+                var components = partitioner.PartitionByRelatedness(plugins);
+                if (components.Count < 2)
+                {
+                    return;
+                }
+
+                crossInstalled.Add(AttributeCrossInstall(directory, components));
+            }
+        );
+
+        return crossInstalled.ToList();
+    }
+
+    /// <summary>
+    /// Checks for server mods erroneously placed in the client plugins directory.
+    /// </summary>
+    private async Task<List<MisplacedMod>> CheckServerModsInClientDirAsync(
+        string pluginsDir,
+        string sptPath,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!fileSystem.DirectoryExists(pluginsDir))
+        {
+            return [];
+        }
+
+        var dllFiles = pluginExtractor.GetValidClientDllFiles(pluginsDir);
+        var wrongFolder = new ConcurrentBag<MisplacedMod>();
+
+        await Parallel.ForEachAsync(
+            dllFiles,
+            cancellationToken,
+            async (dllPath, ct) =>
+            {
                 // OPTIMIZATION: Check cache first to avoid double Mono.Cecil parses
                 var directory = ModPathUtils.GetModDirectory(dllPath, pluginsDir);
                 if (
@@ -93,14 +207,10 @@ public sealed class MisplacedModDetector(
                     && cachedPlugins!.Any(p => string.Equals(p.DllPath, dllPath, StringComparison.OrdinalIgnoreCase))
                 )
                 {
-                    continue; // Already a verified client mod
+                    return; // Already a verified client mod
                 }
 
-                var serverMod = await serverExtractor.ExtractServerModMetadataAsync(
-                    dllPath,
-                    sptPath,
-                    cancellationToken
-                );
+                var serverMod = await serverExtractor.ExtractServerModMetadataAsync(dllPath, sptPath, ct);
                 if (serverMod is not null)
                 {
                     wrongFolder.Add(
@@ -114,69 +224,9 @@ public sealed class MisplacedModDetector(
                     );
                 }
             }
-        }
-
-        logger.LogDebug(
-            "Detected {WrongFolder} misplaced mods and {CrossInstalled} cross-installed directories",
-            wrongFolder.Count,
-            crossInstalled.Count
         );
 
-        return new MisplacedModReport(wrongFolder, crossInstalled);
-    }
-
-    /// <summary>
-    /// Detects directories inside BepInEx/plugins that contain multiple unrelated mods installed together.
-    /// </summary>
-    private async Task<List<CrossInstalledDirectory>> DetectCrossInstalledDirectoriesAsync(
-        string pluginsDir,
-        CancellationToken cancellationToken
-    )
-    {
-        List<CrossInstalledDirectory> crossInstalled = [];
-
-        if (!fileSystem.DirectoryExists(pluginsDir))
-        {
-            return crossInstalled;
-        }
-
-        var dllsByDirectory = ModPathUtils.GroupDllsByDirectory(
-            pluginExtractor.GetValidClientDllFiles(pluginsDir),
-            pluginsDir
-        );
-        dllsByDirectory.Remove(pluginsDir);
-
-        foreach (var (directory, directoryDlls) in dllsByDirectory)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (!pluginScanCache.TryGetPlugins(directory, out var pluginsAsReadOnly))
-            {
-                var p = await Task.Run(
-                    () => pluginExtractor.ReadPluginDllsAsync(directoryDlls, cancellationToken),
-                    cancellationToken
-                );
-                pluginScanCache.AddPlugins(directory, p);
-                pluginsAsReadOnly = p;
-            }
-
-            var plugins = pluginsAsReadOnly!.ToList();
-
-            if (plugins.Count < 2)
-            {
-                continue;
-            }
-
-            var components = partitioner.PartitionByRelatedness(plugins);
-            if (components.Count < 2)
-            {
-                continue;
-            }
-
-            crossInstalled.Add(AttributeCrossInstall(directory, components));
-        }
-
-        return crossInstalled;
+        return wrongFolder.ToList();
     }
 
     /// <summary>

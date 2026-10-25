@@ -84,6 +84,8 @@ public sealed class WebProgressTracker : IWebProgressTracker
             {
                 _subscribers.Remove(channel);
             }
+
+            channel.Writer.TryComplete();
         }
     }
 }

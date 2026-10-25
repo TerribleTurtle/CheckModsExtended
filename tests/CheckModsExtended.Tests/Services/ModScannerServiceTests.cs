@@ -368,4 +368,59 @@ namespace BepInEx {
         Assert.Single(mods);
         Assert.Same(fakeMod, mods[0]);
     }
+
+    [Fact]
+    public async Task Scanservermodsasync_sorts_dll_files_by_depth_ascending_then_by_path_alphabetically()
+    {
+        var modDir = Path.Combine(_sptPath, "user", "mods", "SortTestMod");
+        var subDir = Path.Combine(modDir, "sub");
+        var nestedDir = Path.Combine(subDir, "nested");
+
+        _fixture.FileSystem.CreateDirectory(nestedDir);
+
+        await _fixture.FileSystem.WriteAllTextAsync(Path.Combine(nestedDir, "Nested.dll"), "");
+        await _fixture.FileSystem.WriteAllTextAsync(Path.Combine(subDir, "Z_Sub.dll"), "");
+        await _fixture.FileSystem.WriteAllTextAsync(Path.Combine(subDir, "A_Sub.dll"), "");
+        await _fixture.FileSystem.WriteAllTextAsync(Path.Combine(modDir, "B_Root.dll"), "");
+        await _fixture.FileSystem.WriteAllTextAsync(Path.Combine(modDir, "A_Root.dll"), "");
+
+        var recordingExtractor = new RecordingServerModExtractor();
+        var scanner = new ModScannerService(
+            _scanCache,
+            _pluginExtractor,
+            recordingExtractor,
+            _misplacedDetector,
+            _reporter,
+            NullLogger<ModScannerService>.Instance,
+            _fixture.FileSystem
+        );
+
+        await scanner.ScanServerModsAsync(_sptPath);
+
+        var fileNames = recordingExtractor.ScannedPaths.Select(Path.GetFileName).ToList();
+        Assert.Equal(["A_Root.dll", "B_Root.dll", "A_Sub.dll", "Z_Sub.dll", "Nested.dll"], fileNames);
+    }
+
+    private sealed class RecordingServerModExtractor : CheckModsExtended.Services.Interfaces.IServerModExtractor
+    {
+        public List<string> ScannedPaths { get; } = [];
+
+        public Task<Mod?> ExtractServerModMetadataAsync(
+            string dllPath,
+            string sptDirectory,
+            CancellationToken cancellationToken = default
+        )
+        {
+            ScannedPaths.Add(dllPath);
+            return Task.FromResult<Mod?>(null);
+        }
+
+        public Task<Mod?> ExtractServerModPackageMetadataAsync(
+            string modDirectory,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<Mod?>(null);
+        }
+    }
 }

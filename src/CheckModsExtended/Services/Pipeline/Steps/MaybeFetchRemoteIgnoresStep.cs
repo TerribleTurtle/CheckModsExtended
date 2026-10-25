@@ -17,7 +17,7 @@ public sealed class MaybeFetchRemoteIgnoresStep(
     IIgnoredUpdateStore ignoredUpdateStore,
     IModCheckReporter reporter,
     ILogger<MaybeFetchRemoteIgnoresStep> logger,
-    IOptionsSnapshot<IgnoredUpdateOptions> options,
+    IOptions<IgnoredUpdateOptions> options,
     ISettingsService settingsService
 ) : IWorkflowStep
 {

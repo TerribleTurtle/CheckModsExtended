@@ -186,6 +186,30 @@ public class Plugin2 {}
         Assert.Equal(2, plugins.Count);
     }
 
+    [Fact]
+    public async Task Detectmisplacedmodsasync_caches_loose_client_plugins_in_scan_cache()
+    {
+        var loosePath = Path.Combine("BepInEx", "plugins", "LoosePlugin.dll");
+        var clientCode =
+            @"
+using System;
+public class BepInPluginAttribute : Attribute { public BepInPluginAttribute(string g, string n, string v) {} }
+[BepInPlugin(""com.author.loose"", ""Loose Mod"", ""1.0"")]
+public class LoosePlugin {}
+";
+        _fixture.CompileDummyDll(loosePath, clientCode);
+
+        var pluginsDirPath = Path.Combine(_sptPath, "BepInEx", "plugins");
+        Assert.False(_scanCache.TryGetPlugins(pluginsDirPath, out _));
+
+        await _detector.DetectMisplacedModsAsync(_sptPath);
+
+        Assert.True(_scanCache.TryGetPlugins(pluginsDirPath, out var plugins));
+        Assert.NotNull(plugins);
+        Assert.Single(plugins);
+        Assert.Equal("com.author.loose", plugins[0].Plugin.Guid);
+    }
+
     public void Dispose()
     {
         _fixture.Dispose();

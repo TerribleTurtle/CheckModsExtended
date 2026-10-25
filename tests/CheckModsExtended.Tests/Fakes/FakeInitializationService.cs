@@ -28,8 +28,9 @@ public sealed class FakeInitializationService : IInitializationService
     public string? ValidatedSptPathToReturn { get; set; } = Directory.GetCurrentDirectory();
 
     /// <inheritdoc />
-    public Task RemoveLegacyApiKeyFileAsync()
+    public Task RemoveLegacyApiKeyFileAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         RemoveLegacyApiKeyFileCalled = true;
         return Task.CompletedTask;
     }

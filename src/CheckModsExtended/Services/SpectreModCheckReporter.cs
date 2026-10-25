@@ -92,6 +92,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
     public void Status(string text)
     {
+        _webProgressTracker?.ReportStatus(text);
         if (ShouldRender())
         {
             _textRenderer.Status(text);

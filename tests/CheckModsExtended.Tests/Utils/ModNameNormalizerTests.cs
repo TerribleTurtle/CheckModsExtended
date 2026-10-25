@@ -97,4 +97,20 @@ public sealed class ModNameNormalizerTests
     {
         Assert.Equal(100, ModNameNormalizer.GetFuzzyMatchScore("My Mod", "my-mod"));
     }
+
+    [Fact]
+    public void Normalize_strips_parentheses_and_brackets()
+    {
+        Assert.Equal("mymodclient", ModNameNormalizer.Normalize("MyMod (Client)"));
+        Assert.Equal("servermymod", ModNameNormalizer.Normalize("[Server] MyMod"));
+        Assert.Equal("mymod", ModNameNormalizer.Normalize("MyMod (Client)", removeComponentSuffixes: true));
+    }
+
+    [Fact]
+    public void Normalize_does_not_strip_suffix_if_name_is_only_suffix()
+    {
+        Assert.Equal("plugin", ModNameNormalizer.Normalize("Plugin", removeComponentSuffixes: true));
+        Assert.Equal("server", ModNameNormalizer.Normalize("Server", removeComponentSuffixes: true));
+        Assert.Equal("mod", ModNameNormalizer.Normalize("Mod", removeComponentSuffixes: true));
+    }
 }

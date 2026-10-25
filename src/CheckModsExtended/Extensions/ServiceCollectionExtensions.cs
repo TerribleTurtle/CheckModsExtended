@@ -1,5 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using System.Reflection;
+using CheckModsExtended.Commands;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Services;
 using CheckModsExtended.Services.Decorators;
@@ -10,6 +12,7 @@ using CheckModsExtended.Services.UI;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -36,6 +39,8 @@ public static class ServiceCollectionExtensions
         RuntimeConfig runtimeConfig
     )
     {
+        services.TryAddSingleton(runtimeConfig);
+
         services.Configure<ForgeApiOptions>(configuration.GetSection("ForgeApiOptions"));
         services.Configure<ModMatchingOptions>(configuration.GetSection("ModMatchingOptions"));
 
@@ -50,8 +55,8 @@ public static class ServiceCollectionExtensions
         services.AddInfrastructureLogging(configuration, runtimeConfig);
         services.AddCheckModsHttpClients();
 
-        services.AddTransient<CheckModsExtended.Utils.IFileSystem, CheckModsExtended.Utils.FileSystem>();
-        services.AddTransient<CheckModsExtended.Utils.IProcessRunner, CheckModsExtended.Utils.ProcessRunner>();
+        services.TryAddSingleton<CheckModsExtended.Utils.IFileSystem, CheckModsExtended.Utils.FileSystem>();
+        services.TryAddSingleton<CheckModsExtended.Utils.IProcessRunner, CheckModsExtended.Utils.ProcessRunner>();
         services.AddTransient<IBrowserLauncher, BrowserLauncher>();
         services.AddTransient<ICompatibilityValidationService, CompatibilityValidationService>();
         services.AddTransient<IIgnoredUpdateWorkflow, IgnoredUpdateWorkflow>();
@@ -105,7 +110,11 @@ public static class ServiceCollectionExtensions
 
         services.AddTransient<ISptVersionClient, CachedSptVersionClient>(sp =>
         {
-            var inner = ActivatorUtilities.CreateInstance<SptVersionClient>(sp);
+            var inner = new SptVersionClient(
+                sp.GetRequiredService<IForgeApiClient>(),
+                sp.GetRequiredService<IOptions<ForgeApiOptions>>(),
+                sp.GetRequiredService<ILogger<SptVersionClient>>()
+            );
             return new CachedSptVersionClient(
                 inner,
                 sp.GetRequiredService<IMemoryCache>(),
@@ -115,7 +124,11 @@ public static class ServiceCollectionExtensions
 
         services.AddTransient<IModSearchClient, CachedModSearchClient>(sp =>
         {
-            var inner = ActivatorUtilities.CreateInstance<ModSearchClient>(sp);
+            var inner = new ModSearchClient(
+                sp.GetRequiredService<IForgeApiClient>(),
+                sp.GetRequiredService<IOptions<ForgeApiOptions>>(),
+                sp.GetRequiredService<ILogger<ModSearchClient>>()
+            );
             return new CachedModSearchClient(
                 inner,
                 sp.GetRequiredService<IMemoryCache>(),
@@ -125,7 +138,11 @@ public static class ServiceCollectionExtensions
 
         services.AddTransient<IModUpdateClient, CachedModUpdateClient>(sp =>
         {
-            var inner = ActivatorUtilities.CreateInstance<ModUpdateClient>(sp);
+            var inner = new ModUpdateClient(
+                sp.GetRequiredService<IForgeApiClient>(),
+                sp.GetRequiredService<IOptions<ForgeApiOptions>>(),
+                sp.GetRequiredService<ILogger<ModUpdateClient>>()
+            );
             return new CachedModUpdateClient(
                 inner,
                 sp.GetRequiredService<IMemoryCache>(),
@@ -135,7 +152,10 @@ public static class ServiceCollectionExtensions
 
         services.AddTransient<IModDependencyService, CachedModDependencyService>(sp =>
         {
-            var inner = ActivatorUtilities.CreateInstance<ModDependencyService>(sp);
+            var inner = new ModDependencyService(
+                sp.GetRequiredService<IModUpdateClient>(),
+                sp.GetRequiredService<ILogger<ModDependencyService>>()
+            );
             return new CachedModDependencyService(
                 inner,
                 sp.GetRequiredService<IMemoryCache>(),
@@ -158,6 +178,47 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IWorkflowStep, CacheResultsStep>();
         services.AddTransient<IWorkflowStep, DisplayResultsStep>();
 
+        RegisterCliCommands(services);
+
         return services;
+    }
+
+    private static void RegisterCliCommands(IServiceCollection services)
+    {
+        RegisterSettings<GlobalSettings>(services);
+        RegisterSettings<ListCommandSettings>(services);
+        RegisterCommand<CheckModsCommand, CheckModsCommand.Settings>(services);
+        RegisterCommand<ListModsCommand, ListModsCommand.Settings>(services);
+        RegisterCommand<LicenseCommand, LicenseCommand.Settings>(services);
+        RegisterCommand<CleanCommand, GlobalSettings>(services);
+        RegisterCommand<DiagCommand, GlobalSettings>(services);
+        RegisterCommand<IgnoreListCommand, ListCommandSettings>(services);
+        RegisterCommand<IgnoreAddCommand, IgnoreAddCommand.Settings>(services);
+        RegisterCommand<IgnoreRemoveCommand, IgnoreRemoveCommand.Settings>(services);
+    }
+
+    private static void RegisterCommand<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCommand,
+        [DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties
+        )]
+            TSettings
+    >(IServiceCollection services)
+        where TCommand : class
+        where TSettings : class
+    {
+        services.TryAddSingleton<TCommand>();
+        RegisterSettings<TSettings>(services);
+    }
+
+    private static void RegisterSettings<
+        [DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties
+        )]
+            TSettings
+    >(IServiceCollection services)
+        where TSettings : class
+    {
+        services.TryAddSingleton<TSettings>();
     }
 }

@@ -81,14 +81,32 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                     return new ApiError("Invalid AppDataDirectory path");
                 }
             }
+
+            if (TryGetLogFilePath(doc.RootElement, out var logFilePath) && !string.IsNullOrWhiteSpace(logFilePath))
+            {
+                if (logFilePath.Contains("..") || SecurityHelper.GetSafePath(logFilePath) is null)
+                {
+                    return new ApiError("Invalid LogFilePath path");
+                }
+            }
         }
 
         var tempPath = "appsettings.json.tmp";
-        await fileSystem.WriteAllTextAsync(tempPath, jsonPayload, token);
-        fileSystem.MoveFile(tempPath, "appsettings.json", overwrite: true);
-        return new MessageResponse(
-            "Settings saved successfully. A restart may be required for some settings to take effect."
-        );
+        try
+        {
+            await fileSystem.WriteAllTextAsync(tempPath, jsonPayload, token);
+            fileSystem.MoveFile(tempPath, "appsettings.json", overwrite: true);
+            return new MessageResponse(
+                "Settings saved successfully. A restart may be required for some settings to take effect."
+            );
+        }
+        finally
+        {
+            if (fileSystem.FileExists(tempPath))
+            {
+                fileSystem.DeleteFile(tempPath);
+            }
+        }
     }
 
     private static bool TryGetAppDataDirectory(JsonElement root, out string? appDataDirectory)
@@ -127,6 +145,42 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         return false;
     }
 
+    private static bool TryGetLogFilePath(JsonElement root, out string? logFilePath)
+    {
+        logFilePath = null;
+
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (
+                string.Equals(prop.Name, "LoggingOptions", StringComparison.OrdinalIgnoreCase)
+                && prop.Value.ValueKind == JsonValueKind.Object
+            )
+            {
+                foreach (var childProp in prop.Value.EnumerateObject())
+                {
+                    if (string.Equals(childProp.Name, "LogFilePath", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (childProp.Value.ValueKind == JsonValueKind.String)
+                        {
+                            logFilePath = childProp.Value.GetString();
+                            return true;
+                        }
+                    }
+                }
+            }
+            else if (string.Equals(prop.Name, "LogFilePath", StringComparison.OrdinalIgnoreCase))
+            {
+                if (prop.Value.ValueKind == JsonValueKind.String)
+                {
+                    logFilePath = prop.Value.GetString();
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <inheritdoc />
     public async Task<OneOf<MessageResponse, ApiError>> UpdateIgnoredUpdateOptionsAsync(
         System.Action<CheckModsExtended.Configuration.IgnoredUpdateOptions> updateAction,
@@ -148,9 +202,11 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         {
             if (!string.IsNullOrWhiteSpace(settingsJson))
             {
-                jsonObject =
-                    System.Text.Json.Nodes.JsonNode.Parse(settingsJson, nodeOptions, docOptions)?.AsObject()
-                    ?? new System.Text.Json.Nodes.JsonObject();
+                var parsedNode = System.Text.Json.Nodes.JsonNode.Parse(settingsJson, nodeOptions, docOptions);
+                if (parsedNode is System.Text.Json.Nodes.JsonObject parsedObj)
+                {
+                    jsonObject = parsedObj;
+                }
             }
         }
         catch (JsonException)

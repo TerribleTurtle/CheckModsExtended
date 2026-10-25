@@ -1,3 +1,6 @@
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
@@ -15,8 +18,10 @@ public sealed class InitializationService(
 ) : IInitializationService
 {
     /// <inheritdoc />
-    public async Task RemoveLegacyApiKeyFileAsync()
+    public async Task RemoveLegacyApiKeyFileAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         try
         {
             if (string.IsNullOrWhiteSpace(appPaths.Value.AppDataDirectory))
@@ -32,8 +37,12 @@ public sealed class InitializationService(
                 return;
             }
 
-            await Task.Run(() => fileSystem.DeleteFile(configFilePath));
+            await Task.Run(() => fileSystem.DeleteFile(configFilePath), cancellationToken);
             logger.LogInformation("Removed legacy API key file.");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (IOException ex)
         {

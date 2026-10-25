@@ -22,19 +22,62 @@ public static class SecurityHelper
             return null;
         }
 
+        var trimmedInput = inputPath.Trim();
+        if (
+            trimmedInput.StartsWith(@"\\", StringComparison.Ordinal)
+            || trimmedInput.StartsWith("//", StringComparison.Ordinal)
+        )
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(basePath))
+        {
+            var trimmedBase = basePath.Trim();
+            if (
+                trimmedBase.StartsWith(@"\\", StringComparison.Ordinal)
+                || trimmedBase.StartsWith("//", StringComparison.Ordinal)
+            )
+            {
+                return null;
+            }
+        }
+
         try
         {
             // If no base path is provided, we just resolve and return the absolute path.
             // (Used by InitializationService when determining the raw SPT path)
             if (string.IsNullOrWhiteSpace(basePath))
             {
-                return Path.GetFullPath(inputPath);
+                var resolved = Path.GetFullPath(inputPath);
+                if (
+                    resolved.StartsWith(@"\\", StringComparison.Ordinal)
+                    || resolved.StartsWith("//", StringComparison.Ordinal)
+                )
+                {
+                    return null;
+                }
+                return resolved;
             }
 
             var baseFullPath = Path.GetFullPath(basePath);
+            if (
+                baseFullPath.StartsWith(@"\\", StringComparison.Ordinal)
+                || baseFullPath.StartsWith("//", StringComparison.Ordinal)
+            )
+            {
+                return null;
+            }
 
             // Resolve the input path relative to the base path, not the current working directory.
             var fullPath = Path.GetFullPath(inputPath, baseFullPath);
+            if (
+                fullPath.StartsWith(@"\\", StringComparison.Ordinal)
+                || fullPath.StartsWith("//", StringComparison.Ordinal)
+            )
+            {
+                return null;
+            }
 
             var relativePath = Path.GetRelativePath(baseFullPath, fullPath);
 

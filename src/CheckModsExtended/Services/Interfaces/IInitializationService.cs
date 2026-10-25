@@ -1,3 +1,6 @@
+using System.Threading;
+using System.Threading.Tasks;
+
 namespace CheckModsExtended.Services.Interfaces;
 
 /// <summary>
@@ -8,7 +11,8 @@ public interface IInitializationService
     /// <summary>
     /// Removes the legacy API key file written by previous versions. Best-effort: any failure is logged and ignored.
     /// </summary>
-    Task RemoveLegacyApiKeyFileAsync();
+    /// <param name="cancellationToken">The cancellation token.</param>
+    Task RemoveLegacyApiKeyFileAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Validates and returns the SPT installation path from arguments or current directory, reporting status to the UI.

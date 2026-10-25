@@ -476,4 +476,36 @@ public sealed class ModDependencyServiceTests
         Assert.DoesNotContain("1.0", queriedVersions);
         Assert.DoesNotContain("1.0.4.0", queriedVersions);
     }
+
+    [Fact]
+    public async Task Analyzedependencies_updates_dependency_changes_for_all_duplicate_guid_instances()
+    {
+        var mod1 = UpdatableMod("com.author.dup", "DupMod", 100, "2.0.0");
+        var mod2 = UpdatableMod("com.author.dup", "DupMod", 100, "2.0.0");
+
+        var api = new FakeModUpdateClient
+        {
+            OnGetModDependenciesVersioned = key =>
+                key switch
+                {
+                    ("100", "2.0.0") => new List<ModDependency>
+                    {
+                        Dep("com.dep.new", "NewDep", id: 900, version: "1.0.0"),
+                    },
+                    _ => new List<ModDependency>(),
+                },
+        };
+
+        var result = await CreateService(api).AnalyzeDependenciesAsync([mod1, mod2], new HashSet<string>());
+
+        Assert.Equal(2, result.UpdatedMods.Count);
+        Assert.All(
+            result.UpdatedMods,
+            m =>
+            {
+                Assert.NotNull(m.Update.UpdateDependencyChanges);
+                Assert.Single(m.Update.UpdateDependencyChanges!.Added);
+            }
+        );
+    }
 }

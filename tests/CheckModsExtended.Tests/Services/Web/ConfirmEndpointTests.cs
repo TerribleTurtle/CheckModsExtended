@@ -19,6 +19,93 @@ namespace CheckModsExtended.Tests.Services.Web;
 [Collection("Sequential")]
 public sealed class ConfirmEndpointTests
 {
+    [Fact]
+    public async Task Confirm_accept_matches_guid_case_insensitively()
+    {
+        var guid = "test-mixed-case-guid";
+        var apiModId = 123;
+        var pendingState = new PendingScanState();
+        var conf = CreateTestConfirmation(guid, apiModId);
+        pendingState.UpdateState([conf.OriginalMod], [conf]);
+
+        var confirmedStore = new FakeConfirmedMatchStore();
+        var cacheService = new FakeScanCacheService();
+        var launcher = new TestBrowserLauncher();
+        var enrichmentService = new FakeModEnrichmentService();
+        var updateOrchService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService();
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        // Request uses uppercase GUID
+        var request = new ConfirmMatchRequest(guid.ToUpperInvariant(), true);
+        var response = await client.PostAsJsonAsync($"{url}/api/confirm", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var stateMod = pendingState.Mods.First();
+        Assert.Equal(ModStatus.Verified, stateMod.Status);
+        Assert.Empty(pendingState.PendingConfirmations);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
+    public void Pending_scan_state_guid_operations_are_case_insensitive()
+    {
+        var pendingState = new PendingScanState();
+        var conf = CreateTestConfirmation("case-guid", 999);
+        pendingState.UpdateState([conf.OriginalMod], [conf]);
+
+        Assert.True(pendingState.TryGetConfirmation("CASE-GUID", out var found));
+        Assert.NotNull(found);
+
+        Assert.True(pendingState.RemoveConfirmation("CASE-GUID"));
+        Assert.Empty(pendingState.PendingConfirmations);
+
+        var updatedMod = conf.OriginalMod.WithApiMatch(
+            new ModSearchResult(
+                999,
+                null,
+                "Updated",
+                "slug",
+                "teaser",
+                null,
+                1,
+                null,
+                "url",
+                new ModAuthor(1, "A", null),
+                null
+            )
+        );
+        pendingState.UpdateMod(updatedMod);
+        Assert.Equal(999, pendingState.Mods[0].Api.ApiModId);
+    }
+
     private PendingConfirmation CreateTestConfirmation(string guid, int apiModId)
     {
         var mod = new Mod

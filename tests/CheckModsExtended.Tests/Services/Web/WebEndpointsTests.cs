@@ -346,6 +346,38 @@ public class WebEndpointsTests
     }
 
     [Fact]
+    public async Task Get_LocalScan_ClearsPluginScanCacheBeforeScanning()
+    {
+        var pluginCache = new FakePluginScanCache();
+        var launcher = new TestBrowserLauncher();
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPluginScanCache>(pluginCache);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+        var response = await client.GetAsync($"{url}/api/local");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, pluginCache.ClearCallCount);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
     public async Task Get_ScanProgress_ReturnsEventStream()
     {
         var progressTracker = new CheckModsExtended.Services.UI.WebProgressTracker();

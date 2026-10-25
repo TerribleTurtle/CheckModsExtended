@@ -36,6 +36,40 @@ public sealed class InitializationServiceTests
     }
 
     [Fact]
+    public async Task Remove_legacy_api_key_file_honors_cancellation_token()
+    {
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _sut.RemoveLegacyApiKeyFileAsync(cts.Token));
+    }
+
+    [Fact]
+    public async Task Remove_legacy_api_key_file_deletes_file_if_present()
+    {
+        // Arrange
+        var appData = Path.GetFullPath("AppDataTest");
+        _fileSystem.CreateDirectory(appData);
+        var apiKeyFile = Path.Combine(appData, "apikey.txt");
+        _fileSystem.Files[apiKeyFile] = [];
+
+        var sut = new InitializationService(
+            _reporter,
+            _logger,
+            Microsoft.Extensions.Options.Options.Create(
+                new CheckModsExtended.Configuration.AppPaths { AppDataDirectory = appData }
+            ),
+            _fileSystem
+        );
+
+        // Act
+        await sut.RemoveLegacyApiKeyFileAsync();
+
+        // Assert
+        Assert.False(_fileSystem.FileExists(apiKeyFile));
+    }
+
+    [Fact]
     public void Get_validated_spt_path_returns_current_directory_if_no_args()
     {
         // Arrange

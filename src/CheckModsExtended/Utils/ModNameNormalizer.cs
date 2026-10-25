@@ -11,7 +11,7 @@ namespace CheckModsExtended.Utils;
 /// </summary>
 public static class ModNameNormalizer
 {
-    private static readonly SearchValues<char> _charsToRemove = SearchValues.Create("-_ .");
+    private static readonly SearchValues<char> _charsToRemove = SearchValues.Create("-_ .()[]");
 
     /// <summary>
     /// Common suffixes used in mod names that are targeted for removal during normalization to improve match accuracy.
@@ -80,7 +80,7 @@ public static class ModNameNormalizer
         if (removeComponentSuffixes)
         {
             var matchingSuffix = SuffixesToRemove.FirstOrDefault(s => result.EndsWith(s, StringComparison.Ordinal));
-            if (matchingSuffix is not null)
+            if (matchingSuffix is not null && result.Length > matchingSuffix.Length)
             {
                 result = result[..^matchingSuffix.Length];
             }

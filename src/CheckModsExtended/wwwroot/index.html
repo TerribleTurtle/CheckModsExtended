@@ -231,7 +231,7 @@
                                 <template x-for="mod in filteredMods" :key="mod.localGuid || mod.id">
                                     <tr :data-guid="mod.localGuid" :class="{ 'selected': selectedMod && selectedMod.localGuid === mod.localGuid, 'keyboard-focus': ui.keyboardFocusedGuid === mod.localGuid }" @click="selectMod(mod)" class="animated-row">
                                         <td>
-                                            <input type="checkbox" class="row-checkbox action-select" :value="mod.id" aria-label="Select mod" :checked="ui.selectedIds.has(String(mod.id))" @change="toggleSelect(String(mod.id), $event)" @click.stop>
+                                            <input type="checkbox" class="row-checkbox action-select" :value="getModKey(mod)" aria-label="Select mod" :checked="isSelected(mod)" @change="toggleSelect(mod, $event)" @click.stop>
                                         </td>
                                         <td data-label="Status">
                                             <div class="flex items-center gap-md">

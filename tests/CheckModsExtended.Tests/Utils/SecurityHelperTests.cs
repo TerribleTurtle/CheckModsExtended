@@ -140,4 +140,20 @@ public class SecurityHelperTests
 
         Assert.False(result);
     }
+
+    [Fact]
+    public void get_safe_path_rejects_unc_paths_without_base_path()
+    {
+        Assert.Null(SecurityHelper.GetSafePath(@"\\remote-share\folder"));
+        Assert.Null(SecurityHelper.GetSafePath("//remote-share/folder"));
+        Assert.Null(SecurityHelper.GetSafePath(@"   \\remote-share\folder   "));
+    }
+
+    [Fact]
+    public void get_safe_path_rejects_unc_paths_with_base_path()
+    {
+        Assert.Null(SecurityHelper.GetSafePath(@"\\remote-share\folder", @"C:\AppBase"));
+        Assert.Null(SecurityHelper.GetSafePath("subfolder", @"\\remote-share\folder"));
+        Assert.Null(SecurityHelper.GetSafePath("//remote-share/folder", @"C:\AppBase"));
+    }
 }

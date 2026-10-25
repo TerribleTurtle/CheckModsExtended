@@ -68,7 +68,9 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
 
         var referencedNames = module.AssemblyReferences.Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        return (plugin, module.Assembly.Name.Name, referencedNames);
+        var assemblyName = module.Assembly?.Name?.Name ?? Path.GetFileNameWithoutExtension(dllPath);
+
+        return (plugin, assemblyName, referencedNames);
     }
 
     private static BepInPluginAttribute? ExtractBepInPluginAttribute(TypeDefinition type)
@@ -174,7 +176,7 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
 
     private static string GetAssemblyVersion(ModuleDefinition module)
     {
-        var infoVersionAttr = module.Assembly.CustomAttributes.FirstOrDefault(a =>
+        var infoVersionAttr = module.Assembly?.CustomAttributes.FirstOrDefault(a =>
             a.AttributeType.Name == "AssemblyInformationalVersionAttribute"
         );
         if (infoVersionAttr is not null && infoVersionAttr.HasConstructorArguments)
@@ -191,12 +193,14 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
             }
         }
 
-        var version = module.Assembly.Name.Version;
+        var version = module.Assembly?.Name?.Version;
         if (version is null)
         {
-            return string.Empty;
+            return "0.0.0";
         }
 
-        return $"{version.Major}.{version.Minor}.{version.Build}";
+        return version.Build >= 0
+            ? $"{version.Major}.{version.Minor}.{version.Build}"
+            : (module.Assembly?.Name?.Version?.ToString() ?? "0.0.0");
     }
 }
