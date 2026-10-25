@@ -343,6 +343,7 @@
                         <span class="batch-action-count" x-text="`${selectedMods.length} mod(s) selected`"></span>
                         <button class="btn-secondary text-xs" @click="previewSelectedUpdates()" :disabled="updater.planning">Preview Selected</button>
                         <button class="btn-primary text-xs" @click="applySelectedUpdates()" :disabled="updater.installing">Update Selected</button>
+                        <button class="btn-secondary text-xs" @click="backupSelectedMods()" :disabled="backups.creating">Backup Selected</button>
                         <button class="btn-secondary text-xs text-warning" @click="bulkIgnore($event)">Ignore Selected</button>
                         <button class="btn-secondary text-xs ml-auto" @click="clearSelection()">Deselect All</button>
                     </div>
@@ -705,14 +706,17 @@
                         <div x-show="ui.inspectorTab === 'backups'">
                             <div class="flex items-center justify-between mb-2">
                                 <div class="detail-section-title">Mod Backups</div>
-                                <button class="btn-secondary text-2xs" @click="loadBackups(selectedMod)" :disabled="backups.loading">Refresh</button>
+                                <div class="flex items-center gap-xs">
+                                    <button class="btn-primary text-2xs" @click="createModBackup(selectedMod)" :disabled="backups.creating">Create Backup</button>
+                                    <button class="btn-secondary text-2xs" @click="loadBackups(selectedMod)" :disabled="backups.loading">Refresh</button>
+                                </div>
                             </div>
                             <template x-if="getBackupsForMod(selectedMod).length === 0">
                                 <p class="text-muted text-xs">No archives found for this mod.</p>
                             </template>
                             <template x-if="getBackupsForMod(selectedMod).length > 0">
                                 <div class="flex flex-col gap-xs">
-                                    <template x-for="b in getBackupsForMod(selectedMod)" :key="b.backupZipPath || b.archivePath">
+                                    <template x-for="(b, index) in getBackupsForMod(selectedMod)" :key="(b.backupZipPath || b.archivePath || '') + '_' + index">
                                         <div class="backup-item-card">
                                             <div class="flex flex-col">
                                                 <div class="font-semibold text-xs text-primary" x-text="`v${b.version || b.Version}`"></div>
@@ -888,7 +892,10 @@
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h2>Mod Backups Archive</h2>
-                <button class="btn-close-detail" @click="closeBackupsModal()">&times;</button>
+                <div class="flex items-center gap-xs">
+                    <button class="btn-primary text-xs" @click="backupAllMods()" :disabled="backups.creating">Backup All Mods</button>
+                    <button class="btn-close-detail" @click="closeBackupsModal()">&times;</button>
+                </div>
             </div>
             <div class="modal-body">
                 <template x-if="backups.loading">
@@ -899,7 +906,7 @@
                 </template>
                 <template x-if="!backups.loading && backups.items && backups.items.length > 0">
                     <div class="flex flex-col gap-xs">
-                        <template x-for="item in backups.items" :key="item.backupZipPath || item.archivePath">
+                        <template x-for="(item, index) in backups.items" :key="(item.backupZipPath || item.archivePath || '') + '_' + index">
                             <div class="backup-item-card">
                                 <div>
                                     <div class="font-semibold text-xs text-primary" x-text="item.modName || 'Mod Backup'"></div>
@@ -914,6 +921,7 @@
                 </template>
             </div>
             <div class="modal-footer">
+                <button class="btn-primary text-xs mr-auto" @click="backupAllMods()" :disabled="backups.creating">Backup All Mods</button>
                 <button class="btn-secondary" @click="closeBackupsModal()">Close</button>
             </div>
         </div>

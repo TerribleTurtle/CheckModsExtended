@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Web;
 using CheckModsExtended.Tests.Fakes;
@@ -38,6 +39,28 @@ public sealed class BackupEndpointsTests
             CreatedAtUtc: createdAt ?? DateTimeOffset.UtcNow,
             BackedUpRelativePaths: ["user/mods/test/mod.dll"]
         );
+    }
+
+    private static Mod CreateTestMod(
+        string name = "TestMod",
+        int? apiModId = 123,
+        string guid = "com.author.testmod",
+        string localVersion = "1.0.0"
+    )
+    {
+        return new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = guid,
+                FilePath = $"user/mods/{name}/package.json",
+                IsServerMod = true,
+                LocalName = name,
+                LocalAuthor = "Author",
+                LocalVersion = localVersion,
+            },
+            Api = new ForgeApiMetadata { ApiModId = apiModId, ApiName = name },
+        };
     }
 
     [Fact]
@@ -419,11 +442,398 @@ public sealed class BackupEndpointsTests
         catch (OperationCanceledException) { }
     }
 
+    [Fact]
+    public async Task Create_backups_for_single_mod_by_id_succeeds()
+    {
+        var mod1 = CreateTestMod("AlphaMod", apiModId: 101);
+        var mod2 = CreateTestMod("BetaMod", apiModId: 102);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod1, mod2], []);
+
+        var fakeBackup = new FakeModBackupService();
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(fakeInit);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new CreateBackupRequest(ModIds: [101]);
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/backups/create",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
+        );
+
+        Assert.NotNull(result);
+        Assert.Single(result.Created);
+        Assert.Equal("AlphaMod", result.Created[0].ModName);
+        Assert.Empty(result.Errors);
+
+        var call = Assert.Single(fakeBackup.CreateCalls);
+        Assert.Equal("AlphaMod", call.Mod.DisplayName);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Create_backups_for_selected_mods_by_name_succeeds()
+    {
+        var mod1 = CreateTestMod("AlphaMod", apiModId: 101);
+        var mod2 = CreateTestMod("BetaMod", apiModId: 102);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod1, mod2], []);
+
+        var fakeBackup = new FakeModBackupService();
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(fakeInit);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new CreateBackupRequest(ModNames: ["BetaMod"]);
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/backups/create",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
+        );
+
+        Assert.NotNull(result);
+        Assert.Single(result.Created);
+        Assert.Equal("BetaMod", result.Created[0].ModName);
+
+        var call = Assert.Single(fakeBackup.CreateCalls);
+        Assert.Equal("BetaMod", call.Mod.DisplayName);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Create_backups_for_all_mods_succeeds()
+    {
+        var mod1 = CreateTestMod("AlphaMod", apiModId: 101);
+        var mod2 = CreateTestMod("BetaMod", apiModId: 102);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod1, mod2], []);
+
+        var fakeBackup = new FakeModBackupService();
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(fakeInit);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new CreateBackupRequest(AllMods: true);
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/backups/create",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
+        );
+
+        Assert.NotNull(result);
+        Assert.Equal(2, result.Created.Count);
+        Assert.Equal(2, fakeBackup.CreateCalls.Count);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Create_backups_with_no_filters_backs_up_all_mods()
+    {
+        var mod1 = CreateTestMod("AlphaMod", apiModId: 101);
+        var mod2 = CreateTestMod("BetaMod", apiModId: 102);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod1, mod2], []);
+
+        var fakeBackup = new FakeModBackupService();
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(fakeInit);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new CreateBackupRequest();
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/backups/create",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
+        );
+
+        Assert.NotNull(result);
+        Assert.Equal(2, result.Created.Count);
+        Assert.Equal(2, fakeBackup.CreateCalls.Count);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Create_backups_returns_bad_request_when_spt_path_unresolved()
+    {
+        var mod = CreateTestMod("AlphaMod", apiModId: 101);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod], []);
+
+        var fakeBackup = new FakeModBackupService();
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = null };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(fakeInit);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new CreateBackupRequest(ModIds: [101]);
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/backups/create",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
+
+        Assert.NotNull(error);
+        Assert.Equal("SPT installation path could not be resolved.", error.Error);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Create_backups_returns_bad_request_when_no_matching_mods_found()
+    {
+        var mod = CreateTestMod("AlphaMod", apiModId: 101);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod], []);
+
+        var fakeBackup = new FakeModBackupService();
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(fakeInit);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new CreateBackupRequest(ModNames: ["NonExistentMod"]);
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/backups/create",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
+
+        Assert.NotNull(error);
+        Assert.Equal("No matching mods found to back up.", error.Error);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Create_backups_handles_backup_service_error_gracefully()
+    {
+        var mod = CreateTestMod("AlphaMod", apiModId: 101);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod], []);
+
+        var fakeBackup = new FakeModBackupService
+        {
+            CreateHandler = (m, s, p) =>
+            {
+                return new BackupRestoreError(m.DisplayName, "Disk full");
+            },
+        };
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(fakeInit);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new CreateBackupRequest(ModIds: [101]);
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/backups/create",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
+        );
+
+        Assert.NotNull(result);
+        Assert.Empty(result.Created);
+        var err = Assert.Single(result.Errors);
+        Assert.Contains("Disk full", err);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
     private sealed class FakeModBackupService : IModBackupService
     {
         public List<ModBackupEntry> Backups { get; set; } = [];
         public List<(ModBackupEntry Backup, string SptPath)> RestoreCalls { get; } = [];
+        public List<(Mod Mod, string SptPath, IReadOnlyList<string> RelativePaths)> CreateCalls { get; } = [];
         public Func<ModBackupEntry, string, OneOf<Success, BackupRestoreError>>? RestoreHandler { get; set; }
+        public Func<
+            Mod,
+            string,
+            IReadOnlyList<string>,
+            OneOf<ModBackupEntry, BackupRestoreError>
+        >? CreateHandler { get; set; }
 
         public Task<OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
             Mod mod,
@@ -432,12 +842,18 @@ public sealed class BackupEndpointsTests
             CancellationToken cancellationToken = default
         )
         {
+            CreateCalls.Add((mod, sptPath, relativePathsToBackup));
+            if (CreateHandler is not null)
+            {
+                return Task.FromResult(CreateHandler(mod, sptPath, relativePathsToBackup));
+            }
+
             return Task.FromResult<OneOf<ModBackupEntry, BackupRestoreError>>(
                 new ModBackupEntry(
-                    "backup.zip",
+                    $"backup-{mod.DisplayName}.zip",
                     mod.Api.ApiModId,
                     mod.DisplayName,
-                    "1.0.0",
+                    mod.Local.LocalVersion,
                     DateTimeOffset.UtcNow,
                     relativePathsToBackup
                 )

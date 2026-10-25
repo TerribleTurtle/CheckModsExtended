@@ -85,5 +85,98 @@ export const backupsMethods = {
         } finally {
             this.backups.restoring = false;
         }
+    },
+
+    async createModBackup(mod = null) {
+        const target = mod || this.selectedMod;
+        if (!target) {
+            this.showToast('No mod selected to back up.', 'warning');
+            return null;
+        }
+
+        const modIds = target.id && target.id > 0 ? [target.id] : null;
+        const modNames = !modIds ? [target.localName || target.name] : null;
+
+        this.backups.creating = true;
+        try {
+            const res = await ApiService.createBackup({
+                modIds,
+                modNames,
+                allMods: false
+            });
+            const created = res.created || res.Created || [];
+            const errors = res.errors || res.Errors || [];
+            if (errors.length > 0) {
+                this.showToast(`Backup warning: ${errors.join(', ')}`, 'warning');
+            } else if (created.length > 0) {
+                this.showToast(`Backup created for ${target.name || target.localName || 'mod'}.`, 'success');
+            } else {
+                this.showToast(res.message || res.Message || 'No backup created.', 'info');
+            }
+            await this.loadBackups(target);
+            return res;
+        } catch (err) {
+            this.showToast(`Backup creation failed: ${err.message}`, 'error');
+            throw err;
+        } finally {
+            this.backups.creating = false;
+        }
+    },
+
+    async backupSelectedMods() {
+        const mods = this.selectedMods;
+        if (!mods || mods.length === 0) {
+            this.showToast('No mods selected to back up.', 'warning');
+            return null;
+        }
+
+        const modIds = mods.filter(m => m.id && m.id > 0).map(m => m.id);
+        const modNames = mods.filter(m => !m.id || m.id <= 0).map(m => m.localName || m.name);
+
+        this.backups.creating = true;
+        try {
+            const res = await ApiService.createBackup({
+                modIds: modIds.length > 0 ? modIds : null,
+                modNames: modNames.length > 0 ? modNames : null,
+                allMods: false
+            });
+            const created = res.created || res.Created || [];
+            const errors = res.errors || res.Errors || [];
+            if (errors.length > 0) {
+                this.showToast(`Backups created with warnings (${created.length} succeeded, ${errors.length} failed).`, 'warning');
+            } else {
+                this.showToast(`Created backup(s) for ${created.length} mod(s).`, 'success');
+            }
+            await this.loadBackups(this.selectedMod);
+            return res;
+        } catch (err) {
+            this.showToast(`Batch backup creation failed: ${err.message}`, 'error');
+            throw err;
+        } finally {
+            this.backups.creating = false;
+        }
+    },
+
+    async backupAllMods() {
+        this.backups.creating = true;
+        try {
+            const res = await ApiService.createBackup({
+                allMods: true
+            });
+            const created = res.created || res.Created || [];
+            const errors = res.errors || res.Errors || [];
+            if (errors.length > 0) {
+                this.showToast(`Backups created with warnings (${created.length} succeeded, ${errors.length} failed).`, 'warning');
+            } else {
+                this.showToast(`Created backups for ${created.length} mod(s).`, 'success');
+            }
+            await this.loadBackups(this.selectedMod);
+            return res;
+        } catch (err) {
+            this.showToast(`Full backup creation failed: ${err.message}`, 'error');
+            throw err;
+        } finally {
+            this.backups.creating = false;
+        }
     }
 };

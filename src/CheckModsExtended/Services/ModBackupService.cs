@@ -317,7 +317,7 @@ public sealed class ModBackupService(
         }
     }
 
-    private string ResolveClientRoot(string fullSptPath)
+    private static string ResolveClientRoot(string fullSptPath, IFileSystem fileSystem)
     {
         var trimmed = fullSptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var folderName = Path.GetFileName(trimmed);
@@ -341,6 +341,192 @@ public sealed class ModBackupService(
         }
 
         return fullSptPath;
+    }
+
+    private string ResolveClientRoot(string fullSptPath)
+    {
+        return ResolveClientRoot(fullSptPath, fileSystem);
+    }
+
+    /// <summary>
+    /// Collects relative paths under the SPT installation directory for all files belonging to the specified mod.
+    /// </summary>
+    /// <param name="mod">The mod whose files to collect.</param>
+    /// <param name="sptPath">The SPT installation directory path.</param>
+    /// <param name="fileSystem">Optional file system abstraction.</param>
+    /// <returns>A read-only collection of relative paths under <paramref name="sptPath"/>.</returns>
+    public static IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath, IFileSystem? fileSystem = null)
+    {
+        var fs = fileSystem ?? new FileSystem();
+        var fullSptPath = Path.GetFullPath(sptPath);
+        var clientRoot = ResolveClientRoot(fullSptPath, fs);
+        var relativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var serverModsRoot =
+            Path.GetFullPath(Path.Combine(fullSptPath, "user", "mods"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var runtimeModsRoot =
+            Path.GetFullPath(Path.Combine(fullSptPath, "SPT_Runtime", "user", "mods"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var clientPluginsRoot =
+            Path.GetFullPath(Path.Combine(clientRoot, "BepInEx", "plugins"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var clientPatchersRoot =
+            Path.GetFullPath(Path.Combine(clientRoot, "BepInEx", "patchers"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        void AddPath(string? rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath))
+            {
+                return;
+            }
+
+            var fullPath = Path.IsPathRooted(rawPath)
+                ? Path.GetFullPath(rawPath)
+                : Path.GetFullPath(Path.Combine(fullSptPath, rawPath));
+
+            if (fs.FileExists(fullPath))
+            {
+                relativePaths.Add(Path.GetRelativePath(fullSptPath, fullPath));
+
+                if (fullPath.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = fullPath.Substring(serverModsRoot.Length);
+                    var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
+                    {
+                        var modDir = Path.Combine(fullSptPath, "user", "mods", segments[0]);
+                        if (fs.DirectoryExists(modDir))
+                        {
+                            foreach (var file in fs.GetFiles(modDir, "*", SearchOption.AllDirectories))
+                            {
+                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                            }
+                        }
+                    }
+                }
+                else if (fullPath.StartsWith(runtimeModsRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = fullPath.Substring(runtimeModsRoot.Length);
+                    var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
+                    {
+                        var modDir = Path.Combine(fullSptPath, "SPT_Runtime", "user", "mods", segments[0]);
+                        if (fs.DirectoryExists(modDir))
+                        {
+                            foreach (var file in fs.GetFiles(modDir, "*", SearchOption.AllDirectories))
+                            {
+                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                            }
+                        }
+                    }
+                }
+                else if (Path.GetFileName(fullPath).Equals("package.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    var dir = Path.GetDirectoryName(fullPath);
+                    if (!string.IsNullOrEmpty(dir) && fs.DirectoryExists(dir))
+                    {
+                        foreach (var file in fs.GetFiles(dir, "*", SearchOption.AllDirectories))
+                        {
+                            relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                        }
+                    }
+                }
+                else if (fullPath.StartsWith(clientPluginsRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = fullPath.Substring(clientPluginsRoot.Length);
+                    var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
+                    {
+                        var subDir = Path.Combine(clientRoot, "BepInEx", "plugins", segments[0]);
+                        if (fs.DirectoryExists(subDir))
+                        {
+                            foreach (var file in fs.GetFiles(subDir, "*", SearchOption.AllDirectories))
+                            {
+                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                            }
+                        }
+                    }
+                    else if (segments.Length == 1 && segments[0].EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var stem = Path.GetFileNameWithoutExtension(segments[0]);
+                        if (!string.IsNullOrWhiteSpace(stem))
+                        {
+                            var matchingSubdir = Path.Combine(clientRoot, "BepInEx", "plugins", stem);
+                            if (fs.DirectoryExists(matchingSubdir))
+                            {
+                                foreach (var file in fs.GetFiles(matchingSubdir, "*", SearchOption.AllDirectories))
+                                {
+                                    relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                                }
+                            }
+
+                            var stemCfg = Path.Combine(clientRoot, "BepInEx", "config", $"{stem}.cfg");
+                            if (fs.FileExists(stemCfg))
+                            {
+                                relativePaths.Add(Path.GetRelativePath(fullSptPath, stemCfg));
+                            }
+                        }
+                    }
+                }
+                else if (fullPath.StartsWith(clientPatchersRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = fullPath.Substring(clientPatchersRoot.Length);
+                    var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
+                    {
+                        var subDir = Path.Combine(clientRoot, "BepInEx", "patchers", segments[0]);
+                        if (fs.DirectoryExists(subDir))
+                        {
+                            foreach (var file in fs.GetFiles(subDir, "*", SearchOption.AllDirectories))
+                            {
+                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                            }
+                        }
+                    }
+                }
+            }
+            else if (fs.DirectoryExists(fullPath))
+            {
+                foreach (var file in fs.GetFiles(fullPath, "*", SearchOption.AllDirectories))
+                {
+                    relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                }
+            }
+        }
+
+        if (mod.Local is not null)
+        {
+            AddPath(mod.Local.FilePath);
+            AddPath(mod.Local.PairedComponentPath);
+
+            if (!string.IsNullOrWhiteSpace(mod.Local.Guid))
+            {
+                var cfgPath = Path.Combine(clientRoot, "BepInEx", "config", $"{mod.Local.Guid}.cfg");
+                if (fs.FileExists(cfgPath))
+                {
+                    relativePaths.Add(Path.GetRelativePath(fullSptPath, cfgPath));
+                }
+            }
+
+            if (mod.Local.AlternateGuids != null)
+            {
+                foreach (var altGuid in mod.Local.AlternateGuids)
+                {
+                    if (!string.IsNullOrWhiteSpace(altGuid))
+                    {
+                        var altCfgPath = Path.Combine(clientRoot, "BepInEx", "config", $"{altGuid}.cfg");
+                        if (fs.FileExists(altCfgPath))
+                        {
+                            relativePaths.Add(Path.GetRelativePath(fullSptPath, altCfgPath));
+                        }
+                    }
+                }
+            }
+        }
+
+        return relativePaths.ToList();
     }
 
     private void RemoveNewlyAddedFiles(ModBackupEntry backup, string fullSptPath, string clientRoot)

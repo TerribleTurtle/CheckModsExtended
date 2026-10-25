@@ -83,6 +83,7 @@ export function createInitialState() {
         backups: {
             loading: false,
             restoring: false,
+            creating: false,
             items: []
         },
         ignores: [],

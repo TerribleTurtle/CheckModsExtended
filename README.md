@@ -71,7 +71,7 @@ From the Web Manager GUI, you can:
 - Filter mods by status (`All`, `Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Unknown`, `Ignored`) and scope (`All`, `Server`, `Client`, `Paired`)
 - Inspect mod metadata (`Forge ID`, `GUID`, target SPT version, load warnings, duplicate alerts, fallback GitHub source links), dependency chains, conflict badges, blocking constraints, and fuzzy Forge API match candidates in the docked side inspector
 - Run dry-run update previews (`PlannedFileAction` tables, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates
-- View and restore pre-update mod backup archives (per-mod in the Inspector `Backups` tab or globally via the `BACKUPS` modal)
+- Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in the `BACKUPS` modal) and restore any backup with one click
 - Manage ignored mod updates with `All` / `User` / `Community` source filtering and search in the `IGNORED` modal
 - Export diagnostic log archives (`DIAGNOSTICS`), reset application caches (`SETTINGS` → `Clear Cache & Reset State`), and generate formatted Discord support summaries, Markdown tables, JSON exports, or plain mod lists (`DISCORD SUPPORT`)
 

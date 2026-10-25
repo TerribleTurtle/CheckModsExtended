@@ -58,6 +58,8 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.BackupsResponse))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.RestoreBackupRequest))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.RestoreBackupResponse))]
+[JsonSerializable(typeof(CheckModsExtended.Services.Web.CreateBackupRequest))]
+[JsonSerializable(typeof(CheckModsExtended.Services.Web.CreateBackupResponse))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.SetSptPathRequest))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.SetSptPathResponse))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.DiagExportRequest))]

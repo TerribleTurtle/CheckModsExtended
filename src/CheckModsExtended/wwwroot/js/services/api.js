@@ -219,6 +219,24 @@ export async function restoreBackup(payload = {}) {
 }
 
 /**
+ * Creates manual backups for specified or all mods.
+ * @param {Object} [payload={}] - Create backup request payload.
+ * @returns {Promise<Object>} Backup creation result.
+ */
+export async function createBackup(payload = {}) {
+    const res = await fetch('/api/backups/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to create backup (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
  * Sets or switches the active SPT installation directory.
  * @param {string} path - Target directory path.
  * @returns {Promise<Object>} Set path response.
@@ -287,6 +305,7 @@ export const ApiService = {
     installUpdates,
     getBackups,
     restoreBackup,
+    createBackup,
     setSptPath,
     exportDiagnostics,
     cleanAppData

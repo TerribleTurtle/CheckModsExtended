@@ -187,6 +187,30 @@ public sealed record RestoreBackupResponse(
 );
 
 /// <summary>
+/// Request payload to create backups for specific mods or all installed mods.
+/// </summary>
+/// <param name="ModIds">Optional collection of API mod IDs to back up.</param>
+/// <param name="ModNames">Optional collection of mod display or local names to back up.</param>
+/// <param name="AllMods">Whether to back up all installed mods.</param>
+public sealed record CreateBackupRequest(
+    IReadOnlyList<int>? ModIds = null,
+    IReadOnlyList<string>? ModNames = null,
+    bool AllMods = false
+);
+
+/// <summary>
+/// Response returned after creating mod backups.
+/// </summary>
+/// <param name="Created">The list of created backup entries.</param>
+/// <param name="Errors">Any error messages encountered while backing up individual mods.</param>
+/// <param name="Message">User-friendly status message describing the result.</param>
+public sealed record CreateBackupResponse(
+    IReadOnlyList<ModBackupEntry> Created,
+    IReadOnlyList<string> Errors,
+    string Message
+);
+
+/// <summary>
 /// Request payload to switch or set the active SPT installation path.
 /// </summary>
 /// <param name="Path">The target SPT installation directory path.</param>

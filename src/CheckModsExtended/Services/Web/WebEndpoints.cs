@@ -163,7 +163,9 @@ public static class WebEndpoints
         [FromServices] IMisplacedModAnalyzerService misplacedModAnalyzer,
         [FromServices] IPluginScanCache pluginScanCache,
         [FromServices] CommandLineArgs cmdArgs,
-        CancellationToken token
+        [FromServices] IPendingScanState? pendingScanState = null,
+        [FromServices] IScanCacheService? cacheService = null,
+        CancellationToken token = default
     )
     {
         pluginScanCache.Clear();
@@ -184,6 +186,52 @@ public static class WebEndpoints
         );
 
         var result = reconciliationService.ReconcileMods(serverMods, clientMods);
+
+        if (pendingScanState != null && pendingScanState.Mods.Count == 0 && result.Mods.Count > 0)
+        {
+            var cached = cacheService != null ? await cacheService.LoadCacheAsync(token) : null;
+            var cachedDtos = cached?.Response?.Mods;
+            var hydrated = result
+                .Mods.Select(m =>
+                {
+                    var dto = cachedDtos?.FirstOrDefault(c =>
+                        (
+                            !string.IsNullOrWhiteSpace(c.LocalGuid)
+                            && string.Equals(c.LocalGuid, m.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                        ) || string.Equals(c.LocalName, m.Local.LocalName, StringComparison.OrdinalIgnoreCase)
+                    );
+                    if (dto == null || dto.Id <= 0)
+                    {
+                        return m;
+                    }
+
+                    var parsedStatus = Enum.TryParse<UpdateStatus>(dto.Status, ignoreCase: true, out var us)
+                        ? us
+                        : UpdateStatus.Unknown;
+
+                    return m with
+                    {
+                        Status = ModStatus.Verified,
+                        Api = m.Api with
+                        {
+                            ApiModId = dto.Id,
+                            ApiName = string.IsNullOrWhiteSpace(dto.Name) ? m.Api.ApiName : dto.Name,
+                            ApiUrl = dto.ModUrl ?? m.Api.ApiUrl,
+                            ApiSourceCodeUrl = dto.SourceCodeUrl ?? m.Api.ApiSourceCodeUrl,
+                        },
+                        Update = m.Update with
+                        {
+                            LatestVersion = dto.LatestVersion,
+                            DownloadLink = dto.DownloadUrl,
+                            UpdateStatus = parsedStatus,
+                            UpdateSuppressed = dto.IsIgnored,
+                        },
+                    };
+                })
+                .ToList();
+
+            pendingScanState.UpdateState(hydrated, [], misplacedReport: misplacedReport);
+        }
 
         return Results.Ok(new LocalScanResponse(result.Mods.Select(m => m.ToDto()).ToList()));
     }

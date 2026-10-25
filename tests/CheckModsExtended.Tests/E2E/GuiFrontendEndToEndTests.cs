@@ -98,7 +98,17 @@ public sealed class GuiFrontendEndToEndTests
             CancellationToken cancellationToken = default
         )
         {
-            return Task.FromResult<OneOf<ModBackupEntry, BackupRestoreError>>(_backups[0]);
+            var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd_HHmmssfff");
+            var entry = new ModBackupEntry(
+                $@"C:\Backups\{timestamp}-{mod.DisplayName}-{mod.Local.LocalVersion}.zip",
+                mod.Api.ApiModId,
+                mod.DisplayName,
+                mod.Local.LocalVersion,
+                DateTimeOffset.UtcNow,
+                relativePaths
+            );
+            _backups.Add(entry);
+            return Task.FromResult<OneOf<ModBackupEntry, BackupRestoreError>>(entry);
         }
 
         public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
@@ -635,12 +645,24 @@ public sealed class GuiFrontendEndToEndTests
                     new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
                 );
 
-                // 9. Switch to Backups Tab and Execute Rollback
+                // 9. Switch to Backups Tab, Create Manual Backup, and Execute Rollback
                 var backupsTab = inspectorDock.Locator(
                     "button[role='tab']",
                     new LocatorLocatorOptions { HasText = "Backups" }
                 );
                 await backupsTab.ClickAsync();
+
+                var createBackupButton = inspectorDock
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Create Backup" })
+                    .First;
+                await createBackupButton.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                await createBackupButton.ClickAsync();
+
+                await toastContainer
+                    .Filter(new LocatorFilterOptions { HasText = "Backup created for FakeMod" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 var rollbackButton = inspectorDock
                     .Locator("button", new LocatorLocatorOptions { HasText = "Rollback" })
@@ -679,6 +701,18 @@ public sealed class GuiFrontendEndToEndTests
                 await backupsModalHeading.WaitForAsync(
                     new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
                 );
+
+                var backupAllBtn = page.Locator(
+                    ".modal-overlay:not(.hidden) button",
+                    new PageLocatorOptions { HasText = "Backup All Mods" }
+                ).First;
+                await backupAllBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await backupAllBtn.ClickAsync();
+
+                await toastContainer
+                    .Filter(new LocatorFilterOptions { HasText = "Created backups for" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
                 await page.Keyboard.PressAsync("Escape");
                 await backupsModalHeading.WaitForAsync(
                     new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
