@@ -79,6 +79,54 @@ public sealed class Program
         System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
         typeof(Commands.GlobalSettings)
     )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.ListCommandSettings)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.ListModsCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.ListModsCommand.Settings)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.LicenseCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.LicenseCommand.Settings)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.CleanCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.DiagCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.IgnoreListCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.IgnoreAddCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.IgnoreAddCommand.Settings)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.IgnoreRemoveCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.IgnoreRemoveCommand.Settings)
+    )]
     public static async Task<int> Main(string[] args)
     {
         int exitCode = ExitCodes.Success;
@@ -250,12 +298,23 @@ public sealed class Program
             _cts.Dispose();
             _cts = null;
 
-            AnsiConsole.WriteLine();
+            var isTableOutput = string.Equals(
+                runtimeConfig?.Format ?? "table",
+                "table",
+                StringComparison.OrdinalIgnoreCase
+            );
 
-            AnsiConsole.MarkupLine($"[grey]CheckModsExtended v{VersionInfo.SemVer} (build {VersionInfo.GitHash})[/]");
-            if (finalLogPath != null)
+            if (isTableOutput)
             {
-                AnsiConsole.MarkupLine($"[grey]Log file: {finalLogPath}[/]");
+                AnsiConsole.WriteLine();
+
+                AnsiConsole.MarkupLine(
+                    $"[grey]CheckModsExtended v{VersionInfo.SemVer} (build {VersionInfo.GitHash})[/]"
+                );
+                if (finalLogPath != null)
+                {
+                    AnsiConsole.MarkupLine($"[grey]Log file: {finalLogPath}[/]");
+                }
             }
 
             var isHeadless =
@@ -264,7 +323,14 @@ public sealed class Program
                 || args.Contains("--no-prompt")
                 || args.Contains("-y");
 
-            if (!_wasCancelled && !isHeadless && !isSubcommand && !runGui && exitCode != ExitCodes.ExitRequested)
+            if (
+                isTableOutput
+                && !_wasCancelled
+                && !isHeadless
+                && !isSubcommand
+                && !runGui
+                && exitCode != ExitCodes.ExitRequested
+            )
             {
                 while (Console.KeyAvailable)
                 {

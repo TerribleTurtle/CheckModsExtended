@@ -23,6 +23,44 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
             return;
         }
 
+        var results = FilterAndSortIgnores(ignores, options);
+
+        if (results.Count == 0)
+        {
+            AnsiConsole.MarkupLine("[yellow]No ignored updates match the given filters.[/]");
+            return;
+        }
+
+        var table = new Table()
+            .Border(TableBorder.Rounded)
+            .Title("[bold blue]Ignored Updates[/]")
+            .AddColumn("API Mod ID")
+            .AddColumn("Name")
+            .AddColumn("Local Version")
+            .AddColumn("Ignored Version")
+            .AddColumn("Source");
+
+        foreach (var ignore in results)
+        {
+            table.AddRow(
+                ignore.ApiModId.ToString(),
+                (ignore.Name ?? "Unknown").EscapeMarkup(),
+                ignore.LocalVersion.EscapeMarkup(),
+                ignore.IgnoredLatestVersion.EscapeMarkup(),
+                ignore.Source.ToString()
+            );
+        }
+
+        AnsiConsole.Write(table);
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine($"Total: [bold]{results.Count}[/] ignored update(s).");
+    }
+
+    internal static List<IgnoredUpdate> FilterAndSortIgnores(
+        IReadOnlyList<IgnoredUpdate> ignores,
+        ListFilterOptions? options = null
+    )
+    {
         var filtered = ignores.AsEnumerable();
 
         if (!string.IsNullOrWhiteSpace(options?.Search))
@@ -62,37 +100,7 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
             filtered = filtered.Take(options.Limit.Value);
         }
 
-        var results = filtered.ToList();
-
-        if (results.Count == 0)
-        {
-            AnsiConsole.MarkupLine("[yellow]No ignored updates match the given filters.[/]");
-            return;
-        }
-
-        var table = new Table()
-            .Border(TableBorder.Rounded)
-            .Title("[bold blue]Ignored Updates[/]")
-            .AddColumn("API Mod ID")
-            .AddColumn("Name")
-            .AddColumn("Local Version")
-            .AddColumn("Ignored Version")
-            .AddColumn("Source");
-
-        foreach (var ignore in results)
-        {
-            table.AddRow(
-                ignore.ApiModId.ToString(),
-                (ignore.Name ?? "Unknown").EscapeMarkup(),
-                ignore.LocalVersion.EscapeMarkup(),
-                ignore.IgnoredLatestVersion.EscapeMarkup(),
-                ignore.Source.ToString()
-            );
-        }
-
-        AnsiConsole.Write(table);
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine($"Total: [bold]{results.Count}[/] ignored update(s).");
+        return filtered.ToList();
     }
 
     public void InstalledModsList(
@@ -112,6 +120,47 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
             return;
         }
 
+        var results = FilterAndSortMods(serverMods, clientMods, options);
+
+        if (results.Count == 0)
+        {
+            AnsiConsole.MarkupLine("[yellow]No mods match the given filters.[/]");
+            return;
+        }
+
+        var table = new Table()
+            .Border(TableBorder.Rounded)
+            .Title("[bold blue]Installed Mods[/]")
+            .AddColumn("Name")
+            .AddColumn("Author")
+            .AddColumn("Version")
+            .AddColumn("Type");
+
+        foreach (var item in results)
+        {
+            var typeColor = item.Type == "Server" ? "green" : "blue";
+
+            table.AddRow(
+                item.Mod.DisplayName.EscapeMarkup(),
+                (item.Mod.DisplayAuthor ?? "Unknown").EscapeMarkup(),
+                item.Mod.Local.LocalVersion.EscapeMarkup(),
+                $"[{typeColor}]{item.Type}[/]"
+            );
+        }
+
+        AnsiConsole.Write(table);
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine(
+            $"Total: [bold]{results.Count}[/] mods ([green]{results.Count(x => x.Type == "Server")} server[/], [blue]{results.Count(x => x.Type == "Client")} client[/])"
+        );
+    }
+
+    internal static List<(Mod Mod, string Type)> FilterAndSortMods(
+        IReadOnlyList<Mod> serverMods,
+        IReadOnlyList<Mod> clientMods,
+        ListFilterOptions? options = null
+    )
+    {
         var allMods = serverMods
             .Select(m => (Mod: m, Type: "Server"))
             .Concat(clientMods.Select(m => (Mod: m, Type: "Client")));
@@ -158,39 +207,7 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
             allMods = allMods.Take(options.Limit.Value);
         }
 
-        var results = allMods.ToList();
-
-        if (results.Count == 0)
-        {
-            AnsiConsole.MarkupLine("[yellow]No mods match the given filters.[/]");
-            return;
-        }
-
-        var table = new Table()
-            .Border(TableBorder.Rounded)
-            .Title("[bold blue]Installed Mods[/]")
-            .AddColumn("Name")
-            .AddColumn("Author")
-            .AddColumn("Version")
-            .AddColumn("Type");
-
-        foreach (var item in results)
-        {
-            var typeColor = item.Type == "Server" ? "green" : "blue";
-
-            table.AddRow(
-                item.Mod.DisplayName.EscapeMarkup(),
-                (item.Mod.DisplayAuthor ?? "Unknown").EscapeMarkup(),
-                item.Mod.Local.LocalVersion.EscapeMarkup(),
-                $"[{typeColor}]{item.Type}[/]"
-            );
-        }
-
-        AnsiConsole.Write(table);
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine(
-            $"Total: [bold]{results.Count}[/] mods ([green]{results.Count(x => x.Type == "Server")} server[/], [blue]{results.Count(x => x.Type == "Client")} client[/])"
-        );
+        return allMods.ToList();
     }
 
     public void PendingConfirmationsSummary(IReadOnlyList<PendingConfirmation> pendingConfirmations)

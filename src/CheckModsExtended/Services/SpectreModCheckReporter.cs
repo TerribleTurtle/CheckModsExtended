@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
@@ -437,7 +439,31 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
     public void IgnoredUpdatesList(IReadOnlyList<IgnoredUpdate> ignores, ListFilterOptions? options = null)
     {
-        if (ShouldRender())
+        if (_runtimeConfig.Format.Equals("json", StringComparison.OrdinalIgnoreCase))
+        {
+            IReadOnlyList<IgnoredUpdate> filtered = MiscTableUiRenderer.FilterAndSortIgnores(ignores, options);
+            var json = JsonSerializer.Serialize(
+                filtered,
+                CheckModsExtendedJsonSerializerContext.Default.IReadOnlyListIgnoredUpdate
+            );
+#pragma warning disable Spectre1000 // Use AnsiConsole instead of System.Console
+            Console.WriteLine(json);
+#pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
+        }
+        else if (_runtimeConfig.Format.Equals("csv", StringComparison.OrdinalIgnoreCase))
+        {
+            var filtered = MiscTableUiRenderer.FilterAndSortIgnores(ignores, options);
+#pragma warning disable Spectre1000 // Use AnsiConsole instead of System.Console
+            Console.WriteLine("ApiModId,Name,LocalVersion,IgnoredLatestVersion,Source");
+            foreach (var ignore in filtered)
+            {
+                Console.WriteLine(
+                    $"{ignore.ApiModId},{EscapeCsv(ignore.Name ?? "Unknown")},{EscapeCsv(ignore.LocalVersion)},{EscapeCsv(ignore.IgnoredLatestVersion)},{ignore.Source}"
+                );
+            }
+#pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
+        }
+        else if (ShouldRender())
         {
             _miscTableRenderer.IgnoredUpdatesList(ignores, options);
         }
@@ -449,9 +475,51 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         ListFilterOptions? options = null
     )
     {
-        if (ShouldRender())
+        if (_runtimeConfig.Format.Equals("json", StringComparison.OrdinalIgnoreCase))
+        {
+            IReadOnlyList<Mod> filtered = MiscTableUiRenderer
+                .FilterAndSortMods(serverMods, clientMods, options)
+                .Select(x => x.Mod)
+                .ToList();
+            var json = JsonSerializer.Serialize(
+                filtered,
+                CheckModsExtendedJsonSerializerContext.Default.IReadOnlyListMod
+            );
+#pragma warning disable Spectre1000 // Use AnsiConsole instead of System.Console
+            Console.WriteLine(json);
+#pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
+        }
+        else if (_runtimeConfig.Format.Equals("csv", StringComparison.OrdinalIgnoreCase))
+        {
+            var filtered = MiscTableUiRenderer.FilterAndSortMods(serverMods, clientMods, options);
+#pragma warning disable Spectre1000 // Use AnsiConsole instead of System.Console
+            Console.WriteLine("Name,Author,Version,Type");
+            foreach (var item in filtered)
+            {
+                Console.WriteLine(
+                    $"{EscapeCsv(item.Mod.DisplayName)},{EscapeCsv(item.Mod.DisplayAuthor ?? "Unknown")},{EscapeCsv(item.Mod.Local.LocalVersion)},{item.Type}"
+                );
+            }
+#pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
+        }
+        else if (ShouldRender())
         {
             _miscTableRenderer.InstalledModsList(serverMods, clientMods, options);
         }
+    }
+
+    private static string EscapeCsv(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        if (value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n'))
+        {
+            return $"\"{value.Replace("\"", "\"\"")}\"";
+        }
+
+        return value;
     }
 }

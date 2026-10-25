@@ -93,27 +93,28 @@ CheckModsExtended-win-x64.exe --no-prompt
 
 The application supports additional commands for specific tasks:
 
-- **List Local Mods**: Prints a table of locally installed client and server mods without checking the internet for updates.
+- **List Local Mods**: Prints a table (or `json`/`csv` via `-f|--format`) of locally installed client and server mods without checking the internet for updates.
   ```bash
   CheckModsExtended-win-x64.exe list [SptPath]
   ```
   Options:
   - `-t`, `--type <TYPE>`: Filter by type (e.g., server, client)
   - `-s`, `--status <STATUS>`: Filter by status
-  - `--sort <SORT>`: Sort by field (e.g., name, author, version)
+  - `--sort <SORT>`: Sort by field (e.g., name, author, version, type)
   - `-l`, `--limit <LIMIT>`: Limit the number of results
   - `--search <SEARCH>`: Search by text
+  - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
 - **Ignore List Management**: View or manage mods you don't want to receive update notifications for.
   ```bash
   CheckModsExtended-win-x64.exe ignore list
   ```
   Options:
-  - `-t`, `--type <TYPE>`: Filter by type (e.g., server, client)
-  - `-s`, `--status <STATUS>`: Filter by status
-  - `--sort <SORT>`: Sort by field (e.g., name, author, version)
+  - `-s`, `--status <STATUS>`: Filter by source (`User` or `Remote`)
+  - `--sort <SORT>`: Sort by field (`id`, `name`, `version`, `ignoredversion`, `source`)
   - `-l`, `--limit <LIMIT>`: Limit the number of results
-  - `--search <SEARCH>`: Search by text
+  - `--search <SEARCH>`: Search by name or API mod ID
+  - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
   ```bash
   CheckModsExtended-win-x64.exe ignore add <ApiModId> <LocalVersion> <LatestVersion>

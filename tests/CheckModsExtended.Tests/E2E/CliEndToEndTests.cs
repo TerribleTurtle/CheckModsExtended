@@ -199,4 +199,69 @@ public sealed class CliEndToEndTests
             }
         }
     }
+
+    [Fact]
+    public async Task Program_main_when_format_is_json_outputs_pure_valid_json()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var fakeModDir = Path.Combine(sptRoot, "user", "mods", "FakeMod");
+            Directory.CreateDirectory(fakeModDir);
+            File.WriteAllText(
+                Path.Combine(fakeModDir, "package.json"),
+                """
+                {
+                  "name": "FakeMod",
+                  "version": "1.0.0",
+                  "author": "FakeAuthor"
+                }
+                """
+            );
+            File.WriteAllText(Path.Combine(sptRoot, "SPTarkov.Server.Core.dll"), "dummy");
+            File.WriteAllText(Path.Combine(sptRoot, ".spt_version_test"), "3.8.0");
+
+            var testConsole = new Spectre.Console.Testing.TestConsole();
+            Spectre.Console.AnsiConsole.Console = testConsole;
+            var originalOut = Console.Out;
+            using var stringWriter = new StringWriter();
+            Console.SetOut(stringWriter);
+
+            int exitCode;
+            try
+            {
+                exitCode = await Program.Main(["cli", "list", sptRoot, "-y", "-f", "json"]);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+            }
+
+            Assert.Equal(ExitCodes.Success, exitCode);
+            Assert.Equal(string.Empty, testConsole.Output.Trim());
+
+            var jsonOutput = stringWriter.ToString().Trim();
+            using var doc = System.Text.Json.JsonDocument.Parse(jsonOutput);
+            Assert.Equal(1, doc.RootElement.GetArrayLength());
+            Assert.Contains("FakeMod", jsonOutput);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
 }
