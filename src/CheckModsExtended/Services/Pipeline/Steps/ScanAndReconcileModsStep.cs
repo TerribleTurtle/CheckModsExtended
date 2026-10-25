@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Interfaces;
@@ -19,7 +20,8 @@ public sealed class ScanAndReconcileModsStep(
     IModReconciliationService modReconciliationService,
     IModCheckReporter reporter,
     ILogger<ScanAndReconcileModsStep> logger,
-    IMisplacedModAnalyzerService misplacedModAnalyzer
+    IMisplacedModAnalyzerService misplacedModAnalyzer,
+    RuntimeConfig? runtimeConfig = null
 ) : IWorkflowStep
 {
     /// <inheritdoc />
@@ -34,6 +36,18 @@ public sealed class ScanAndReconcileModsStep(
             context.MisplacedReport,
             cancellationToken
         );
+
+        if (runtimeConfig is not null && !string.IsNullOrWhiteSpace(runtimeConfig.ComponentFilter))
+        {
+            if (string.Equals(runtimeConfig.ComponentFilter, "server", StringComparison.OrdinalIgnoreCase))
+            {
+                clientMods = [];
+            }
+            else if (string.Equals(runtimeConfig.ComponentFilter, "client", StringComparison.OrdinalIgnoreCase))
+            {
+                serverMods = [];
+            }
+        }
 
         if (serverMods.Count == 0 && clientMods.Count == 0)
         {

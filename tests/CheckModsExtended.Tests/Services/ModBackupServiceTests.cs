@@ -1,0 +1,345 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
+using CheckModsExtended.Models;
+using CheckModsExtended.Services;
+using CheckModsExtended.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace CheckModsExtended.Tests.Services;
+
+public sealed class ModBackupServiceTests : IDisposable
+{
+    private readonly string _testRoot;
+    private readonly string _appDataDirectory;
+    private readonly string _sptDirectory;
+    private readonly IFileSystem _fileSystem;
+    private readonly IOptions<AppPaths> _appPathsOptions;
+
+    public ModBackupServiceTests()
+    {
+        _testRoot = Path.Combine(Path.GetTempPath(), "ModBackupServiceTests_" + Guid.NewGuid().ToString("N"));
+        _appDataDirectory = Path.Combine(_testRoot, "AppData");
+        _sptDirectory = Path.Combine(_testRoot, "SPT");
+
+        Directory.CreateDirectory(_appDataDirectory);
+        Directory.CreateDirectory(_sptDirectory);
+
+        _fileSystem = new FileSystem();
+        _appPathsOptions = Options.Create(new AppPaths { AppDataDirectory = _appDataDirectory });
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_testRoot))
+        {
+            try
+            {
+                Directory.Delete(_testRoot, true);
+            }
+            catch
+            {
+                // Best-effort cleanup
+            }
+        }
+    }
+
+    private ModBackupService CreateService()
+    {
+        return new ModBackupService(_appPathsOptions, _fileSystem, NullLogger<ModBackupService>.Instance);
+    }
+
+    private static Mod CreateTestMod(string name = "TestMod", string version = "1.0.0", int? apiId = 42)
+    {
+        return new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "test-guid-" + name,
+                FilePath = $"user\\mods\\{name}\\package.json",
+                IsServerMod = true,
+                LocalName = name,
+                LocalAuthor = "Author",
+                LocalVersion = version,
+            },
+            Api = new ForgeApiMetadata { ApiModId = apiId, ApiName = name },
+        };
+    }
+
+    [Fact]
+    public async Task CreateBackupAsync_CreatesZipWithFilesAndManifest_ReturnsModBackupEntry()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("SimpleMod", "1.2.0", 101);
+
+        var modRelDir = Path.Combine("user", "mods", "SimpleMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        Directory.CreateDirectory(absModDir);
+
+        var relFile1 = Path.Combine(modRelDir, "package.json");
+        var relFile2 = Path.Combine(modRelDir, "mod.js");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relFile1), "{\"name\":\"SimpleMod\"}");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relFile2), "console.log('mod');");
+
+        var result = await service.CreateBackupAsync(mod, _sptDirectory, [relFile1, relFile2]);
+
+        Assert.True(result.IsT0);
+        var backup = result.AsT0;
+        Assert.Equal("SimpleMod", backup.ModName);
+        Assert.Equal("1.2.0", backup.Version);
+        Assert.Equal(101, backup.ApiModId);
+        Assert.True(File.Exists(backup.BackupZipPath));
+        Assert.Equal(2, backup.BackedUpRelativePaths.Count);
+
+        using var zip = ZipFile.OpenRead(backup.BackupZipPath);
+        Assert.NotNull(zip.GetEntry("backup-manifest.json"));
+        Assert.NotNull(zip.GetEntry(relFile1.Replace('\\', '/')));
+        Assert.NotNull(zip.GetEntry(relFile2.Replace('\\', '/')));
+    }
+
+    [Fact]
+    public async Task CreateBackupAsync_PrunesOlderBackups_BeyondThree()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("PrunableMod", "1.0.0", 202);
+
+        var modRelDir = Path.Combine("user", "mods", "PrunableMod");
+        Directory.CreateDirectory(Path.Combine(_sptDirectory, modRelDir));
+        var relFile = Path.Combine(modRelDir, "mod.js");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relFile), "content");
+
+        // Create 4 successive backups
+        for (var i = 1; i <= 4; i++)
+        {
+            var updateMod = CreateTestMod("PrunableMod", $"1.0.{i}", 202);
+            var result = await service.CreateBackupAsync(updateMod, _sptDirectory, [relFile]);
+            Assert.True(result.IsT0);
+            await Task.Delay(50); // Ensure distinct timestamps
+        }
+
+        var backups = await service.GetBackupsAsync("PrunableMod");
+        Assert.Equal(3, backups.Count);
+
+        var backupsDir = Path.Combine(_appDataDirectory, "backups");
+        var zipFiles = Directory.GetFiles(backupsDir, "*.zip");
+        Assert.Equal(3, zipFiles.Length);
+    }
+
+    [Fact]
+    public async Task GetBackupsAsync_FiltersByModNameOrId_AndReturnsOrderedNewestFirst()
+    {
+        var service = CreateService();
+        var modA = CreateTestMod("AlphaMod", "1.0.0", 301);
+        var modB = CreateTestMod("BetaMod", "2.0.0", 302);
+
+        var modRelDirA = Path.Combine("user", "mods", "AlphaMod");
+        Directory.CreateDirectory(Path.Combine(_sptDirectory, modRelDirA));
+        var relFileA = Path.Combine(modRelDirA, "package.json");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relFileA), "{}");
+
+        var modRelDirB = Path.Combine("user", "mods", "BetaMod");
+        Directory.CreateDirectory(Path.Combine(_sptDirectory, modRelDirB));
+        var relFileB = Path.Combine(modRelDirB, "package.json");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relFileB), "{}");
+
+        var resultA1 = await service.CreateBackupAsync(modA, _sptDirectory, [relFileA]);
+        await Task.Delay(50);
+        var resultB = await service.CreateBackupAsync(modB, _sptDirectory, [relFileB]);
+        await Task.Delay(50);
+        var resultA2 = await service.CreateBackupAsync(modA, _sptDirectory, [relFileA]);
+
+        // Filter by mod name
+        var alphaBackups = await service.GetBackupsAsync("AlphaMod");
+        Assert.Equal(2, alphaBackups.Count);
+        Assert.True(alphaBackups[0].CreatedAtUtc >= alphaBackups[1].CreatedAtUtc);
+
+        // Filter by API mod ID
+        var betaBackups = await service.GetBackupsAsync("302");
+        Assert.Single(betaBackups);
+        Assert.Equal("BetaMod", betaBackups[0].ModName);
+
+        // Unfiltered
+        var allBackups = await service.GetBackupsAsync();
+        Assert.Equal(3, allBackups.Count);
+        Assert.True(allBackups[0].CreatedAtUtc >= allBackups[1].CreatedAtUtc);
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_RestoresAllFilesToSptPath_OnSuccess()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("RestoreMod", "1.0.0", 401);
+
+        var modRelDir = Path.Combine("user", "mods", "RestoreMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        Directory.CreateDirectory(absModDir);
+
+        var relFile1 = Path.Combine(modRelDir, "config.json");
+        var relFile2 = Path.Combine(modRelDir, "sub", "data.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_sptDirectory, relFile2))!);
+
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relFile1), "{\"setting\": true}");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relFile2), "hello world");
+
+        var backupResult = await service.CreateBackupAsync(mod, _sptDirectory, [relFile1, relFile2]);
+        Assert.True(backupResult.IsT0);
+        var backup = backupResult.AsT0;
+
+        // Delete the original files
+        File.Delete(Path.Combine(_sptDirectory, relFile1));
+        File.Delete(Path.Combine(_sptDirectory, relFile2));
+        Assert.False(File.Exists(Path.Combine(_sptDirectory, relFile1)));
+        Assert.False(File.Exists(Path.Combine(_sptDirectory, relFile2)));
+
+        // Restore
+        var restoreResult = await service.RestoreBackupAsync(backup, _sptDirectory);
+
+        Assert.True(restoreResult.IsT0);
+        Assert.True(File.Exists(Path.Combine(_sptDirectory, relFile1)));
+        Assert.True(File.Exists(Path.Combine(_sptDirectory, relFile2)));
+        Assert.Equal("{\"setting\": true}", await File.ReadAllTextAsync(Path.Combine(_sptDirectory, relFile1)));
+        Assert.Equal("hello world", await File.ReadAllTextAsync(Path.Combine(_sptDirectory, relFile2)));
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_MissingBackupFile_ReturnsBackupRestoreError()
+    {
+        var service = CreateService();
+        var missingBackup = new ModBackupEntry(
+            Path.Combine(_appDataDirectory, "backups", "nonexistent.zip"),
+            500,
+            "GhostMod",
+            "1.0.0",
+            DateTimeOffset.UtcNow,
+            []
+        );
+
+        var result = await service.RestoreBackupAsync(missingBackup, _sptDirectory);
+
+        Assert.True(result.IsT1);
+        Assert.Equal("GhostMod", result.AsT1.ModName);
+        Assert.Contains("not found", result.AsT1.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_ZipSlipAttempt_ReturnsBackupRestoreError()
+    {
+        var service = CreateService();
+        var zipPath = Path.Combine(_appDataDirectory, "backups", "zipslip.zip");
+        Directory.CreateDirectory(Path.GetDirectoryName(zipPath)!);
+
+        using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var maliciousEntry = zip.CreateEntry("../../../evil.dll");
+            using var writer = new StreamWriter(maliciousEntry.Open());
+            writer.Write("evil payload");
+        }
+
+        var backup = new ModBackupEntry(zipPath, 600, "EvilMod", "1.0.0", DateTimeOffset.UtcNow, ["../../../evil.dll"]);
+
+        var result = await service.RestoreBackupAsync(backup, _sptDirectory);
+
+        Assert.True(result.IsT1);
+        Assert.Equal("EvilMod", result.AsT1.ModName);
+        Assert.Contains("Zip slip", result.AsT1.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CreateBackupAsync_CancellationRequested_RethrowsOperationCanceledException()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("CancelMod", "1.0.0", 700);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        {
+            await service.CreateBackupAsync(mod, _sptDirectory, [], cts.Token);
+        });
+    }
+
+    [Fact]
+    public async Task PruneOlderBackups_WithNumericModName_DoesNotPruneUnrelatedModWithMatchingId()
+    {
+        var service = CreateService();
+        var numericMod = CreateTestMod("999", "1.0.0", apiId: null);
+        var unrelatedMod = CreateTestMod("UnrelatedMod", "1.0.0", apiId: 999);
+
+        var numRelDir = Path.Combine("user", "mods", "999");
+        Directory.CreateDirectory(Path.Combine(_sptDirectory, numRelDir));
+        var numFile = Path.Combine(numRelDir, "package.json");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, numFile), "{}");
+
+        var unrelRelDir = Path.Combine("user", "mods", "UnrelatedMod");
+        Directory.CreateDirectory(Path.Combine(_sptDirectory, unrelRelDir));
+        var unrelFile = Path.Combine(unrelRelDir, "package.json");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, unrelFile), "{}");
+
+        // Create 1 backup for UnrelatedMod with apiModId 999
+        var unrelResult = await service.CreateBackupAsync(unrelatedMod, _sptDirectory, [unrelFile]);
+        Assert.True(unrelResult.IsT0);
+
+        // Create 4 backups for numericMod named "999" (without apiModId)
+        for (var i = 1; i <= 4; i++)
+        {
+            var updateMod = CreateTestMod("999", $"1.0.{i}", apiId: null);
+            var res = await service.CreateBackupAsync(updateMod, _sptDirectory, [numFile]);
+            Assert.True(res.IsT0);
+            await Task.Delay(50);
+        }
+
+        // UnrelatedMod backup must NOT have been pruned
+        var unrelBackups = await service.GetBackupsAsync("UnrelatedMod");
+        Assert.Single(unrelBackups);
+        Assert.Equal("UnrelatedMod", unrelBackups[0].ModName);
+        Assert.True(File.Exists(unrelBackups[0].BackupZipPath));
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_RemovesNewlyAddedNonConfigFiles_PreservesConfigs()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("RollbackCleanupMod", "1.0.0", 888);
+
+        var modRelDir = Path.Combine("user", "mods", "RollbackCleanupMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        var configDir = Path.Combine(absModDir, "config");
+        Directory.CreateDirectory(configDir);
+
+        var relPackage = Path.Combine(modRelDir, "package.json");
+        var relModJs = Path.Combine(modRelDir, "mod.js");
+        var relConfig = Path.Combine(modRelDir, "config", "config.json");
+
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relPackage), "{\"name\":\"RollbackCleanupMod\"}");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relModJs), "console.log('v1.0');");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relConfig), "{\"setting\":1}");
+
+        var backupResult = await service.CreateBackupAsync(mod, _sptDirectory, [relPackage, relModJs, relConfig]);
+        Assert.True(backupResult.IsT0);
+        var backup = backupResult.AsT0;
+
+        // Simulate update: add a new non-config file and modify config
+        var relNewFeature = Path.Combine(modRelDir, "new_feature.js");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relNewFeature), "console.log('v1.1 feature');");
+        await File.WriteAllTextAsync(Path.Combine(_sptDirectory, relConfig), "{\"setting\":2}");
+
+        // Restore backup
+        var restoreResult = await service.RestoreBackupAsync(backup, _sptDirectory);
+        Assert.True(restoreResult.IsT0);
+
+        // Verify newly added non-config file was removed
+        Assert.False(File.Exists(Path.Combine(_sptDirectory, relNewFeature)));
+
+        // Verify original files are restored
+        Assert.True(File.Exists(Path.Combine(_sptDirectory, relPackage)));
+        Assert.True(File.Exists(Path.Combine(_sptDirectory, relModJs)));
+        Assert.True(File.Exists(Path.Combine(_sptDirectory, relConfig)));
+    }
+}

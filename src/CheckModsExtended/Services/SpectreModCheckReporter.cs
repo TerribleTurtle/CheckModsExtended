@@ -28,6 +28,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     private readonly IProgressRenderer _progressRenderer;
     private readonly IWebProgressTracker _webProgressTracker;
     private readonly RuntimeConfig _runtimeConfig;
+    private string _activeHeading = string.Empty;
 
     public SpectreModCheckReporter(
         ITextRenderer textRenderer,
@@ -85,6 +86,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
     public void Heading(string text)
     {
+        _activeHeading = text;
         _webProgressTracker?.ReportStatus(text);
         if (ShouldRender())
         {
@@ -171,6 +173,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         CancellationToken cancellationToken = default
     )
     {
+        var headingSnapshot = _activeHeading;
         Func<Action<int>, Task> wrappedWork = async innerSet =>
         {
             await work(current =>
@@ -178,6 +181,11 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
                 if (total > 0)
                 {
                     _webProgressTracker?.ReportProgress((current * 100.0) / total);
+                    if (!string.IsNullOrWhiteSpace(headingSnapshot))
+                    {
+                        var label = headingSnapshot.TrimEnd('.');
+                        _webProgressTracker?.ReportStatus($"{label} ({current}/{total})...");
+                    }
                 }
                 innerSet(current);
             });
@@ -196,6 +204,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         CancellationToken cancellationToken = default
     )
     {
+        var headingSnapshot = _activeHeading;
         Func<Action<int>, Task<T>> wrappedWork = async innerSet =>
         {
             return await work(current =>
@@ -203,6 +212,11 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
                 if (total > 0)
                 {
                     _webProgressTracker?.ReportProgress((current * 100.0) / total);
+                    if (!string.IsNullOrWhiteSpace(headingSnapshot))
+                    {
+                        var label = headingSnapshot.TrimEnd('.');
+                        _webProgressTracker?.ReportStatus($"{label} ({current}/{total})...");
+                    }
                 }
                 innerSet(current);
             });

@@ -26,6 +26,11 @@ public enum EndOfRunChoice
     LaunchWebGui = 4,
 
     /// <summary>
+    /// Install safe mod updates.
+    /// </summary>
+    InstallSafeUpdates = 5,
+
+    /// <summary>
     /// Close the application.
     /// </summary>
     Exit = 2,

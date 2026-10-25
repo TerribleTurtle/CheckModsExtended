@@ -69,7 +69,7 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
         var sptPath = _initializationService.GetValidatedSptPath(args);
         if (sptPath is null)
         {
-            return 1;
+            return ExitCodes.InvalidPath;
         }
 
         var misplacedReport = await _scannerService.DetectMisplacedModsAsync(sptPath, cancellationToken);
@@ -84,7 +84,6 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
         var options = new ListFilterOptions
         {
             Type = settings.Type,
-            Status = settings.Status,
             Sort = settings.Sort,
             Limit = settings.Limit,
             Search = settings.Search,
@@ -92,6 +91,6 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
 
         _reporter.InstalledModsList(serverMods, clientMods, options);
 
-        return 0;
+        return ExitCodes.Success;
     }
 }

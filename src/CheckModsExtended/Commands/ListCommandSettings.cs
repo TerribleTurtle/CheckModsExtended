@@ -16,17 +16,10 @@ public class ListCommandSettings : GlobalSettings
     public string? Type { get; set; }
 
     /// <summary>
-    /// Gets or sets the status filter.
-    /// </summary>
-    [CommandOption("-s|--status <STATUS>")]
-    [Description("Filter by status")]
-    public string? Status { get; set; }
-
-    /// <summary>
     /// Gets or sets the sort field.
     /// </summary>
     [CommandOption("--sort <SORT>")]
-    [Description("Sort by field (e.g., name, author, version)")]
+    [Description("Sort by field (e.g., name, author, version, type)")]
     public string? Sort { get; set; }
 
     /// <summary>

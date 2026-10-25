@@ -19,6 +19,8 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(ModByIdApiResponse))]
 [JsonSerializable(typeof(ModUpdatesApiResponse))]
 [JsonSerializable(typeof(ModDependenciesApiResponse))]
+[JsonSerializable(typeof(List<ModDependency>))]
+[JsonSerializable(typeof(Dictionary<string, List<ModDependency>>))]
 [JsonSerializable(typeof(List<IgnoreReportUrl.ReportEntry>))]
 [JsonSerializable(typeof(List<Mod>))]
 [JsonSerializable(typeof(IReadOnlyList<Mod>))]
@@ -44,4 +46,9 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(CheckModsExtended.Services.UI.ScanProgress))]
 [JsonSerializable(typeof(CheckModsExtended.Configuration.IgnoredUpdateOptions))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
+[JsonSerializable(typeof(ModBackupEntry))]
+[JsonSerializable(typeof(IReadOnlyList<ModBackupEntry>))]
+[JsonSerializable(typeof(ConfigDiffNotice))]
+[JsonSerializable(typeof(ModInstallResult))]
+[JsonSerializable(typeof(IReadOnlyList<ModInstallResult>))]
 internal sealed partial class CheckModsExtendedJsonSerializerContext : JsonSerializerContext { }

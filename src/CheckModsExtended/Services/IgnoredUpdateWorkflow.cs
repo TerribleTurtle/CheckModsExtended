@@ -46,6 +46,7 @@ public sealed class IgnoredUpdateWorkflow(
                     await ManageIgnoredUpdatesAsync(mods!, candidates, cancellationToken);
                     break;
 
+                case EndOfRunChoice.InstallSafeUpdates:
                 case EndOfRunChoice.Rescan:
                 case EndOfRunChoice.LaunchWebGui:
                 case EndOfRunChoice.Exit:

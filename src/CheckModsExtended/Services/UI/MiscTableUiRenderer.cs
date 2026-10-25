@@ -72,10 +72,12 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
             );
         }
 
-        if (!string.IsNullOrWhiteSpace(options?.Status))
+        var sourceFilter = options?.Source ?? options?.Status;
+        if (!string.IsNullOrWhiteSpace(sourceFilter))
         {
-            var status = options.Status;
-            filtered = filtered.Where(i => i.Source.ToString().Equals(status, StringComparison.OrdinalIgnoreCase));
+            filtered = filtered.Where(i =>
+                i.Source.ToString().Equals(sourceFilter, StringComparison.OrdinalIgnoreCase)
+            );
         }
 
         if (!string.IsNullOrWhiteSpace(options?.Sort))

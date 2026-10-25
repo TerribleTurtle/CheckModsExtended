@@ -1,0 +1,619 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Threading;
+using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
+using CheckModsExtended.Models;
+using CheckModsExtended.Services;
+using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using OneOf;
+using OneOf.Types;
+using Xunit;
+
+namespace CheckModsExtended.Tests.Services;
+
+public sealed class ModInstallerServiceTests : IDisposable
+{
+    private readonly string _testRoot;
+    private readonly string _appDataDir;
+    private readonly string _sptDir;
+    private readonly IOptions<AppPaths> _appPathsOptions;
+    private readonly ArchiveLayoutAnalyzer _layoutAnalyzer;
+    private readonly FakeProcessRunner _processRunner;
+
+    public ModInstallerServiceTests()
+    {
+        _testRoot = Path.Combine(Path.GetTempPath(), "ModInstallerServiceTests_" + Guid.NewGuid().ToString("N"));
+        _appDataDir = Path.Combine(_testRoot, "AppData");
+        _sptDir = Path.Combine(_testRoot, "SPT");
+
+        Directory.CreateDirectory(_appDataDir);
+        Directory.CreateDirectory(_sptDir);
+
+        _appPathsOptions = Options.Create(new AppPaths { AppDataDirectory = _appDataDir });
+        _layoutAnalyzer = new ArchiveLayoutAnalyzer(NullLogger<ArchiveLayoutAnalyzer>.Instance);
+        _processRunner = new FakeProcessRunner();
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_testRoot))
+        {
+            try
+            {
+                Directory.Delete(_testRoot, true);
+            }
+            catch { }
+        }
+    }
+
+    private static Mod CreateTestMod(
+        string name = "TestMod",
+        string localVersion = "1.0.0",
+        string? latestVersion = "1.1.0",
+        string? downloadLink = "https://hub.sp-tarkov.com/files/download/test.zip"
+    )
+    {
+        return new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "guid-" + name,
+                FilePath = $"user\\mods\\{name}\\package.json",
+                IsServerMod = true,
+                LocalName = name,
+                LocalAuthor = "Author",
+                LocalVersion = localVersion,
+            },
+            Api = new ForgeApiMetadata { ApiModId = 123, ApiName = name },
+            Update = new ModUpdateState
+            {
+                LatestVersion = latestVersion,
+                DownloadLink = downloadLink,
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+            },
+        };
+    }
+
+    private static string CreateZipArchive(string targetZipPath, IDictionary<string, string> entries)
+    {
+        var parent = Path.GetDirectoryName(targetZipPath);
+        if (!string.IsNullOrEmpty(parent))
+        {
+            Directory.CreateDirectory(parent);
+        }
+
+        if (File.Exists(targetZipPath))
+        {
+            File.Delete(targetZipPath);
+        }
+
+        using var archive = ZipFile.Open(targetZipPath, ZipArchiveMode.Create);
+        foreach (var (entryPath, content) in entries)
+        {
+            var entry = archive.CreateEntry(entryPath.Replace('\\', '/'), CompressionLevel.Fastest);
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write(content);
+        }
+
+        return targetZipPath;
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_NoDownloadLink_ReturnsFailure()
+    {
+        var mod = CreateTestMod(downloadLink: null);
+        var downloader = new FakeModArchiveDownloader();
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.False(result.Success);
+        Assert.False(result.RolledBack);
+        Assert.Equal("No download link available for mod update.", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_DryRun_ReturnsSuccessAndDiffNoticesWithoutModifyingDisk()
+    {
+        var mod = CreateTestMod();
+        var modDir = Path.Combine(_sptDir, "user", "mods", "TestMod");
+        Directory.CreateDirectory(modDir);
+        var existingConfigPath = Path.Combine(modDir, "config.json");
+        await File.WriteAllTextAsync(existingConfigPath, "{\"OldSetting\": 1}");
+
+        var zipSource = Path.Combine(_testRoot, "source.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string>
+            {
+                ["package.json"] = "{\"name\":\"TestMod\",\"version\":\"1.1.0\"}",
+                ["config.json"] = "{\"OldSetting\": 1, \"NewSetting\": 2}",
+            }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(DryRun: true));
+
+        Assert.True(result.Success);
+        Assert.False(result.RolledBack);
+        Assert.Null(result.BackupPath);
+        Assert.Single(result.ConfigNotices);
+
+        var notice = result.ConfigNotices[0];
+        Assert.Contains("config.json", notice.ConfigRelativePath);
+        Assert.Contains("NewSetting", notice.AddedKeysOrSections);
+
+        // Verify disk was NOT modified
+        Assert.False(File.Exists(existingConfigPath + ".new"));
+        Assert.Equal("{\"OldSetting\": 1}", await File.ReadAllTextAsync(existingConfigPath));
+        Assert.Equal(0, backupService.CreateBackupCallCount);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_SuccessfulUpdate_CreatesBackupCleansDirectoryAndDeploysFiles()
+    {
+        var mod = CreateTestMod();
+        var modDir = Path.Combine(_sptDir, "user", "mods", "TestMod");
+        Directory.CreateDirectory(modDir);
+        await File.WriteAllTextAsync(
+            Path.Combine(modDir, "package.json"),
+            "{\"name\":\"TestMod\",\"version\":\"1.0.0\"}"
+        );
+        await File.WriteAllTextAsync(Path.Combine(modDir, "old_file.js"), "console.log('old');");
+
+        var zipSource = Path.Combine(_testRoot, "update.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string>
+            {
+                ["package.json"] = "{\"name\":\"TestMod\",\"version\":\"1.1.0\"}",
+                ["new_file.js"] = "console.log('new');",
+            }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+        // Scanner returns the updated mod at version 1.1.0
+        scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.1.0" } });
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.True(result.Success);
+        Assert.False(result.RolledBack);
+        Assert.False(result.AuthorUnbumpedVersionWarning);
+        Assert.Equal(1, backupService.CreateBackupCallCount);
+
+        // Verify old file was deleted (KeepExtraFiles = false)
+        Assert.False(File.Exists(Path.Combine(modDir, "old_file.js")));
+        // Verify new file exists
+        Assert.True(File.Exists(Path.Combine(modDir, "new_file.js")));
+        // Verify package.json updated
+        var packageText = await File.ReadAllTextAsync(Path.Combine(modDir, "package.json"));
+        Assert.Contains("1.1.0", packageText);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_PreservesConfigAndWritesDotNew()
+    {
+        var mod = CreateTestMod();
+        var modDir = Path.Combine(_sptDir, "user", "mods", "TestMod");
+        Directory.CreateDirectory(modDir);
+        var configPath = Path.Combine(modDir, "config.json");
+        await File.WriteAllTextAsync(configPath, "{\"SettingA\": true}");
+
+        var zipSource = Path.Combine(_testRoot, "config_update.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string>
+            {
+                ["package.json"] = "{\"name\":\"TestMod\",\"version\":\"1.1.0\"}",
+                ["config.json"] = "{\"SettingA\": true, \"SettingB\": 123}",
+            }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+        scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.1.0" } });
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.True(result.Success);
+        Assert.Single(result.ConfigNotices);
+        Assert.Contains("SettingB", result.ConfigNotices[0].AddedKeysOrSections);
+
+        // Existing config remains intact
+        Assert.Equal("{\"SettingA\": true}", await File.ReadAllTextAsync(configPath));
+        // .new file was created
+        var dotNewPath = configPath + ".new";
+        Assert.True(File.Exists(dotNewPath));
+        Assert.Contains("SettingB", await File.ReadAllTextAsync(dotNewPath));
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_PreservesIniConfigAndWritesDotNew()
+    {
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "guid-client",
+                FilePath = "BepInEx\\plugins\\ClientPlugin\\ClientPlugin.dll",
+                IsServerMod = false,
+                LocalName = "ClientPlugin",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiName = "ClientPlugin" },
+            Update = new ModUpdateState
+            {
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://example.com/client.zip",
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+            },
+        };
+
+        var pluginDir = Path.Combine(_sptDir, "BepInEx", "plugins", "ClientPlugin");
+        Directory.CreateDirectory(pluginDir);
+        var iniPath = Path.Combine(pluginDir, "settings.ini");
+        await File.WriteAllTextAsync(iniPath, "[General]\nEnabled = true\n");
+
+        var zipSource = Path.Combine(_testRoot, "client_update.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string>
+            {
+                ["ClientPlugin.dll"] = "NEWDLL",
+                ["settings.ini"] = "[General]\nEnabled = true\nSpeed = 5\n[Extra]\nDebug = false\n",
+            }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+        scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "2.0.0" } });
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.True(result.Success);
+        Assert.Single(result.ConfigNotices);
+        var notice = result.ConfigNotices[0];
+        Assert.Contains("[General]/Speed", notice.AddedKeysOrSections);
+        Assert.Contains("[Extra]/Debug", notice.AddedKeysOrSections);
+        Assert.True(File.Exists(iniPath + ".new"));
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_IdenticalConfig_SkipsDotNewAndDiffNotice()
+    {
+        var mod = CreateTestMod();
+        var modDir = Path.Combine(_sptDir, "user", "mods", "TestMod");
+        Directory.CreateDirectory(modDir);
+        var configPath = Path.Combine(modDir, "config.json");
+        await File.WriteAllTextAsync(configPath, "{\"Same\": 1}");
+
+        var zipSource = Path.Combine(_testRoot, "identical_update.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string>
+            {
+                ["package.json"] = "{\"name\":\"TestMod\",\"version\":\"1.1.0\"}",
+                ["config.json"] = "{\"Same\": 1}",
+            }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+        scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.1.0" } });
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.True(result.Success);
+        Assert.Empty(result.ConfigNotices);
+        Assert.False(File.Exists(configPath + ".new"));
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_AuthorUnbumpedVersion_SetsWarningFlagTrue()
+    {
+        var mod = CreateTestMod(latestVersion: "1.2.0");
+        var modDir = Path.Combine(_sptDir, "user", "mods", "TestMod");
+        Directory.CreateDirectory(modDir);
+
+        var zipSource = Path.Combine(_testRoot, "unbumped_update.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string> { ["package.json"] = "{\"name\":\"TestMod\",\"version\":\"1.0.0\"}" }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+        // Author forgot to bump version; scanner still detects 1.0.0
+        scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.0.0" } });
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.True(result.Success);
+        Assert.False(result.RolledBack);
+        Assert.True(result.AuthorUnbumpedVersionWarning);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_ModDisappearsAfterInstall_RestoresBackupAndReturnsRolledBackTrue()
+    {
+        var mod = CreateTestMod();
+        var modDir = Path.Combine(_sptDir, "user", "mods", "TestMod");
+        Directory.CreateDirectory(modDir);
+
+        var zipSource = Path.Combine(_testRoot, "disappearing_update.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string> { ["package.json"] = "{\"name\":\"TestMod\",\"version\":\"1.1.0\"}" }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+        // Scanner returns empty list: mod disappeared!
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions());
+
+        Assert.False(result.Success);
+        Assert.True(result.RolledBack);
+        Assert.Equal(1, backupService.RestoreBackupCallCount);
+        Assert.Contains("Mod was not detected by scanner", result.ErrorMessage);
+    }
+
+    [Fact]
+    public void CollectRelativePathsToBackup_IncludesFilesFromBothFilePathAndPairedComponentPath()
+    {
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "paired-backup-guid",
+                FilePath = "user\\mods\\PairedServerMod\\package.json",
+                PairedComponentPath = "BepInEx\\plugins\\PairedClientPlugin\\plugin.dll",
+                IsServerMod = true,
+                LocalName = "PairedServerMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiName = "PairedServerMod" },
+        };
+
+        var serverDir = Path.Combine(_sptDir, "user", "mods", "PairedServerMod");
+        var clientDir = Path.Combine(_sptDir, "BepInEx", "plugins", "PairedClientPlugin");
+        Directory.CreateDirectory(Path.Combine(serverDir, "src"));
+        Directory.CreateDirectory(clientDir);
+
+        File.WriteAllText(Path.Combine(serverDir, "package.json"), "{}");
+        File.WriteAllText(Path.Combine(serverDir, "src", "mod.js"), "console.log('hi');");
+        File.WriteAllText(Path.Combine(clientDir, "plugin.dll"), "binary");
+
+        var plan = new ModUpdatePlan(mod, _sptDir, Actions: [], TargetDirectoriesToClean: []);
+
+        var relativePaths = ModInstallerService.CollectRelativePathsToBackup(mod, plan, _sptDir);
+
+        var normalized = new HashSet<string>(
+            relativePaths.Select(p => p.Replace('\\', '/')),
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        Assert.Contains("user/mods/PairedServerMod/package.json", normalized);
+        Assert.Contains("user/mods/PairedServerMod/src/mod.js", normalized);
+        Assert.Contains("BepInEx/plugins/PairedClientPlugin/plugin.dll", normalized);
+    }
+
+    #region Hand-crafted Test Fakes
+
+    private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null) : IModArchiveDownloader
+    {
+        public Task<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>> DownloadArchiveAsync(
+            string downloadUrl,
+            string destinationDirectory,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (string.IsNullOrEmpty(sourceArchiveToCopy) || !File.Exists(sourceArchiveToCopy))
+            {
+                return Task.FromResult<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>>(
+                    new ApiError("Download archive not found.")
+                );
+            }
+
+            var destFile = Path.Combine(destinationDirectory, Path.GetFileName(sourceArchiveToCopy));
+            File.Copy(sourceArchiveToCopy, destFile, overwrite: true);
+
+            var archive = new DownloadedArchive(destFile, ArchiveFormat.Zip, new FileInfo(destFile).Length);
+            return Task.FromResult<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>>(
+                archive
+            );
+        }
+    }
+
+    private sealed class FakeModBackupService : IModBackupService
+    {
+        public int CreateBackupCallCount { get; private set; }
+        public int RestoreBackupCallCount { get; private set; }
+
+        public Task<OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
+            Mod mod,
+            string sptPath,
+            IReadOnlyList<string> relativePathsToBackup,
+            CancellationToken cancellationToken = default
+        )
+        {
+            CreateBackupCallCount++;
+            var entry = new ModBackupEntry(
+                BackupZipPath: Path.Combine(Path.GetTempPath(), "fake_backup.zip"),
+                ApiModId: mod.Api.ApiModId,
+                ModName: mod.DisplayName,
+                Version: mod.Local.LocalVersion,
+                CreatedAtUtc: DateTimeOffset.UtcNow,
+                BackedUpRelativePaths: relativePathsToBackup
+            );
+            return Task.FromResult<OneOf<ModBackupEntry, BackupRestoreError>>(entry);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<IReadOnlyList<ModBackupEntry>>([]);
+        }
+
+        public Task<OneOf<Success, BackupRestoreError>> RestoreBackupAsync(
+            ModBackupEntry backup,
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            RestoreBackupCallCount++;
+            return Task.FromResult<OneOf<Success, BackupRestoreError>>(new Success());
+        }
+    }
+
+    private sealed class FakeModScannerService : IModScannerService
+    {
+        public List<Mod> ScannedMods { get; } = [];
+
+        public Task<List<Mod>> ScanServerModsAsync(string sptPath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ScannedMods.FindAll(m => m.Local.IsServerMod));
+        }
+
+        public Task<List<Mod>> ScanClientModsAsync(string sptPath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ScannedMods.FindAll(m => !m.Local.IsServerMod));
+        }
+
+        public Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAllModsAsync(
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var server = ScannedMods.FindAll(m => m.Local.IsServerMod);
+            var client = ScannedMods.FindAll(m => !m.Local.IsServerMod);
+            return Task.FromResult((server, client));
+        }
+
+        public string? GetSptVersion(string sptPath)
+        {
+            return "3.9.0";
+        }
+
+        public Task<MisplacedModReport> DetectMisplacedModsAsync(
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult(new MisplacedModReport([], []));
+        }
+    }
+
+    private sealed class FakeProcessRunner : IProcessRunner
+    {
+        public Process? Start(ProcessStartInfo startInfo)
+        {
+            return null;
+        }
+    }
+
+    #endregion
+}

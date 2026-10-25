@@ -25,11 +25,14 @@ First, thank you to Refringe for the foundational work on the original SPT-Check
 - **Atomic IO Operations**: The settings persistence layer uses atomic file swaps to prevent file corruption if the application exits during a write.
 - **Code Standards**: Enforced `public sealed` composition, explicit typing, XML documentation, and strict exception filtering per `.editorconfig`.
 - **CLI Framework Integration**: The command-line interface is handled by `Spectre.Console.Cli`, supporting explicit subcommands and options:
+  - `update`: Downloads, extracts, verifies, and installs mod updates (`--all`, `--mod`, `--type`, `--dry-run`, `--keep-extra-files`, `--no-backup`) while preserving existing user configuration files (writing incoming changed default configs as `.new`) and creating automatic rollback backups.
+  - `rollback`: Lists or restores pre-update mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
   - `list`: Lists locally installed mods without initiating external network requests to check for updates.
-  - `ignore list | add | remove`: Views or modifies the ignored updates list.
-  - `clean`: Clears the local application data directory.
+  - `ignore list | add | remove`: Views or modifies the ignored updates list (`--source` filter and sorting).
+  - `clean`: Clears the local application data directory (configuration overrides, ignored updates, confirmed matches, scan cache, and logs).
   - `diag`: Zips and exports application log files for troubleshooting.
   - `license`: Displays the application license in the terminal.
+  - `--fail-on <incompatible|outdated>` and `-t|--type <all|server|client>`: Supports component filtering and distinct exit codes (`1` for invalid path, `4` for incompatible mods, `5` for outdated mods) for automated scripts.
   - `-y` or `--no-prompt`: Executes in headless mode, skipping interactive prompts and utilizing default selections.
   - `-v` or `--verbose`: Configures the internal logger to output verbose information to the log file.
 - **Machine-Readable Export Formats**: The `-f` or `--format` flag supports structured data outputs (`table` default, `json`, or `csv`) across the default update check, `list`, and `ignore list` commands, bypassing standard console rendering and footer output for CI/CD pipelines and programmatic parsing.

@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Commands;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
+using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Tests.Fakes;
+using CheckModsExtended.Tests.Fixtures;
 using Spectre.Console.Cli;
 using Xunit;
 
@@ -29,6 +31,7 @@ public class CheckModsCommandTests
     {
         // Arrange
         var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn.SptPath = "test/path";
         var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
         var fakeScanCache = new FakePluginScanCache();
         var fakeCacheManager = new FakeCacheManager();
@@ -51,6 +54,7 @@ public class CheckModsCommandTests
         fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
         {
             Args = Array.Empty<string>(),
+            SptPath = "test/path",
             Mods = new List<Mod>(),
         };
 
@@ -78,6 +82,7 @@ public class CheckModsCommandTests
         fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
         {
             Args = Array.Empty<string>(),
+            SptPath = "test/path",
             Mods = new List<Mod>(),
         };
 
@@ -95,6 +100,358 @@ public class CheckModsCommandTests
         Assert.Equal(ExitCodes.LaunchWebGui, exitCode);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_When_spt_path_is_null_returns_invalid_path_exit_code()
+    {
+        // Arrange
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = null,
+            Mods = new List<Mod>(),
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow();
+        var fakeScanCache = new FakePluginScanCache();
+        var fakeCacheManager = new FakeCacheManager();
+
+        var command = new CheckModsCommand(fakeOrchestrator, fakeWorkflow, fakeScanCache, fakeCacheManager);
+        var settings = new CheckModsCommand.Settings();
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ExitCodes.InvalidPath, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With_fail_on_incompatible_when_incompatible_mod_returns_incompatible_exit_code()
+    {
+        // Arrange
+        var mod = ModFixture.CreateServerMod("test.guid") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.Incompatible },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            Mods = [mod],
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager()
+        );
+        var settings = new CheckModsCommand.Settings { FailOn = "incompatible" };
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ExitCodes.IncompatibleMods, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With_fail_on_incompatible_when_missing_dependency_returns_incompatible_exit_code()
+    {
+        // Arrange
+        var missingDep = new DependencyChange
+        {
+            Name = "MissingMod",
+            Guid = "missing.mod",
+            ModId = 123,
+            Slug = "missing-mod",
+            RecommendedVersion = "1.0.0",
+            InstallState = DependencyInstallState.NotInstalled,
+            Conflict = false,
+        };
+        var delta = new UpdateDependencyDelta([missingDep], []);
+        var mod = ModFixture.CreateServerMod("test.guid") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, UpdateDependencyChanges = delta },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            Mods = [mod],
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager()
+        );
+        var settings = new CheckModsCommand.Settings { FailOn = "incompatible" };
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ExitCodes.IncompatibleMods, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With_fail_on_incompatible_when_conflicting_dependency_returns_incompatible_exit_code()
+    {
+        // Arrange
+        var conflictDep = new DependencyChange
+        {
+            Name = "ConflictMod",
+            Guid = "conflict.mod",
+            ModId = 456,
+            Slug = "conflict-mod",
+            RecommendedVersion = "1.0.0",
+            InstallState = DependencyInstallState.InstalledOk,
+            Conflict = true,
+        };
+        var delta = new UpdateDependencyDelta([conflictDep], []);
+        var mod = ModFixture.CreateServerMod("test.guid") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, UpdateDependencyChanges = delta },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            Mods = [mod],
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager()
+        );
+        var settings = new CheckModsCommand.Settings { FailOn = "incompatible" };
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ExitCodes.IncompatibleMods, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With_fail_on_outdated_when_incompatible_mod_returns_incompatible_exit_code()
+    {
+        // Arrange
+        var incompatibleMod = ModFixture.CreateServerMod("incompatible.mod") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.Incompatible },
+        };
+        var outdatedMod = ModFixture.CreateServerMod("outdated.mod") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpdateAvailable },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            Mods = [incompatibleMod, outdatedMod],
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager()
+        );
+        var settings = new CheckModsCommand.Settings { FailOn = "outdated" };
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert: Incompatible takes precedence over outdated
+        Assert.Equal(ExitCodes.IncompatibleMods, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With_fail_on_outdated_when_update_available_returns_updates_available_exit_code()
+    {
+        // Arrange
+        var outdatedMod = ModFixture.CreateServerMod("outdated.mod") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpdateAvailable },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            Mods = [outdatedMod],
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager()
+        );
+        var settings = new CheckModsCommand.Settings { FailOn = "outdated" };
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ExitCodes.UpdatesAvailable, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With_fail_on_outdated_when_no_issues_returns_exit_requested()
+    {
+        // Arrange
+        var upToDateMod = ModFixture.CreateServerMod("uptodate.mod") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            Mods = [upToDateMod],
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager()
+        );
+        var settings = new CheckModsCommand.Settings { FailOn = "outdated" };
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ExitCodes.ExitRequested, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With_type_filter_sets_runtime_config_component_filter()
+    {
+        // Arrange
+        var runtimeConfig = new RuntimeConfig();
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            Mods = [],
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager(),
+            runtimeConfig
+        );
+        var settings = new CheckModsCommand.Settings { Type = "server" };
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal("server", runtimeConfig.ComponentFilter);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_When_InstallSafeUpdates_InstallsUpdates_RendersResults_AndClearsCaches()
+    {
+        var mod = ModFixture.CreateServerMod("safe.mod", name: "SafeMod") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://example.com/mod.zip",
+            },
+        };
+
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = [],
+            SptPath = "test/path",
+            Mods = [mod],
+        };
+
+        var customWorkflow = new ChoiceSequenceWorkflow([EndOfRunChoice.InstallSafeUpdates, EndOfRunChoice.Exit]);
+        var fakeScanCache = new FakePluginScanCache();
+        var fakeCacheManager = new FakeCacheManager();
+        var fakeInstaller = new RecordingModInstallerService();
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true };
+
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            customWorkflow,
+            fakeScanCache,
+            fakeCacheManager,
+            runtimeConfig,
+            fakeInstaller
+        );
+
+        var exitCode = await RunExecuteAsync(command, null!, new CheckModsCommand.Settings(), CancellationToken.None);
+
+        Assert.Equal(ExitCodes.ExitRequested, exitCode);
+        Assert.Single(fakeInstaller.InstalledMods);
+        Assert.Equal("SafeMod", fakeInstaller.InstalledMods[0].DisplayName);
+        Assert.True(fakeScanCache.ClearCallCount > 0);
+        Assert.True(fakeCacheManager.ClearCallCount > 0);
+    }
+
+    private sealed class ChoiceSequenceWorkflow(IReadOnlyList<EndOfRunChoice> choices)
+        : CheckModsExtended.Services.Interfaces.IIgnoredUpdateWorkflow
+    {
+        private int _index;
+
+        public Task<EndOfRunChoice> RunAsync(IReadOnlyList<Mod>? mods, CancellationToken cancellationToken = default)
+        {
+            var choice = _index < choices.Count ? choices[_index++] : EndOfRunChoice.Exit;
+            return Task.FromResult(choice);
+        }
+    }
+
+    private sealed class RecordingModInstallerService : IModInstallerService
+    {
+        public List<Mod> InstalledMods { get; } = [];
+
+        public Task<ModInstallResult> InstallModUpdateAsync(
+            Mod mod,
+            string sptPath,
+            ModInstallOptions options,
+            CancellationToken cancellationToken = default
+        )
+        {
+            InstalledMods.Add(mod);
+            return Task.FromResult(
+                new ModInstallResult(
+                    ModName: mod.DisplayName,
+                    ApiModId: mod.Api.ApiModId,
+                    OldVersion: mod.Local.LocalVersion,
+                    NewVersion: mod.Update.LatestVersion ?? "1.1.0",
+                    Success: true,
+                    RolledBack: false,
+                    AuthorUnbumpedVersionWarning: false,
+                    ErrorMessage: null,
+                    BackupPath: null,
+                    ConfigNotices: []
+                )
+            );
+        }
+    }
+
     private sealed class StatefulFakeWorkflow : CheckModsExtended.Services.Interfaces.IIgnoredUpdateWorkflow
     {
         public int CallCount { get; private set; }
@@ -103,7 +460,9 @@ public class CheckModsCommandTests
         {
             CallCount++;
             if (CallCount == 1)
+            {
                 return Task.FromResult(EndOfRunChoice.Rescan);
+            }
 
             return Task.FromResult(EndOfRunChoice.Exit);
         }

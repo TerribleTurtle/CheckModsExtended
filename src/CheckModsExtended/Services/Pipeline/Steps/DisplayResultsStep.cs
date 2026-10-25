@@ -21,6 +21,11 @@ public sealed class DisplayResultsStep(
     /// <inheritdoc />
     public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
     {
+        if (runtimeConfig.SuppressPipelineOutput)
+        {
+            return Task.CompletedTask;
+        }
+
         logger.LogDebug("Displaying results");
 
         if (runtimeConfig.Format.Equals("json", StringComparison.OrdinalIgnoreCase))

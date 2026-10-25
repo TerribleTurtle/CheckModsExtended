@@ -201,6 +201,14 @@ public sealed class CliEndToEndTests
     }
 
     [Fact]
+    public async Task Program_main_when_spt_path_is_invalid_returns_invalid_path_exit_code()
+    {
+        var nonExistentPath = Path.Combine(Path.GetTempPath(), "NonExistentSptPath_" + Guid.NewGuid().ToString("N"));
+        var exitCode = await Program.Main(["cli", nonExistentPath, "-y"]);
+        Assert.Equal(ExitCodes.InvalidPath, exitCode);
+    }
+
+    [Fact]
     public async Task Program_main_when_format_is_json_outputs_pure_valid_json()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
@@ -227,20 +235,22 @@ public sealed class CliEndToEndTests
             File.WriteAllText(Path.Combine(sptRoot, "SPTarkov.Server.Core.dll"), "dummy");
             File.WriteAllText(Path.Combine(sptRoot, ".spt_version_test"), "3.8.0");
 
+            var originalAnsiConsole = Spectre.Console.AnsiConsole.Console;
             var testConsole = new Spectre.Console.Testing.TestConsole();
-            Spectre.Console.AnsiConsole.Console = testConsole;
             var originalOut = Console.Out;
-            using var stringWriter = new StringWriter();
-            Console.SetOut(stringWriter);
+            var stringWriter = new StringWriter();
 
             int exitCode;
             try
             {
+                Spectre.Console.AnsiConsole.Console = testConsole;
+                Console.SetOut(stringWriter);
                 exitCode = await Program.Main(["cli", "list", sptRoot, "-y", "-f", "json"]);
             }
             finally
             {
                 Console.SetOut(originalOut);
+                Spectre.Console.AnsiConsole.Console = originalAnsiConsole;
             }
 
             Assert.Equal(ExitCodes.Success, exitCode);
@@ -250,6 +260,182 @@ public sealed class CliEndToEndTests
             using var doc = System.Text.Json.JsonDocument.Parse(jsonOutput);
             Assert.Equal(1, doc.RootElement.GetArrayLength());
             Assert.Contains("FakeMod", jsonOutput);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Program_main_when_update_spt_path_is_invalid_returns_invalid_path_exit_code()
+    {
+        var nonExistentPath = Path.Combine(Path.GetTempPath(), "NonExistentSptPath_" + Guid.NewGuid().ToString("N"));
+        var exitCode = await Program.Main(["cli", "update", nonExistentPath, "-y"]);
+        Assert.Equal(ExitCodes.InvalidPath, exitCode);
+    }
+
+    [Fact]
+    public async Task Program_main_when_rollback_spt_path_is_invalid_returns_invalid_path_exit_code()
+    {
+        var nonExistentPath = Path.Combine(Path.GetTempPath(), "NonExistentSptPath_" + Guid.NewGuid().ToString("N"));
+        var exitCode = await Program.Main(["cli", "rollback", nonExistentPath, "-y"]);
+        Assert.Equal(ExitCodes.InvalidPath, exitCode);
+    }
+
+    [Fact]
+    public async Task Program_main_when_rollback_list_returns_success_exit_code()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var originalAnsiConsole = Spectre.Console.AnsiConsole.Console;
+            var originalOut = Console.Out;
+            var sw = new StringWriter();
+
+            int exitCode;
+            try
+            {
+                Console.SetOut(sw);
+                exitCode = await Program.Main(["cli", "rollback", "--list", "-y", "-f", "json"]);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Spectre.Console.AnsiConsole.Console = originalAnsiConsole;
+            }
+
+            Assert.Equal(ExitCodes.Success, exitCode);
+            var json = sw.ToString().Trim();
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            Assert.Equal(0, doc.RootElement.GetArrayLength());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Program_main_when_update_format_is_json_outputs_pure_valid_json()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var fakeModDir = Path.Combine(sptRoot, "user", "mods", "FakeMod");
+            Directory.CreateDirectory(fakeModDir);
+            File.WriteAllText(
+                Path.Combine(fakeModDir, "package.json"),
+                """
+                {
+                  "name": "FakeMod",
+                  "version": "1.0.0",
+                  "author": "FakeAuthor"
+                }
+                """
+            );
+            File.WriteAllText(Path.Combine(sptRoot, "SPTarkov.Server.Core.dll"), "dummy");
+            File.WriteAllText(Path.Combine(sptRoot, ".spt_version_test"), "3.8.0");
+
+            var originalAnsiConsole = Spectre.Console.AnsiConsole.Console;
+            var testConsole = new Spectre.Console.Testing.TestConsole();
+            var originalOut = Console.Out;
+            var stringWriter = new StringWriter();
+
+            int exitCode;
+            try
+            {
+                Spectre.Console.AnsiConsole.Console = testConsole;
+                Console.SetOut(stringWriter);
+                exitCode = await Program.Main(["cli", "update", sptRoot, "-y", "-a", "-f", "json"]);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Spectre.Console.AnsiConsole.Console = originalAnsiConsole;
+            }
+
+            Assert.Equal(ExitCodes.Success, exitCode);
+            Assert.Equal(string.Empty, testConsole.Output.Trim());
+
+            var jsonOutput = stringWriter.ToString().Trim();
+            using var doc = System.Text.Json.JsonDocument.Parse(jsonOutput);
+            Assert.Equal(System.Text.Json.JsonValueKind.Array, doc.RootElement.ValueKind);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Program_main_when_rollback_restore_format_is_json_outputs_pure_valid_json()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            Directory.CreateDirectory(sptRoot);
+            File.WriteAllText(Path.Combine(sptRoot, "SPTarkov.Server.Core.dll"), "dummy");
+            File.WriteAllText(Path.Combine(sptRoot, ".spt_version_test"), "3.8.0");
+
+            var originalAnsiConsole = Spectre.Console.AnsiConsole.Console;
+            var originalOut = Console.Out;
+            var sw = new StringWriter();
+
+            int exitCode;
+            try
+            {
+                Console.SetOut(sw);
+                exitCode = await Program.Main(["cli", "rollback", sptRoot, "-y", "-f", "json"]);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Spectre.Console.AnsiConsole.Console = originalAnsiConsole;
+            }
+
+            Assert.Equal(ExitCodes.Error, exitCode);
+            var json = sw.ToString().Trim();
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            Assert.Equal(0, doc.RootElement.GetArrayLength());
         }
         finally
         {

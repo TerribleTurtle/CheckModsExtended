@@ -55,6 +55,14 @@ public static class ServiceCollectionExtensions
         services.AddInfrastructureLogging(configuration, runtimeConfig);
         services.AddCheckModsHttpClients();
 
+        services.ConfigureAll<HttpStandardResilienceOptions>(options =>
+        {
+            if (options.CircuitBreaker.SamplingDuration < options.AttemptTimeout.Timeout * 2)
+            {
+                options.CircuitBreaker.SamplingDuration = options.AttemptTimeout.Timeout * 2;
+            }
+        });
+
         services.TryAddSingleton<CheckModsExtended.Utils.IFileSystem, CheckModsExtended.Utils.FileSystem>();
         services.TryAddSingleton<CheckModsExtended.Utils.IProcessRunner, CheckModsExtended.Utils.ProcessRunner>();
         services.AddTransient<IBrowserLauncher, BrowserLauncher>();
@@ -82,6 +90,9 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IDiagnosticService, DiagnosticService>();
         services.AddTransient<IMisplacedModAnalyzerService, MisplacedModAnalyzerService>();
         services.AddTransient<IModLinkResolverService, ModLinkResolverService>();
+        services.AddTransient<IModBackupService, ModBackupService>();
+        services.AddTransient<IArchiveLayoutAnalyzer, ArchiveLayoutAnalyzer>();
+        services.AddTransient<IModInstallerService, ModInstallerService>();
 
         services.AddSingleton<ICacheManager, CacheManager>();
         services.AddSingleton<IScanCacheService, ScanCacheService>();
@@ -95,6 +106,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IJsonManifestParser, JsonManifestParser>();
 
         services.AddSingleton<IWebProgressTracker, WebProgressTracker>();
+        services.AddSingleton<IForgeRateLimitGate, ForgeRateLimitGate>();
         services.AddSingleton<IModCheckReporter, SpectreModCheckReporter>();
         services.AddSingleton<ILoggingReporter>(sp => sp.GetRequiredService<IModCheckReporter>());
         services.AddSingleton<IResultRenderer>(sp => sp.GetRequiredService<IModCheckReporter>());
@@ -192,9 +204,11 @@ public static class ServiceCollectionExtensions
         RegisterCommand<LicenseCommand, LicenseCommand.Settings>(services);
         RegisterCommand<CleanCommand, GlobalSettings>(services);
         RegisterCommand<DiagCommand, GlobalSettings>(services);
-        RegisterCommand<IgnoreListCommand, ListCommandSettings>(services);
+        RegisterCommand<IgnoreListCommand, IgnoreListCommand.Settings>(services);
         RegisterCommand<IgnoreAddCommand, IgnoreAddCommand.Settings>(services);
         RegisterCommand<IgnoreRemoveCommand, IgnoreRemoveCommand.Settings>(services);
+        RegisterCommand<UpdateModsCommand, UpdateModsCommand.Settings>(services);
+        RegisterCommand<RollbackModsCommand, RollbackModsCommand.Settings>(services);
     }
 
     private static void RegisterCommand<

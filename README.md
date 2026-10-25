@@ -89,18 +89,47 @@ To run non-interactively (e.g. for CI or scripts), use `--no-prompt`:
 CheckModsExtended-win-x64.exe --no-prompt
 ```
 
+For automated scripts or server startup checks, use `--fail-on` and `-t|--type`:
+```bash
+# Exit with code 4 if any server mod is incompatible or missing dependencies
+CheckModsExtended-win-x64.exe cli "/path/to/spt" -y --type server --fail-on incompatible
+```
+
 ### CLI Commands
 
 The application supports additional commands for specific tasks:
+
+- **Update Mods**: Downloads, verifies, backs up, and installs available mod updates while preserving existing user configuration files.
+  ```bash
+  CheckModsExtended-win-x64.exe update [SptPath] [OPTIONS]
+  ```
+  Options:
+  - `-a`, `--all`: Install all safe mod updates
+  - `-m`, `--mod <ID_OR_NAME>`: Update a specific mod by Forge API ID, GUID, or name
+  - `-t`, `--type <TYPE>`: Component filter (`all`, `server`, or `client`; defaults to `all`)
+  - `--dry-run`: Preview planned file actions and configuration diffs without modifying disk
+  - `--keep-extra-files`, `--in-place`: Extract over the existing directory without removing unmatched files
+  - `--no-backup`: Skip creating a pre-update backup archive
+  - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
+
+  *Configuration Preservation*: Existing configuration files (`BepInEx/config/**`, `user/mods/<Mod>/config/**`, `*.cfg`, `config*.json*`, `settings*.json*`) are never overwritten. If an updated mod archive includes a modified default configuration file, your existing file is kept and the incoming default is written alongside it as `<filename>.new` with any newly added keys listed in the summary.
+
+- **Rollback Mods**: Restores a mod from its pre-update backup archive (up to 3 backups are retained per mod in `<AppData>/backups`).
+  ```bash
+  CheckModsExtended-win-x64.exe rollback [SptPath] [OPTIONS]
+  ```
+  Options:
+  - `-m`, `--mod <ID_OR_NAME>`: Mod Forge API ID or name to roll back (restores the most recent backup if omitted)
+  - `--list`: List available backups without restoring
+  - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
 - **List Local Mods**: Prints a table (or `json`/`csv` via `-f|--format`) of locally installed client and server mods without checking the internet for updates.
   ```bash
   CheckModsExtended-win-x64.exe list [SptPath]
   ```
   Options:
-  - `-t`, `--type <TYPE>`: Filter by type (e.g., server, client)
-  - `-s`, `--status <STATUS>`: Filter by status
-  - `--sort <SORT>`: Sort by field (e.g., name, author, version, type)
+  - `-t`, `--type <TYPE>`: Filter by type (`server`, `client`)
+  - `--sort <SORT>`: Sort by field (`name`, `author`, `version`, `type`)
   - `-l`, `--limit <LIMIT>`: Limit the number of results
   - `--search <SEARCH>`: Search by text
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
@@ -110,8 +139,8 @@ The application supports additional commands for specific tasks:
   CheckModsExtended-win-x64.exe ignore list
   ```
   Options:
-  - `-s`, `--status <STATUS>`: Filter by source (`User` or `Remote`)
-  - `--sort <SORT>`: Sort by field (`id`, `name`, `version`, `ignoredversion`, `source`)
+  - `--source <SOURCE>` (or `-s`, `--status <SOURCE>`): Filter by source (`User` or `Remote`)
+  - `--sort <SORT>`: Sort by field (`id`, `name`, `localversion`, `ignoredversion`, `source`)
   - `-l`, `--limit <LIMIT>`: Limit the number of results
   - `--search <SEARCH>`: Search by name or API mod ID
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
@@ -141,8 +170,15 @@ The application supports additional commands for specific tasks:
 **Global Options:**
 - `-v` or `--verbose`: Enables verbose logging output.
 - `-d` or `--debug`: Enables debug logging output (includes stack traces).
-- `-f` or `--format <TYPE>`: Sets output format (e.g., `table`, `json`, `csv`).
+- `-f` or `--format <TYPE>`: Sets output format (`table`, `json`, `csv`).
 - `-y` or `--no-prompt`: Runs headless without interactive prompts.
+
+**Exit Codes:**
+- `0`: Execution succeeded.
+- `1`: Invalid SPT installation path.
+- `2`: Unhandled error or failed update/rollback operation.
+- `4`: Incompatible mods or missing/conflicting dependencies detected (when `--fail-on incompatible` or `--fail-on outdated` is specified).
+- `5`: Available mod updates detected (when `--fail-on outdated` is specified).
 
 ## Troubleshooting
 

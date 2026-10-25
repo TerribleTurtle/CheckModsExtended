@@ -1,0 +1,466 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
+using CheckModsExtended.Models;
+using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using OneOf;
+using OneOf.Types;
+
+namespace CheckModsExtended.Services;
+
+/// <summary>
+/// Service responsible for creating, listing, restoring, and pruning mod backups.
+/// </summary>
+public sealed class ModBackupService(
+    IOptions<AppPaths> appPaths,
+    IFileSystem fileSystem,
+    ILogger<ModBackupService> logger
+) : IModBackupService
+{
+    private const int MaxBackupsPerMod = 3;
+
+    /// <inheritdoc />
+    public async Task<OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
+        Mod mod,
+        string sptPath,
+        IReadOnlyList<string> relativePathsToBackup,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var modName = mod.DisplayName;
+        var version = mod.Local.LocalVersion;
+        var apiModId = mod.Api.ApiModId;
+
+        var backupsDir = Path.Combine(appPaths.Value.AppDataDirectory, "backups");
+        fileSystem.CreateDirectory(backupsDir);
+
+        var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd_HHmmssfff");
+        var safeModName = SanitizePathPart(modName);
+        var safeVersion = SanitizePathPart(version);
+        var baseFileName = $"{timestamp}-{safeModName}-{safeVersion}";
+        var zipFileName = $"{baseFileName}.zip";
+        var zipFilePath = Path.Combine(backupsDir, zipFileName);
+
+        var counter = 1;
+        while (fileSystem.FileExists(zipFilePath))
+        {
+            zipFileName = $"{baseFileName}_{counter++}.zip";
+            zipFilePath = Path.Combine(backupsDir, zipFileName);
+        }
+
+        var backedUpPaths = new List<string>();
+        foreach (var relPath in relativePathsToBackup)
+        {
+            if (string.IsNullOrWhiteSpace(relPath))
+            {
+                continue;
+            }
+
+            var fullPath = Path.Combine(sptPath, relPath);
+            if (fileSystem.FileExists(fullPath))
+            {
+                backedUpPaths.Add(relPath);
+            }
+        }
+
+        var entry = new ModBackupEntry(zipFilePath, apiModId, modName, version, DateTimeOffset.UtcNow, backedUpPaths);
+
+        try
+        {
+            using (var zipStream = fileSystem.Open(zipFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: false))
+            {
+                var manifestEntry = archive.CreateEntry("backup-manifest.json", CompressionLevel.Optimal);
+                using (var manifestStream = manifestEntry.Open())
+                {
+                    await JsonSerializer.SerializeAsync(
+                        manifestStream,
+                        entry,
+                        CheckModsExtendedJsonSerializerContext.Default.ModBackupEntry,
+                        cancellationToken
+                    );
+                }
+
+                foreach (var relPath in backedUpPaths)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var fullPath = Path.Combine(sptPath, relPath);
+                    var normalizedEntryName = relPath.Replace('\\', '/');
+                    var fileEntry = archive.CreateEntry(normalizedEntryName, CompressionLevel.Optimal);
+                    using var sourceStream = fileSystem.OpenRead(fullPath);
+                    using var destStream = fileEntry.Open();
+                    await sourceStream.CopyToAsync(destStream, cancellationToken);
+                }
+            }
+
+            logger.LogInformation(
+                "Created backup archive for mod {ModName} ({Version}) at {BackupZipPath} with {FileCount} files",
+                modName,
+                version,
+                zipFilePath,
+                backedUpPaths.Count
+            );
+
+            await PruneOlderBackupsAsync(modName, apiModId, cancellationToken);
+
+            return entry;
+        }
+        catch (OperationCanceledException)
+        {
+            DeleteBackupFileIfExists(zipFilePath);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            DeleteBackupFileIfExists(zipFilePath);
+            logger.LogError(ex, "Failed to create backup archive for {ModName}", modName);
+            return new BackupRestoreError(modName, ex.Message, ex);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+        string? modIdOrName = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var backupsDir = Path.Combine(appPaths.Value.AppDataDirectory, "backups");
+        if (!fileSystem.DirectoryExists(backupsDir))
+        {
+            return [];
+        }
+
+        var zipFiles = fileSystem.GetFiles(backupsDir, "*.zip", SearchOption.TopDirectoryOnly);
+        var results = new List<ModBackupEntry>();
+
+        foreach (var zipFile in zipFiles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var entry = await ReadBackupManifestAsync(zipFile, cancellationToken);
+            if (entry is not null)
+            {
+                results.Add(entry);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(modIdOrName))
+        {
+            var isId = int.TryParse(modIdOrName, out var targetId);
+            results = results
+                .Where(b =>
+                    (isId && b.ApiModId == targetId)
+                    || string.Equals(b.ModName, modIdOrName, StringComparison.OrdinalIgnoreCase)
+                )
+                .ToList();
+        }
+
+        return results.OrderByDescending(b => b.CreatedAtUtc).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<OneOf<Success, BackupRestoreError>> RestoreBackupAsync(
+        ModBackupEntry backup,
+        string sptPath,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!fileSystem.FileExists(backup.BackupZipPath))
+        {
+            logger.LogWarning("Backup archive not found at {BackupZipPath}", backup.BackupZipPath);
+            return new BackupRestoreError(backup.ModName, $"Backup archive not found at {backup.BackupZipPath}.");
+        }
+
+        try
+        {
+            var fullSptPath = Path.GetFullPath(sptPath);
+            RemoveNewlyAddedFiles(backup, fullSptPath);
+
+            using var zipStream = fileSystem.OpenRead(backup.BackupZipPath);
+            using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read);
+
+            var normalizedSptRoot =
+                fullSptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+
+            foreach (var entry in archive.Entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (
+                    string.Equals(entry.FullName, "backup-manifest.json", StringComparison.OrdinalIgnoreCase)
+                    || entry.FullName.EndsWith('/')
+                    || entry.FullName.EndsWith('\\')
+                )
+                {
+                    continue;
+                }
+
+                var entryPath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                var targetPath = Path.Combine(fullSptPath, entryPath);
+                var fullTargetPath = Path.GetFullPath(targetPath);
+
+                if (!fullTargetPath.StartsWith(normalizedSptRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    logger.LogError("Zip slip attempt detected in backup entry {EntryName}", entry.FullName);
+                    return new BackupRestoreError(
+                        backup.ModName,
+                        $"Zip slip attempt detected in entry: {entry.FullName}"
+                    );
+                }
+
+                var targetDir = Path.GetDirectoryName(fullTargetPath);
+                if (!string.IsNullOrEmpty(targetDir) && !fileSystem.DirectoryExists(targetDir))
+                {
+                    fileSystem.CreateDirectory(targetDir);
+                }
+
+                using var entryStream = entry.Open();
+                using var destStream = fileSystem.Open(
+                    fullTargetPath,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None
+                );
+                await entryStream.CopyToAsync(destStream, cancellationToken);
+            }
+
+            logger.LogInformation(
+                "Successfully restored backup for {ModName} from {BackupZipPath}",
+                backup.ModName,
+                backup.BackupZipPath
+            );
+            return new Success();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                ex,
+                "Failed to restore backup from {BackupZipPath} for {ModName}",
+                backup.BackupZipPath,
+                backup.ModName
+            );
+            return new BackupRestoreError(backup.ModName, ex.Message, ex);
+        }
+    }
+
+    private async Task<ModBackupEntry?> ReadBackupManifestAsync(string zipFilePath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var zipStream = fileSystem.OpenRead(zipFilePath);
+            using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read);
+            var manifestEntry = archive.GetEntry("backup-manifest.json");
+            if (manifestEntry is null)
+            {
+                return null;
+            }
+
+            using var manifestStream = manifestEntry.Open();
+            var entry = await JsonSerializer.DeserializeAsync(
+                manifestStream,
+                CheckModsExtendedJsonSerializerContext.Default.ModBackupEntry,
+                cancellationToken
+            );
+
+            if (entry is not null)
+            {
+                return entry with { BackupZipPath = zipFilePath };
+            }
+
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read backup manifest from {BackupZipPath}", zipFilePath);
+            return null;
+        }
+    }
+
+    private void RemoveNewlyAddedFiles(ModBackupEntry backup, string fullSptPath)
+    {
+        var dedicatedDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var relPath in backup.BackedUpRelativePaths)
+        {
+            if (string.IsNullOrWhiteSpace(relPath))
+            {
+                continue;
+            }
+
+            var normalized = relPath.Replace('\\', '/').TrimStart('/');
+            var segments = normalized.Split('/');
+
+            if (
+                segments.Length >= 3
+                && segments[0].Equals("user", StringComparison.OrdinalIgnoreCase)
+                && segments[1].Equals("mods", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(segments[2])
+            )
+            {
+                dedicatedDirs.Add(Path.Combine(fullSptPath, "user", "mods", segments[2]));
+            }
+            else if (
+                segments.Length >= 4
+                && segments[0].Equals("BepInEx", StringComparison.OrdinalIgnoreCase)
+                && segments[1].Equals("plugins", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(segments[2])
+            )
+            {
+                dedicatedDirs.Add(Path.Combine(fullSptPath, "BepInEx", "plugins", segments[2]));
+            }
+        }
+
+        var backedUpFiles = backup
+            .BackedUpRelativePaths.Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => Path.GetFullPath(Path.Combine(fullSptPath, p)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var dir in dedicatedDirs)
+        {
+            if (!fileSystem.DirectoryExists(dir))
+            {
+                continue;
+            }
+
+            try
+            {
+                var filesOnDisk = fileSystem.GetFiles(dir, "*", SearchOption.AllDirectories);
+                foreach (var file in filesOnDisk)
+                {
+                    var fullFile = Path.GetFullPath(file);
+                    if (!backedUpFiles.Contains(fullFile) && !ArchiveLayoutAnalyzer.IsConfigFile(fullFile))
+                    {
+                        try
+                        {
+                            fileSystem.DeleteFile(fullFile);
+                            logger.LogInformation(
+                                "Removed newly added file {FilePath} before restoring backup",
+                                fullFile
+                            );
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogWarning(
+                                ex,
+                                "Failed to remove newly added file {FilePath} during rollback",
+                                fullFile
+                            );
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Failed to scan directory {Directory} for newly added files during rollback",
+                    dir
+                );
+            }
+        }
+    }
+
+    private async Task PruneOlderBackupsAsync(string modName, int? apiModId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var allBackups = await GetBackupsAsync(null, cancellationToken);
+            var existingBackups = apiModId.HasValue
+                ? allBackups.Where(b => b.ApiModId == apiModId.Value).ToList()
+                : allBackups.Where(b => string.Equals(b.ModName, modName, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            var toPrune = existingBackups.OrderByDescending(b => b.CreatedAtUtc).Skip(MaxBackupsPerMod).ToList();
+
+            foreach (var oldBackup in toPrune)
+            {
+                try
+                {
+                    if (fileSystem.FileExists(oldBackup.BackupZipPath))
+                    {
+                        fileSystem.DeleteFile(oldBackup.BackupZipPath);
+                        logger.LogInformation(
+                            "Pruned older backup {BackupZipPath} for mod {ModName}",
+                            oldBackup.BackupZipPath,
+                            modName
+                        );
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(
+                        ex,
+                        "Failed to delete pruned backup file {BackupZipPath}",
+                        oldBackup.BackupZipPath
+                    );
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to prune older backups for mod {ModName}", modName);
+        }
+    }
+
+    private void DeleteBackupFileIfExists(string zipFilePath)
+    {
+        if (fileSystem.FileExists(zipFilePath))
+        {
+            try
+            {
+                fileSystem.DeleteFile(zipFilePath);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to delete backup file {BackupZipPath} after failure", zipFilePath);
+            }
+        }
+    }
+
+    private static string SanitizePathPart(string value)
+    {
+        var invalidChars = Path.GetInvalidFileNameChars();
+        var builder = new StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            if (Array.IndexOf(invalidChars, ch) >= 0 || char.IsWhiteSpace(ch))
+            {
+                builder.Append('_');
+            }
+            else
+            {
+                builder.Append(ch);
+            }
+        }
+
+        return builder.Length > 0 ? builder.ToString() : "unknown";
+    }
+}

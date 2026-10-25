@@ -19,9 +19,39 @@ namespace CheckModsExtended;
 /// </summary>
 public static class ExitCodes
 {
+    /// <summary>
+    /// Command completed successfully.
+    /// </summary>
     public const int Success = 0;
+
+    /// <summary>
+    /// The specified SPT installation directory was invalid or not found.
+    /// </summary>
+    public const int InvalidPath = 1;
+
+    /// <summary>
+    /// A fatal error or unhandled exception occurred.
+    /// </summary>
     public const int Error = 2;
+
+    /// <summary>
+    /// User requested to exit at the end-of-run prompt.
+    /// </summary>
     public const int ExitRequested = 3;
+
+    /// <summary>
+    /// One or more mods are incompatible or have dependency conflicts.
+    /// </summary>
+    public const int IncompatibleMods = 4;
+
+    /// <summary>
+    /// Updates are available for one or more mods.
+    /// </summary>
+    public const int UpdatesAvailable = 5;
+
+    /// <summary>
+    /// Internal exit code requesting launch of the Web GUI.
+    /// </summary>
     public const int LaunchWebGui = 42;
 }
 
@@ -61,8 +91,10 @@ public sealed class Program
     /// Commands:
     ///   [SptPath]               (Default Command) Checks for mod updates in the specified SPT path (or current directory).
     ///   list [SptPath]          Lists locally installed mods without checking for updates.
+    ///   update [SptPath]        Downloads and installs safe mod updates.
+    ///   rollback [SptPath]      Restores previously backed up mod versions.
     ///   license                 Displays the application license.
-    ///   clean                   Clears the application data directory (configuration overrides, ignored updates, logs).
+    ///   clean                   Clears the application data directory (configuration overrides, ignored updates, confirmed matches, scan cache, logs).
     ///   diag                    Zips and exports the application's log files for easy sharing.
     ///   ignore                  Manages the ignored updates list (subcommands: list, add, remove).
     /// </param>
@@ -93,6 +125,22 @@ public sealed class Program
     )]
     [System.Diagnostics.CodeAnalysis.DynamicDependency(
         System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.UpdateModsCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.UpdateModsCommand.Settings)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.RollbackModsCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.RollbackModsCommand.Settings)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
         typeof(Commands.LicenseCommand)
     )]
     [System.Diagnostics.CodeAnalysis.DynamicDependency(
@@ -110,6 +158,10 @@ public sealed class Program
     [System.Diagnostics.CodeAnalysis.DynamicDependency(
         System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
         typeof(Commands.IgnoreListCommand)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.IgnoreListCommand.Settings)
     )]
     [System.Diagnostics.CodeAnalysis.DynamicDependency(
         System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
@@ -188,6 +240,8 @@ public sealed class Program
                 || a.Equals("diag", StringComparison.OrdinalIgnoreCase)
                 || a.Equals("license", StringComparison.OrdinalIgnoreCase)
                 || a.Equals("ignore", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("update", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("rollback", StringComparison.OrdinalIgnoreCase)
             );
 
             if (runGui)
@@ -207,6 +261,7 @@ public sealed class Program
 
                 var registrar = new TypeRegistrar(services);
                 var app = new CommandApp<CheckModsCommand>(registrar);
+                app.WithDescription("Check installed SPT mods for updates against the Forge API.");
 
                 app.Configure(config =>
                 {
@@ -214,16 +269,41 @@ public sealed class Program
                     config.SetApplicationVersion(VersionInfo.SemVer);
                     config.SetInterceptor(new CheckModsInterceptor(runtimeConfig));
 
+                    config.AddExample(["cli"]);
+                    config.AddExample(["cli", @"C:\Games\SPT"]);
+                    config.AddExample(["cli", "--fail-on", "incompatible"]);
+                    config.AddExample(["cli", "--fail-on", "outdated", "-y"]);
+                    config.AddExample(["cli", "-t", "server"]);
+                    config.AddExample(["cli", "list", "-t", "server", "--sort", "name"]);
+                    config.AddExample(["cli", "ignore", "list", "--source", "user"]);
+                    config.AddExample(["cli", "update", @"C:\Games\SPT", "--all"]);
+                    config.AddExample(["cli", "update", "--dry-run"]);
+                    config.AddExample(["cli", "rollback", "--list"]);
+                    config.AddExample(["cli", "rollback", "-m", "1234"]);
+
                     config
                         .AddCommand<ListModsCommand>("list")
-                        .WithDescription("List locally installed mods without checking for updates.");
+                        .WithDescription("List locally installed mods without checking for updates.")
+                        .WithExample(["cli", "list", "-t", "server", "--sort", "name"]);
+
+                    config
+                        .AddCommand<UpdateModsCommand>("update")
+                        .WithDescription("Download and install safe mod updates.")
+                        .WithExample(["cli", "update", @"C:\Games\SPT", "--all"])
+                        .WithExample(["cli", "update", "--dry-run"]);
+
+                    config
+                        .AddCommand<RollbackModsCommand>("rollback")
+                        .WithDescription("Restore previously backed-up mod versions.")
+                        .WithExample(["cli", "rollback", "--list"])
+                        .WithExample(["cli", "rollback", "-m", "1234"]);
 
                     config.AddCommand<LicenseCommand>("license").WithDescription("Display the application license.");
 
                     config
                         .AddCommand<CleanCommand>("clean")
                         .WithDescription(
-                            "Manage local app data (clears configuration overrides, ignored updates, and logs)."
+                            "Manage local app data (clears configuration overrides, ignored updates, confirmed matches, scan cache, and logs)."
                         );
 
                     config
@@ -235,7 +315,10 @@ public sealed class Program
                         ignore =>
                         {
                             ignore.SetDescription("Manage the ignored updates list.");
-                            ignore.AddCommand<IgnoreListCommand>("list").WithDescription("List all ignored updates.");
+                            ignore
+                                .AddCommand<IgnoreListCommand>("list")
+                                .WithDescription("List all ignored updates.")
+                                .WithExample(["cli", "ignore", "list", "--source", "user"]);
                             ignore.AddCommand<IgnoreAddCommand>("add").WithDescription("Manually ignore an update.");
                             ignore
                                 .AddCommand<IgnoreRemoveCommand>("remove")

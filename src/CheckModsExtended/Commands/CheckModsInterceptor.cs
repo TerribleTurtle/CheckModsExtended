@@ -44,5 +44,13 @@ public sealed class CheckModsInterceptor : ICommandInterceptor
                 _runtimeConfig.IsHeadless = true;
             }
         }
+
+        if (settings is CheckModsCommand.Settings checkModsSettings)
+        {
+            if (!string.IsNullOrWhiteSpace(checkModsSettings.Type))
+            {
+                _runtimeConfig.ComponentFilter = checkModsSettings.Type;
+            }
+        }
     }
 }

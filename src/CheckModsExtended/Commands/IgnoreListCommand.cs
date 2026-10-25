@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
@@ -11,10 +10,44 @@ namespace CheckModsExtended.Commands;
 /// <summary>
 /// Command to list all currently ignored updates.
 /// </summary>
-public sealed class IgnoreListCommand : AsyncCommand<ListCommandSettings>
+public sealed class IgnoreListCommand : AsyncCommand<IgnoreListCommand.Settings>
 {
     private readonly IIgnoredUpdateStore _store;
     private readonly IModCheckReporter _reporter;
+
+    /// <summary>
+    /// Settings for the ignore list command.
+    /// </summary>
+    public sealed class Settings : GlobalSettings
+    {
+        /// <summary>
+        /// Gets or sets the source filter (e.g., user, community).
+        /// </summary>
+        [CommandOption("--source|-s|--status <SOURCE>")]
+        [Description("Filter by source (e.g., user, community)")]
+        public string? Source { get; set; }
+
+        /// <summary>
+        /// Gets or sets the sort field.
+        /// </summary>
+        [CommandOption("--sort <SORT>")]
+        [Description("Sort by field (e.g., id, name, localversion, ignoredversion, source)")]
+        public string? Sort { get; set; }
+
+        /// <summary>
+        /// Gets or sets the limit of results to show.
+        /// </summary>
+        [CommandOption("-l|--limit <LIMIT>")]
+        [Description("Limit the number of results")]
+        public int? Limit { get; set; }
+
+        /// <summary>
+        /// Gets or sets the search query.
+        /// </summary>
+        [CommandOption("--search <SEARCH>")]
+        [Description("Search by text")]
+        public string? Search { get; set; }
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="IgnoreListCommand"/> class.
@@ -36,7 +69,7 @@ public sealed class IgnoreListCommand : AsyncCommand<ListCommandSettings>
     /// <returns>A task that represents the asynchronous execution operation. The task result contains the exit code.</returns>
     public override async Task<int> ExecuteAsync(
         CommandContext context,
-        ListCommandSettings settings,
+        Settings settings,
         CancellationToken cancellationToken
     )
     {
@@ -44,14 +77,14 @@ public sealed class IgnoreListCommand : AsyncCommand<ListCommandSettings>
 
         var options = new ListFilterOptions
         {
-            Type = settings.Type,
-            Status = settings.Status,
+            Source = settings.Source,
+            Status = settings.Source,
             Sort = settings.Sort,
             Limit = settings.Limit,
             Search = settings.Search,
         };
 
         _reporter.IgnoredUpdatesList(ignores, options);
-        return 0;
+        return ExitCodes.Success;
     }
 }

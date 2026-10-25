@@ -51,6 +51,7 @@ public sealed class InteractivePromptService : IUserPromptService
 
         if (openableUpdateCount > 0)
         {
+            prompt.AddChoice(EndOfRunChoice.InstallSafeUpdates);
             prompt.AddChoice(EndOfRunChoice.OpenUpdatePages);
         }
 
@@ -152,6 +153,8 @@ public sealed class InteractivePromptService : IUserPromptService
     {
         return choice switch
         {
+            EndOfRunChoice.InstallSafeUpdates =>
+                $"Install {openableUpdateCount} safe mod update{(openableUpdateCount == 1 ? "" : "s")}",
             EndOfRunChoice.OpenUpdatePages =>
                 $"Open {openableUpdateCount} mod page{(openableUpdateCount == 1 ? "" : "s")} with updates in your browser",
             EndOfRunChoice.ManageIgnoredUpdates => "Manage ignored updates",

@@ -16,6 +16,11 @@ public record ListFilterOptions
     public string? Status { get; init; }
 
     /// <summary>
+    /// Filter by source (e.g., User or Community).
+    /// </summary>
+    public string? Source { get; init; }
+
+    /// <summary>
     /// Sort by a specific field.
     /// </summary>
     public string? Sort { get; init; }
