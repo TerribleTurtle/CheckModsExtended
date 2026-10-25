@@ -79,7 +79,67 @@ public sealed class CachedModSearchClient(
         CancellationToken cancellationToken = default
     )
     {
-        var key = $"ForgeApi_GetModByGuid_{modGuid}_{sptVersion}";
-        return GetCachedAsync(key, () => inner.GetModByGuidAsync(modGuid, sptVersion, cancellationToken));
+        var normalizedGuid = modGuid?.Trim().ToLowerInvariant() ?? string.Empty;
+        var key = $"ForgeApi_GetModByGuid_{normalizedGuid}_{sptVersion}";
+        return GetCachedAsync(
+            key,
+            () => inner.GetModByGuidAsync(modGuid ?? string.Empty, sptVersion, cancellationToken)
+        );
+    }
+
+    /// <inheritdoc />
+    public async Task<
+        OneOf<Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>, ApiError>
+    > GetModsByGuidsAsync(
+        IEnumerable<string> modGuids,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var results = new Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>(
+            System.StringComparer.OrdinalIgnoreCase
+        );
+        var uncached = new List<string>();
+
+        foreach (
+            var guid in modGuids
+                .Where(g => !string.IsNullOrWhiteSpace(g))
+                .Select(g => g.Trim())
+                .Distinct(System.StringComparer.OrdinalIgnoreCase)
+        )
+        {
+            var key = $"ForgeApi_GetModByGuid_{guid.ToLowerInvariant()}_{sptVersion}";
+            if (cache.TryGetValue(key, out OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError> cachedValue))
+            {
+                results[guid] = cachedValue;
+            }
+            else
+            {
+                uncached.Add(guid);
+            }
+        }
+
+        if (uncached.Count == 0)
+        {
+            return results;
+        }
+
+        var batchResult = await inner.GetModsByGuidsAsync(uncached, sptVersion, cancellationToken);
+        if (batchResult.TryPickT1(out var error, out var fetchedDict))
+        {
+            return error;
+        }
+
+        foreach (var (guid, outcome) in fetchedDict)
+        {
+            results[guid] = outcome;
+            if (outcome.Value is not ApiError)
+            {
+                var key = $"ForgeApi_GetModByGuid_{guid.Trim().ToLowerInvariant()}_{sptVersion}";
+                cache.Set(key, outcome, _cacheEntryOptions);
+            }
+        }
+
+        return results;
     }
 }

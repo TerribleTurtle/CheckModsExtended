@@ -121,4 +121,23 @@ public interface IModSearchClient
         SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Retrieves multiple mods by their GUIDs in batched Forge API requests (up to 50 GUIDs per request).
+    /// </summary>
+    /// <param name="modGuids">The collection of mod GUIDs to query.</param>
+    /// <param name="sptVersion">The SPT version to find compatible mod versions for.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    /// <returns>
+    /// Returns a <see cref="OneOf{T0, T1}"/> where:
+    /// - A <see cref="Dictionary{TKey, TValue}"/> mapping each queried GUID (case-insensitive) to its <see cref="OneOf{ModSearchResult, NotFound, NoCompatibleVersion, ApiError}"/> result.
+    /// - An <see cref="ApiError"/> if an API or network error occurs.
+    /// </returns>
+    Task<
+        OneOf<Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>, ApiError>
+    > GetModsByGuidsAsync(
+        IEnumerable<string> modGuids,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken = default
+    );
 }

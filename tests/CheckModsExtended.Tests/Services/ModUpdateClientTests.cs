@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
@@ -17,21 +18,37 @@ public sealed class ModUpdateClientTests
 {
     private sealed class StubHandler(HttpStatusCode status, string body) : HttpMessageHandler
     {
+        public List<Uri> RequestedUris { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
         )
         {
+            if (request.RequestUri is not null)
+            {
+                RequestedUris.Add(request.RequestUri);
+            }
+
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
         }
     }
 
-    private static ModUpdateClient CreateClient(HttpStatusCode status, string body)
+    private static (ModUpdateClient Client, StubHandler Handler) CreateClientWithHandler(
+        HttpStatusCode status,
+        string body
+    )
     {
         var options = Options.Create(new ForgeApiOptions { BaseUrl = "https://example.test/" });
-        var httpClient = new HttpClient(new StubHandler(status, body));
+        var handler = new StubHandler(status, body);
+        var httpClient = new HttpClient(handler);
         var apiClient = new ForgeApiClient(httpClient, NullLogger<ForgeApiClient>.Instance);
-        return new ModUpdateClient(apiClient, options, NullLogger<ModUpdateClient>.Instance);
+        return (new ModUpdateClient(apiClient, options, NullLogger<ModUpdateClient>.Instance), handler);
+    }
+
+    private static ModUpdateClient CreateClient(HttpStatusCode status, string body)
+    {
+        return CreateClientWithHandler(status, body).Client;
     }
 
     [Fact]
@@ -63,14 +80,20 @@ public sealed class ModUpdateClientTests
     [Fact]
     public async Task GetModDependenciesAsync_ReturnsDependencies_OnSuccess()
     {
-        var body = @"{""success"":true,""data"":[{""api_mod_id"":1,""identifier"":""test"",""dependencies"":[]}]}";
-        var client = CreateClient(HttpStatusCode.OK, body);
+        var body =
+            @"{""success"":true,""data"":{""1:1.0.0"":[{""id"":2,""guid"":""com.test.dep"",""name"":""Dep"",""slug"":""dep"",""conflict"":false,""dependencies"":[]}]}}";
+        var (client, handler) = CreateClientWithHandler(HttpStatusCode.OK, body);
 
-        var mods = new List<(string, string)> { ("test", "1.0.0") };
-        var result = await client.GetModDependenciesAsync(mods);
+        var mods = new List<(string, string)> { ("1", "1.0.0") };
+        var sptVersion = SemanticVersioning.Version.Parse("4.0.13");
+        var result = await client.GetModDependenciesAsync(mods, sptVersion);
 
         Assert.True(result.IsT0);
         Assert.Single(result.AsT0);
+        Assert.Single(result.AsT0["1:1.0.0"]);
+        var requestedUri = Assert.Single(handler.RequestedUris);
+        Assert.Contains("spt_version=4.0.13", requestedUri.Query);
+        Assert.Contains("1.0.0", requestedUri.Query);
     }
 
     [Fact]

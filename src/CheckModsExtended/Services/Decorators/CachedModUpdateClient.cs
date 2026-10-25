@@ -55,15 +55,16 @@ public sealed class CachedModUpdateClient(
     }
 
     /// <inheritdoc />
-    public Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
+    public Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
+        SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     )
     {
         var versionsList = modVersions.ToList();
         var versionsKey = string.Join(",", versionsList.Select(m => $"{m.Identifier}_{m.Version}").OrderBy(x => x));
-        var key = $"ForgeApi_GetModDependencies_{versionsKey}";
+        var key = $"ForgeApi_GetModDependencies_{versionsKey}_{sptVersion}";
 
-        return GetCachedAsync(key, () => inner.GetModDependenciesAsync(versionsList, cancellationToken));
+        return GetCachedAsync(key, () => inner.GetModDependenciesAsync(versionsList, sptVersion, cancellationToken));
     }
 }

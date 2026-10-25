@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using CheckModsExtended.Configuration;
 
 namespace CheckModsExtended.Models;
 
@@ -6,11 +10,94 @@ namespace CheckModsExtended.Models;
 /// Response from the Forge API mod dependencies endpoint.
 /// </summary>
 /// <param name="Success">Whether the API request was successful.</param>
-/// <param name="Data">The list of mod dependencies.</param>
+/// <param name="Data">The dependency trees keyed by the queried <c>identifier:version</c> pair.</param>
 public sealed record ModDependenciesApiResponse(
     [property: JsonPropertyName("success")] bool Success,
-    [property: JsonPropertyName("data")] List<ModDependency>? Data
+    [property: JsonPropertyName("data")]
+    [property: JsonConverter(typeof(ModDependenciesDataConverter))]
+        Dictionary<string, List<ModDependency>>? Data
 );
+
+/// <summary>
+/// Deserializes the Forge API <c>/mods/dependencies</c> <c>data</c> payload, which is a JSON object keyed by
+/// <c>identifier:version</c> (or an empty/legacy array in older fixtures).
+/// </summary>
+public sealed class ModDependenciesDataConverter : JsonConverter<Dictionary<string, List<ModDependency>>>
+{
+    /// <inheritdoc />
+    public override Dictionary<string, List<ModDependency>>? Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options
+    )
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase);
+
+        if (reader.TokenType == JsonTokenType.StartArray)
+        {
+            var list =
+                JsonSerializer.Deserialize(ref reader, CheckModsExtendedJsonSerializerContext.Default.ListModDependency)
+                ?? [];
+            if (list.Count > 0)
+            {
+                result[string.Empty] = list;
+            }
+            return result;
+        }
+
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new JsonException($"Unexpected token {reader.TokenType} when reading mod dependencies data.");
+        }
+
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
+            {
+                return result;
+            }
+
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                throw new JsonException($"Expected PropertyName token, got {reader.TokenType}.");
+            }
+
+            var key = reader.GetString() ?? string.Empty;
+            if (!reader.Read())
+            {
+                throw new JsonException("Unexpected end of JSON while reading dependency entry.");
+            }
+
+            var deps =
+                JsonSerializer.Deserialize(ref reader, CheckModsExtendedJsonSerializerContext.Default.ListModDependency)
+                ?? [];
+            result[key] = deps;
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public override void Write(
+        Utf8JsonWriter writer,
+        Dictionary<string, List<ModDependency>> value,
+        JsonSerializerOptions options
+    )
+    {
+        writer.WriteStartObject();
+        foreach (var (key, deps) in value)
+        {
+            writer.WritePropertyName(key);
+            JsonSerializer.Serialize(writer, deps, CheckModsExtendedJsonSerializerContext.Default.ListModDependency);
+        }
+        writer.WriteEndObject();
+    }
+}
 
 /// <summary>
 /// Represents a dependency from the Forge API dependencies endpoint.

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace CheckModsExtended.Models;
@@ -36,6 +38,7 @@ public sealed record ModByIdApiResponse(
 /// <param name="DetailUrl">The URL to the mod's detail page.</param>
 /// <param name="Owner">The author or owner of the mod.</param>
 /// <param name="Versions">A list of available versions for the mod.</param>
+/// <param name="Guid">The unique GUID of the mod on Forge.</param>
 public sealed record ModSearchResult(
     [property: JsonPropertyName("id")] int Id,
     [property: JsonPropertyName("hub_id")] int? HubId,
@@ -47,7 +50,8 @@ public sealed record ModSearchResult(
     [property: JsonPropertyName("source_code_links")] List<SourceCodeLink>? SourceCodeLinks,
     [property: JsonPropertyName("detail_url")] string? DetailUrl,
     [property: JsonPropertyName("owner")] ModAuthor? Owner,
-    [property: JsonPropertyName("versions")] List<ModVersion>? Versions
+    [property: JsonPropertyName("versions")] List<ModVersion>? Versions,
+    [property: JsonPropertyName("guid")] string? Guid = null
 )
 {
     /// <summary>

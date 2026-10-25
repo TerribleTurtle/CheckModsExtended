@@ -36,25 +36,50 @@ internal sealed class FakeModUpdateClient : IModUpdateClient
         return Task.FromResult(OnGetModUpdates());
     }
 
-    public Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
+    public Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
+        SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     )
     {
-        var first = modVersions.FirstOrDefault();
-        var identifier = first.Identifier ?? string.Empty;
-        var version = first.Version ?? string.Empty;
+        var results = new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase);
 
-        if (OnGetModDependenciesVersioned is not null)
+        foreach (var (rawIdentifier, rawVersion) in modVersions)
         {
-            return Task.FromResult(OnGetModDependenciesVersioned((identifier, version)));
+            var identifier = rawIdentifier ?? string.Empty;
+            var version = rawVersion ?? string.Empty;
+
+            OneOf<List<ModDependency>, NotFound, ApiError> singleResult;
+            if (OnGetModDependenciesVersioned is not null)
+            {
+                singleResult = OnGetModDependenciesVersioned((identifier, version));
+            }
+            else if (OnGetModDependencies is not null)
+            {
+                singleResult = OnGetModDependencies(identifier);
+            }
+            else
+            {
+                throw new NotSupportedException();
+            }
+
+            if (singleResult.IsT1)
+            {
+                return Task.FromResult<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>>(
+                    singleResult.AsT1
+                );
+            }
+
+            if (singleResult.IsT2)
+            {
+                return Task.FromResult<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>>(
+                    singleResult.AsT2
+                );
+            }
+
+            results[$"{identifier}:{version}"] = singleResult.AsT0;
         }
 
-        if (OnGetModDependencies is null)
-        {
-            throw new NotSupportedException();
-        }
-
-        return Task.FromResult(OnGetModDependencies(identifier));
+        return Task.FromResult<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>>(results);
     }
 }

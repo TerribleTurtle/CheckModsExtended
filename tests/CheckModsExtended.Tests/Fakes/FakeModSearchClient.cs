@@ -62,4 +62,31 @@ internal sealed class FakeModSearchClient : IModSearchClient
             : new NotFound();
         return Task.FromResult(result);
     }
+
+    public async Task<
+        OneOf<Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>, ApiError>
+    > GetModsByGuidsAsync(
+        IEnumerable<string> modGuids,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var results = new Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>(
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        foreach (var guid in modGuids)
+        {
+            var singleResult = await GetModByGuidAsync(guid, sptVersion, cancellationToken);
+            if (singleResult.IsT3)
+            {
+                return singleResult.AsT3;
+            }
+
+            results[guid] = singleResult;
+        }
+
+        return results;
+    }
 }

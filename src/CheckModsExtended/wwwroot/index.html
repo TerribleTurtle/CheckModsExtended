@@ -178,7 +178,7 @@
                                 <div class="progress-bar-container">
                                     <div class="progress-bar-fill pulsing" :style="`transform: scaleX(${loaderProgress / 100})`"></div>
                                 </div>
-                                <div id="loader-text" class="text-muted font-mono mt-4 text-sm text-center w-full" x-text="loaderText"></div>
+                                <div id="loader-text" class="text-muted font-mono mt-4 text-sm text-center w-full" x-text="`${loaderText} (${Math.round(loaderProgress)}%)`"></div>
                             </div>
                         </div>
                         <table class="mod-table w-full" :class="{'opacity-50 pointer-events-none': ui.scanning && mods.length > 0}">
@@ -200,7 +200,7 @@
                                             <div class="progress-bar-container">
                                                 <div class="progress-bar-fill pulsing" :style="`transform: scaleX(${loaderProgress / 100})`"></div>
                                             </div>
-                                            <div id="loader-text" class="text-muted font-mono mt-4 text-sm" x-text="loaderText"></div>
+                                            <div id="loader-text" class="text-muted font-mono mt-4 text-sm" x-text="`${loaderText} (${Math.round(loaderProgress)}%)`"></div>
                                         </div>
                                     </td></tr>
                                 </template>

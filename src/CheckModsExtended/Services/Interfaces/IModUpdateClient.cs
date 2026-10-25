@@ -41,28 +41,20 @@ public interface IModUpdateClient
     );
 
     /// <summary>
-    /// Retrieves the dependency tree for a collection of mod versions.
+    /// Retrieves the dependency trees for a collection of mod versions against a specific SPT version.
     /// </summary>
     /// <param name="modVersions">A collection of tuples containing the mod Identifier (ID or GUID) and the specific Version.</param>
+    /// <param name="sptVersion">The SPT version to resolve dependency versions against.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     /// Returns a <see cref="OneOf{T0, T1, T2}"/> where:
-    /// - A <see cref="List{ModDependency}"/> containing the requested dependencies.
+    /// - A <see cref="Dictionary{TKey, TValue}"/> mapping each queried <c>identifier:version</c> pair to its <see cref="List{ModDependency}"/>.
     /// - <see cref="NotFound"/> if the dependency information could not be found.
     /// - <see cref="ApiError"/> if an error occurs while communicating with the Forge API.
     /// </returns>
-    /// <example>
-    /// <code>
-    /// var result = await client.GetModDependenciesAsync(modVersions);
-    /// result.Switch(
-    ///     dependencies => Console.WriteLine($"Found {dependencies.Count} dependencies"),
-    ///     notFound => Console.WriteLine("Dependencies not found"),
-    ///     error => Console.WriteLine($"Error: {error.Message}")
-    /// );
-    /// </code>
-    /// </example>
-    Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
+    Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
+        SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     );
 }

@@ -365,7 +365,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         startLoader() {
-            this.loaderProgress = 0;
+            this.loaderProgress = 2;
             this.loaderPhase = 0;
             this._lastRawProgress = 0;
             this.loaderText = '> Initiating workspace scan…';
@@ -375,21 +375,44 @@ document.addEventListener('alpine:init', () => {
                     const data = JSON.parse(event.data);
                     const text = data.text !== undefined ? data.text : data.Text;
                     const rawProgress = data.progress !== undefined ? data.progress : data.Progress;
+                    let targetProgress = this.loaderProgress;
                     
-                    if (text !== undefined) {
+                    if (text !== undefined && text !== '') {
                         this.loaderText = text;
                         const lowerText = text.toLowerCase();
-                        if (lowerText.includes('forge')) this.loaderPhase = 0;
-                        else if (lowerText.includes('dependencies') || lowerText.includes('resolving')) this.loaderPhase = 1;
+                        if (lowerText.includes('rate limit')) {
+                            // Keep current phase & progress steady while showing rate-limit cooldown status
+                        } else if (lowerText.includes('validating spt') || lowerText.includes('checking for spt')) {
+                            this.loaderPhase = 0;
+                            targetProgress = Math.max(targetProgress, 5);
+                        } else if (lowerText.includes('loading mods') || lowerText.includes('scanning') || lowerText.includes('reconciling')) {
+                            this.loaderPhase = 0;
+                            targetProgress = Math.max(targetProgress, 12);
+                        } else if (lowerText.includes('verifying forge')) {
+                            this.loaderPhase = 1;
+                            targetProgress = Math.max(targetProgress, 15);
+                        } else if (lowerText.includes('enriching') || lowerText.includes('compatibility')) {
+                            this.loaderPhase = 2;
+                            targetProgress = Math.max(targetProgress, 60);
+                        } else if (lowerText.includes('dependencies') || lowerText.includes('resolving')) {
+                            this.loaderPhase = 3;
+                            targetProgress = Math.max(targetProgress, 65);
+                        }
                     }
                     
-                    if (rawProgress !== undefined && rawProgress !== null) {
-                        if (rawProgress < this._lastRawProgress && rawProgress === 0) {
-                            if (this.loaderPhase === 0) this.loaderPhase = 1;
+                    if (rawProgress !== undefined && rawProgress !== null && rawProgress >= 0) {
+                        const clampedRaw = Math.min(100, Math.max(0, rawProgress));
+                        if (this.loaderPhase === 1) {
+                            targetProgress = Math.max(targetProgress, 15 + (clampedRaw * 0.42));
+                        } else if (this.loaderPhase === 2) {
+                            targetProgress = Math.max(targetProgress, 60 + (clampedRaw * 0.05));
+                        } else if (this.loaderPhase === 3) {
+                            targetProgress = Math.max(targetProgress, 65 + (clampedRaw * 0.34));
                         }
-                        this._lastRawProgress = rawProgress;
-                        this.loaderProgress = (this.loaderPhase * 50) + (rawProgress / 2);
+                        this._lastRawProgress = clampedRaw;
                     }
+
+                    this.loaderProgress = Math.min(99, Math.max(this.loaderProgress, targetProgress));
                 } catch (e) {
                     console.error('Error parsing progress data', e);
                 }

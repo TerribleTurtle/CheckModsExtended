@@ -111,9 +111,35 @@ public sealed class ModMatchingService(
 
         var resultsWithConfirmations = new (Mod Mod, PendingConfirmation? Confirmation)[totalCount];
 
+        if (totalCount > 1)
+        {
+            var confirmedMatches = await confirmedMatchStore.LoadAsync(cancellationToken);
+            var candidateGuids = modList
+                .Where(m => !confirmedMatches.ContainsKey(m.Local.Guid))
+                .SelectMany(m => new[] { m.Local.Guid }.Concat(m.Local.AlternateGuids))
+                .Where(g => !string.IsNullOrWhiteSpace(g))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (
+                candidateGuids.Count > 1
+                && modSearchClient is CheckModsExtended.Services.Decorators.CachedModSearchClient
+            )
+            {
+                try
+                {
+                    await modSearchClient.GetModsByGuidsAsync(candidateGuids, sptVersion, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogDebug(ex, "Batch GUID prefetch failed; falling back to per-mod lookup.");
+                }
+            }
+        }
+
         await Parallel.ForEachAsync(
             modList.Select((mod, index) => (mod, index)),
-            new ParallelOptions { CancellationToken = cancellationToken },
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
             async (item, ct) =>
             {
                 var mod = item.mod;

@@ -17,6 +17,7 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
         IEnumerable<Mod> mods,
         ISet<string> installedModGuids,
         IProgress<int>? progress = null,
+        SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -51,7 +52,7 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
         var missingDeps = new Dictionary<string, MissingDependency>(StringComparer.OrdinalIgnoreCase);
         List<DependencyConflict> conflicts = [];
 
-        // Fetch dependencies for each matched mod individually
+        // Fetch dependencies for all matched mods in a batch request
         var modDependencyCache = new ConcurrentDictionary<int, List<ModDependency>>();
 
         // Get unique mods to fetch (by mod ID)
@@ -73,67 +74,105 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
             .GroupBy(m => m.Api.ApiModId!.Value)
             .ToList();
 
-        var totalToFetch = uniqueModsToFetch.Count + updatableGroups.Count;
         var fetchedCount = 0;
 
-        await Parallel.ForEachAsync(
-            uniqueModsToFetch,
-            new ParallelOptions { CancellationToken = cancellationToken },
-            async (mod, ct) =>
+        if (uniqueModsToFetch.Count > 0)
+        {
+            var installedQueries = uniqueModsToFetch
+                .Select(mod =>
+                {
+                    var modId = mod.Api.ApiModId!.Value;
+                    var version = SemVer.NormalizeForApiQuery(mod.Local.LocalVersion);
+                    return (
+                        ModId: modId,
+                        Key: $"{modId}:{version}",
+                        Pair: (Identifier: modId.ToString(), Version: version)
+                    );
+                })
+                .ToList();
+
+            var depsResult = await forgeApiService.GetModDependenciesAsync(
+                installedQueries.Select(q => q.Pair),
+                sptVersion,
+                cancellationToken
+            );
+
+            var depsByModVersion = depsResult.Match(
+                dependencies => dependencies,
+                _ => new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase),
+                _ => new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase)
+            );
+
+            foreach (var query in installedQueries)
             {
-                var modId = mod.Api.ApiModId!.Value;
+                if (
+                    !depsByModVersion.TryGetValue(query.Key, out var deps)
+                    && !depsByModVersion.TryGetValue(query.ModId.ToString(), out deps)
+                    && !depsByModVersion.TryGetValue(string.Empty, out deps)
+                )
+                {
+                    deps = [];
+                }
 
-                var depsResult = await forgeApiService.GetModDependenciesAsync(
-                    [(modId.ToString(), SemVer.NormalizeForApiQuery(mod.Local.LocalVersion))],
-                    ct
-                );
-
-                // Extract dependencies or use empty list on error/not found
-                var deps = depsResult.Match(
-                    dependencies => dependencies,
-                    _ => [], // NotFound
-                    _ => [] // ApiError
-                );
-
-                modDependencyCache[modId] = deps;
+                modDependencyCache[query.ModId] = deps;
                 var current = Interlocked.Increment(ref fetchedCount);
                 progress?.Report(current);
             }
-        );
+        }
 
         // Store updates to apply sequentially
         var updateDeltas = new ConcurrentBag<(List<Mod> GroupMods, UpdateDependencyDelta Delta)>();
 
-        // Second pass: for each updatable mod, fetch dependencies at the proposed version and diff them against the
+        // Second pass: fetch dependencies at the proposed versions in a batch request and diff them against the
         // installed version's dependencies (already cached above).
-        await Parallel.ForEachAsync(
-            updatableGroups,
-            new ParallelOptions { CancellationToken = cancellationToken },
-            async (group, ct) =>
+        if (updatableGroups.Count > 0)
+        {
+            var targetQueries = updatableGroups
+                .Select(group =>
+                {
+                    var modId = group.Key;
+                    var targetVersion = SemVer.NormalizeForApiQuery(group.First().Update.LatestVersion!);
+                    return (
+                        Group: group,
+                        ModId: modId,
+                        Key: $"{modId}:{targetVersion}",
+                        Pair: (Identifier: modId.ToString(), Version: targetVersion)
+                    );
+                })
+                .ToList();
+
+            var targetResult = await forgeApiService.GetModDependenciesAsync(
+                targetQueries.Select(q => q.Pair),
+                sptVersion,
+                cancellationToken
+            );
+
+            var targetDepsByModVersion = targetResult.Match(
+                dependencies => (Dictionary<string, List<ModDependency>>?)dependencies,
+                _ => null,
+                _ => null
+            );
+
+            foreach (var query in targetQueries)
             {
-                var modId = group.Key;
-                var targetVersion = group.First().Update.LatestVersion!;
-
-                var targetResult = await forgeApiService.GetModDependenciesAsync(
-                    [(modId.ToString(), SemVer.NormalizeForApiQuery(targetVersion))],
-                    ct
-                );
-
                 var current = Interlocked.Increment(ref fetchedCount);
                 progress?.Report(current);
 
-                // Skip the diff on a not-found/error response; an empty success list is a valid "no dependencies".
-                var targetDeps = targetResult.Match(
-                    dependencies => (List<ModDependency>?)dependencies,
-                    _ => null,
-                    _ => null
-                );
-                if (targetDeps is null)
+                if (targetDepsByModVersion is null)
                 {
-                    return;
+                    continue;
                 }
 
-                var installedDeps = modDependencyCache.GetValueOrDefault(modId, []);
+                if (
+                    !targetDepsByModVersion.TryGetValue(query.Key, out var targetDeps)
+                    && !targetDepsByModVersion.TryGetValue(query.ModId.ToString(), out targetDeps)
+                    && !targetDepsByModVersion.TryGetValue(string.Empty, out targetDeps)
+                )
+                {
+                    targetDeps = [];
+                }
+
+                var installedDeps = modDependencyCache.GetValueOrDefault(query.ModId, []);
                 var delta = DependencyGraphBuilder.BuildUpdateDependencyDelta(
                     installedDeps,
                     targetDeps,
@@ -143,10 +182,10 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
                 );
                 if (delta.HasChanges)
                 {
-                    updateDeltas.Add((group.ToList(), delta));
+                    updateDeltas.Add((query.Group.ToList(), delta));
                 }
             }
-        );
+        }
 
         // Apply deltas
         var guidToIndices = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);

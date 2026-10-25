@@ -24,13 +24,14 @@ public sealed class CachedModDependencyService(
         IEnumerable<Mod> mods,
         ISet<string> installedModGuids,
         IProgress<int>? progress = null,
+        SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     )
     {
         // Sort items for deterministic cache key
         var modKey = string.Join(",", mods.Select(m => $"{m.Local.Guid}_{m.Local.LocalVersion}").OrderBy(x => x));
         var installedKey = string.Join(",", installedModGuids.OrderBy(x => x));
-        var key = $"ModDeps_{modKey}_{installedKey}";
+        var key = $"ModDeps_{modKey}_{installedKey}_{sptVersion}";
 
         if (
             cache.TryGetValue(key, out (IReadOnlyList<Mod> UpdatedMods, DependencyAnalysisResult Result)? cachedValue)
@@ -43,7 +44,13 @@ public sealed class CachedModDependencyService(
         }
 
         logger.LogDebug("Cache miss for dependency analysis");
-        var result = await inner.AnalyzeDependenciesAsync(mods, installedModGuids, progress, cancellationToken);
+        var result = await inner.AnalyzeDependenciesAsync(
+            mods,
+            installedModGuids,
+            progress,
+            sptVersion,
+            cancellationToken
+        );
 
         cache.Set(key, result, _cacheEntryOptions);
 

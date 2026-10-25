@@ -138,8 +138,9 @@ public sealed class ModUpdateClient(
     }
 
     /// <inheritdoc />
-    public async Task<OneOf<List<ModDependency>, NotFound, ApiError>> GetModDependenciesAsync(
+    public async Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
+        SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -149,12 +150,71 @@ public sealed class ModUpdateClient(
             return new NotFound();
         }
 
-        var modsParam = string.Join(
-            ",",
-            modList.Select(m => $"{Uri.EscapeDataString(m.Identifier)}:{Uri.EscapeDataString(m.Version)}")
+        var effectiveSptVersion = sptVersion ?? new SemanticVersioning.Version(4, 0, 0);
+
+        if (modList.Count <= MaxModsPerUpdateRequest)
+        {
+            return await GetModDependenciesChunkAsync(modList, effectiveSptVersion, cancellationToken);
+        }
+
+        var chunks = modList.Chunk(MaxModsPerUpdateRequest).ToArray();
+        var chunkResults = new OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>[chunks.Length];
+
+        await Parallel.ForEachAsync(
+            chunks.Select((chunk, index) => (chunk, index)),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+            async (item, ct) =>
+            {
+                chunkResults[item.index] = await GetModDependenciesChunkAsync(item.chunk, effectiveSptVersion, ct);
+            }
         );
 
-        var query = new QueryBuilder().AddRaw("mods", modsParam).ToString();
+        var merged = new Dictionary<string, List<ModDependency>>(System.StringComparer.OrdinalIgnoreCase);
+        var anyData = false;
+
+        foreach (var chunkResult in chunkResults)
+        {
+            if (chunkResult.TryPickT2(out var error, out _))
+            {
+                logger.LogDebug(
+                    "A mod-dependencies chunk failed ({Error}); failing the batch dependency request",
+                    error.Message
+                );
+                return error;
+            }
+
+            if (!chunkResult.TryPickT0(out var data, out _))
+            {
+                continue;
+            }
+
+            anyData = true;
+            foreach (var (key, deps) in data)
+            {
+                merged[key] = deps;
+            }
+        }
+
+        if (!anyData)
+        {
+            return new NotFound();
+        }
+
+        return merged;
+    }
+
+    private async Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesChunkAsync(
+        IReadOnlyList<(string Identifier, string Version)> chunk,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken
+    )
+    {
+        var modsParam = string.Join(
+            ",",
+            chunk.Select(m => $"{Uri.EscapeDataString(m.Identifier)}:{Uri.EscapeDataString(m.Version)}")
+        );
+
+        var query = new QueryBuilder().AddRaw("mods", modsParam).Add("spt_version", sptVersion.ToString()).ToString();
         var url = $"{_options.BaseUrl}mods/dependencies{query}";
 
         var res = await apiClient.GetFromJsonAsync(

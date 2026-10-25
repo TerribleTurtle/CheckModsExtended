@@ -18,6 +18,7 @@ public sealed class FakeModDependencyService : IModDependencyService
         IEnumerable<Mod> mods,
         ISet<string> installedModGuids,
         IProgress<int>? progress = null,
+        SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     )
     {

@@ -57,6 +57,7 @@ public sealed class CheckModDependenciesStep(
                     context.Mods,
                     installedGuids,
                     new Progress<int>(current => setValue(current)),
+                    context.SptVersion,
                     cancellationToken
                 ),
             cancellationToken

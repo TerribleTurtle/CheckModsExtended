@@ -184,6 +184,7 @@ public static class WebEndpoints
         [FromServices] IPluginScanCache pluginScanCache,
         [FromServices] ICacheManager cacheManager,
         [FromServices] IPendingScanState pendingScanState,
+        [FromServices] CheckModsExtended.Services.UI.IWebProgressTracker progressTracker,
         CancellationToken token
     )
     {
@@ -192,6 +193,8 @@ public static class WebEndpoints
         {
             pluginScanCache.Clear();
             cacheManager.Clear();
+            progressTracker.ReportProgress(0);
+            progressTracker.ReportStatus("Validating SPT installation...");
 
             var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
             pendingScanState.UpdateState(
@@ -366,6 +369,7 @@ public static class WebEndpoints
             pendingState.Mods,
             installedGuids,
             progress: null,
+            sptVersion: sptVersion,
             cancellationToken: token
         );
 

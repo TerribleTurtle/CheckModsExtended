@@ -20,6 +20,7 @@ public sealed partial class ModSearchClient(
 ) : IModSearchClient
 {
     private readonly ForgeApiOptions _options = options.Value;
+    private const int MaxGuidsPerBatchRequest = 50;
 
     [GeneratedRegex(@"(?<!^)(?<![\p{Lu}])(?=[\p{Lu}])|(?<=[\p{Ll}])(?=[\p{Lu}])")]
     private static partial Regex ConvertCamelCaseRegex();
@@ -142,7 +143,92 @@ public sealed partial class ModSearchClient(
         }
 
         var result = apiResponse.Data[0];
+        return EvaluateGuidCompatibility(result, sptVersion);
+    }
 
+    /// <inheritdoc />
+    public async Task<
+        OneOf<Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>, ApiError>
+    > GetModsByGuidsAsync(
+        IEnumerable<string> modGuids,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var distinctGuids = modGuids
+            .Where(g => !string.IsNullOrWhiteSpace(g))
+            .Select(g => g.Trim())
+            .Distinct(System.StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var results = new Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>(
+            System.StringComparer.OrdinalIgnoreCase
+        );
+
+        if (distinctGuids.Count == 0)
+        {
+            return results;
+        }
+
+        var chunks = distinctGuids.Chunk(MaxGuidsPerBatchRequest).ToArray();
+        foreach (var chunk in chunks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var guidsParam = string.Join(",", chunk.Select(System.Uri.EscapeDataString));
+            var url =
+                $"{_options.BaseUrl}mods?filter[guid]={guidsParam}&include=versions,source_code_links&per_page=50";
+
+            var res = await apiClient.GetFromJsonAsync(
+                url,
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModSearchApiResponse,
+                cancellationToken
+            );
+
+            if (res.TryPickT2(out var error, out _))
+            {
+                return error;
+            }
+
+            foreach (var requestedGuid in chunk)
+            {
+                results[requestedGuid] = new NotFound();
+            }
+
+            if (res.TryPickT1(out _, out _))
+            {
+                continue;
+            }
+
+            var apiResponse = res.AsT0;
+            if (apiResponse is not { Success: true, Data.Count: > 0 })
+            {
+                continue;
+            }
+
+            if (chunk.Length == 1 && apiResponse.Data.Count == 1 && string.IsNullOrWhiteSpace(apiResponse.Data[0].Guid))
+            {
+                results[chunk[0]] = EvaluateGuidCompatibility(apiResponse.Data[0], sptVersion);
+                continue;
+            }
+
+            foreach (var item in apiResponse.Data)
+            {
+                if (!string.IsNullOrWhiteSpace(item.Guid))
+                {
+                    results[item.Guid] = EvaluateGuidCompatibility(item, sptVersion);
+                }
+            }
+        }
+
+        return results;
+    }
+
+    private static OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError> EvaluateGuidCompatibility(
+        ModSearchResult result,
+        SemanticVersioning.Version sptVersion
+    )
+    {
         if (result.Versions is not { Count: > 0 })
         {
             return result;

@@ -120,4 +120,22 @@ public sealed class ModSearchClientTests
 
         Assert.True(result.IsT1);
     }
+
+    [Fact]
+    public async Task GetModsByGuidsAsync_ReturnsBatchResults_OnSuccess()
+    {
+        var body =
+            @"{""success"":true,""data"":[{""guid"":""com.mod.one"",""name"":""ModOne"",""slug"":""mod-one"",""versions"":[{""version"":""1.0.0"",""spt_version_constraint"":""3.8.0""}]},{""guid"":""com.mod.two"",""name"":""ModTwo"",""slug"":""mod-two"",""versions"":[{""version"":""1.0.0"",""spt_version_constraint"":""3.9.0""}]}]}";
+        var client = CreateClient(HttpStatusCode.OK, body);
+
+        var sptVersion = SemanticVersioning.Version.Parse("3.8.0");
+        var result = await client.GetModsByGuidsAsync(["com.mod.one", "com.mod.two", "com.mod.missing"], sptVersion);
+
+        Assert.True(result.IsT0);
+        var map = result.AsT0;
+        Assert.True(map["com.mod.one"].IsT0);
+        Assert.Equal("mod-one", map["com.mod.one"].AsT0.Slug);
+        Assert.True(map["com.mod.two"].IsT2);
+        Assert.True(map["com.mod.missing"].IsT1);
+    }
 }
