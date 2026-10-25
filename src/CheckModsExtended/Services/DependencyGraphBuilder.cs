@@ -34,7 +34,11 @@ public static class DependencyGraphBuilder
     )
     {
         // Prevent circular recursion
-        if (!visited.Add(dependency.Guid))
+        var trackingKey = !string.IsNullOrWhiteSpace(dependency.Guid)
+            ? dependency.Guid
+            : (dependency.Slug ?? $"id:{dependency.Id}");
+
+        if (!visited.Add(trackingKey))
         {
             return null;
         }
@@ -49,7 +53,7 @@ public static class DependencyGraphBuilder
             visited
         );
 
-        visited.Remove(dependency.Guid);
+        visited.Remove(trackingKey);
         return node;
     }
 
@@ -68,14 +72,18 @@ public static class DependencyGraphBuilder
     {
         if (
             dependency.Conflict
-            && !conflicts.Any(c => c.ModGuid.Equals(dependency.Guid, StringComparison.OrdinalIgnoreCase))
+            && !conflicts.Any(c =>
+                !string.IsNullOrWhiteSpace(dependency.Guid)
+                    ? string.Equals(c.ModGuid, dependency.Guid, StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(c.ModName, dependency.Name, StringComparison.OrdinalIgnoreCase)
+            )
         )
         {
             conflicts.Add(
                 new DependencyConflict
                 {
                     ModName = dependency.Name,
-                    ModGuid = dependency.Guid,
+                    ModGuid = dependency.Guid ?? string.Empty,
                     Description = "Version constraint conflict detected",
                     DependencyInfo = dependency,
                 }
@@ -84,7 +92,7 @@ public static class DependencyGraphBuilder
 
         // Try to find the installed mod for this dependency
         Mod? installedMod = null;
-        if (modByGuid.TryGetValue(dependency.Guid, out var foundByGuid))
+        if (!string.IsNullOrWhiteSpace(dependency.Guid) && modByGuid.TryGetValue(dependency.Guid, out var foundByGuid))
         {
             installedMod = foundByGuid;
         }
@@ -93,10 +101,16 @@ public static class DependencyGraphBuilder
             installedMod = foundById;
         }
 
-        var isInstalled = installedMod != null || installedGuids.Contains(dependency.Guid);
+        var isInstalled =
+            installedMod != null
+            || (!string.IsNullOrWhiteSpace(dependency.Guid) && installedGuids.Contains(dependency.Guid));
+
+        var depKey = !string.IsNullOrWhiteSpace(dependency.Guid)
+            ? dependency.Guid
+            : (dependency.Slug ?? $"id:{dependency.Id}");
 
         // Track missing dependencies
-        if (!isInstalled && !missingDeps.ContainsKey(dependency.Guid))
+        if (!isInstalled && !missingDeps.ContainsKey(depKey))
         {
             // Construct the Forge download URL
             string? downloadLink = null;
@@ -113,12 +127,12 @@ public static class DependencyGraphBuilder
                 );
             }
 
-            missingDeps[dependency.Guid] = new MissingDependency
+            missingDeps[depKey] = new MissingDependency
             {
                 Name = dependency.Name,
-                Guid = dependency.Guid,
+                Guid = dependency.Guid ?? string.Empty,
                 ModId = dependency.Id,
-                Slug = dependency.Slug,
+                Slug = dependency.Slug ?? string.Empty,
                 RecommendedVersion = dependency.LatestCompatibleVersion?.Version ?? "unknown",
                 DownloadLink = downloadLink,
             };
@@ -162,7 +176,7 @@ public static class DependencyGraphBuilder
             {
                 Local = new LocalModIdentity
                 {
-                    Guid = dependency.Guid,
+                    Guid = dependency.Guid ?? string.Empty,
                     FilePath = string.Empty,
                     IsServerMod = true,
                     LocalName = dependency.Name,
@@ -317,9 +331,9 @@ public static class DependencyGraphBuilder
         return new DependencyChange
         {
             Name = dependency.Name,
-            Guid = dependency.Guid,
+            Guid = dependency.Guid ?? string.Empty,
             ModId = dependency.Id,
-            Slug = dependency.Slug,
+            Slug = dependency.Slug ?? string.Empty,
             RecommendedVersion = recommendedVersion ?? "unknown",
             DownloadLink = downloadLink,
             InstallState = state,

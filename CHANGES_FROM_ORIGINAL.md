@@ -38,9 +38,9 @@ This fork builds upon that foundation by modifying the internal architecture and
 - **Mod Match Confirmation:** Confirm or reject fuzzy Forge API mod matches from the CLI or Web GUI (`POST /api/confirm`), persisted in `confirmed-matches.json`, with immediate version and dependency enrichment upon confirmation.
 - **CLI Commands & Mod Updater:** Built with `Spectre.Console.Cli`, the application switches to CLI mode when passed `cli` or any command-line arguments, supporting `table`, `json`, and `csv` output formats and distinct exit codes (`--fail-on <incompatible|outdated>`, `-t|--type <all|server|client>`):
   - `update`: Downloads, verifies magic bytes (`.zip`, `.7z`, `.rar`), normalizes archive directory layouts across server (`SPT/user/mods` or SPT 4.1 `SPT_Runtime/user/mods`) and client (`BepInEx/plugins` and `BepInEx/patchers`) roots while unwrapping wrapper folders that contain root documentation files, creates pre-update backups, preserves user configuration files by writing changed upstream defaults to `<filename>.new` with added-key diffs, and re-scans disk to verify installation.
-  - `rollback`: Lists or restores pre-update mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
+  - `rollback`: Lists, creates (`-c|--create`), or restores (`-m|--mod`, `--file`) mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
   - `list`: View installed mods locally without network requests.
   - `ignore`: Manage the ignore list manually (`list`, `add`, `remove`).
   - `clean`: Clear local caches, confirmed matches, ignored updates, and overrides.
-  - `diag`: Zip and export application logs for debugging.
+  - `diag`: Zip and export application logs for debugging, with optional custom output path (`-o|--output`).
   - `license`: Display the application license in the terminal.

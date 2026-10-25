@@ -169,6 +169,8 @@ export const inspectorMethods = {
             for (const mod of selectedMods) {
                 try {
                     await ApiService.ignoreMod(mod.id, mod.localVersion, mod.latestVersion);
+                    mod.isIgnored = true;
+                    mod.ignoreSource = 'User';
                     this.showToast(`Successfully ignored ${mod.id}.`, 'success');
                 } catch (err) {
                     this.showToast(`Error ignoring mod ${mod.id}: ${err.message}`, 'error');
@@ -179,7 +181,7 @@ export const inspectorMethods = {
         }
         this.ui.selectedIds.clear();
         this.selectedModIds = [];
-        this.handleScan();
+        this.updateFilteredMods();
     },
 
     async bulkDownloadUpdates() {

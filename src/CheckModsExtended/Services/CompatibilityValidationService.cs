@@ -5,6 +5,7 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using SemanticVersioning;
+using Range = SemanticVersioning.Range;
 using Version = SemanticVersioning.Version;
 
 namespace CheckModsExtended.Services;
@@ -85,7 +86,7 @@ public sealed class CompatibilityValidationService : ICompatibilityValidationSer
             return true;
         }
 
-        if (range.IsSatisfied(sptVersion))
+        if (SatisfiesRange(sptVersion, range))
         {
             // The installed version is compatible - no issue
             return true;
@@ -96,7 +97,7 @@ public sealed class CompatibilityValidationService : ICompatibilityValidationSer
 
         // Find the latest compatible version to suggest
         compatibleVersion = mod
-            .Api.ApiVersions!.Where(v => SemVer.SatisfiesRange(v.SptVersionConstraint, sptVersion))
+            .Api.ApiVersions!.Where(v => SatisfiesRange(sptVersion, v.SptVersionConstraint))
             .Select(v => new
             {
                 VersionString = v.Version,
@@ -107,6 +108,32 @@ public sealed class CompatibilityValidationService : ICompatibilityValidationSer
             .OrderByDescending(x => x.ParsedVersion)
             .FirstOrDefault()
             ?.VersionString;
+
+        return false;
+    }
+
+    private static bool SatisfiesRange(Version sptVersion, string? constraint)
+    {
+        if (string.IsNullOrWhiteSpace(constraint) || !SemanticVersioning.Range.TryParse(constraint, out var range))
+        {
+            return false;
+        }
+
+        return SatisfiesRange(sptVersion, range);
+    }
+
+    private static bool SatisfiesRange(Version sptVersion, Range range)
+    {
+        if (range.IsSatisfied(sptVersion))
+        {
+            return true;
+        }
+
+        if (sptVersion.IsPreRelease)
+        {
+            var releaseVersion = new Version(sptVersion.Major, sptVersion.Minor, sptVersion.Patch);
+            return range.IsSatisfied(releaseVersion);
+        }
 
         return false;
     }

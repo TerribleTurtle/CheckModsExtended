@@ -70,6 +70,7 @@ public sealed class ModInstallerService(
         ModBackupEntry? backupEntry = null;
         string? backupPath = null;
         var configNotices = new List<ConfigDiffNotice>();
+        var diskMutated = false;
 
         try
         {
@@ -207,6 +208,7 @@ public sealed class ModInstallerService(
             }
 
             // 2. Clean target directories
+            diskMutated = true;
             if (!options.KeepExtraFiles)
             {
                 foreach (var dir in plan.TargetDirectoriesToClean)
@@ -331,6 +333,18 @@ public sealed class ModInstallerService(
         }
         catch (OperationCanceledException)
         {
+            if (diskMutated && backupEntry is not null)
+            {
+                try
+                {
+                    await backupService.RestoreBackupAsync(backupEntry, sptPath, CancellationToken.None);
+                }
+                catch (Exception restoreEx)
+                {
+                    _logger.LogError(restoreEx, "Rollback failed on cancellation for mod {ModName}", mod.DisplayName);
+                }
+            }
+
             throw;
         }
         catch (Exception ex)
@@ -487,17 +501,37 @@ public sealed class ModInstallerService(
             CreateNoWindow = true,
         };
 
-        var process = processRunner.Start(startInfo);
+        using var process = processRunner.Start(startInfo);
         if (process is null)
         {
             return (false, "Could not start tar extraction process.");
         }
 
-        await process.WaitForExitAsync(cancellationToken);
-        if (process.ExitCode != 0)
+        try
         {
-            var err = await process.StandardError.ReadToEndAsync(cancellationToken);
-            return (false, $"tar extraction exited with code {process.ExitCode}: {err}");
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+
+            await Task.WhenAll(process.WaitForExitAsync(cancellationToken), stdoutTask, stderrTask);
+
+            if (process.ExitCode != 0)
+            {
+                var err = await stderrTask;
+                return (false, $"tar extraction exited with code {process.ExitCode}: {err}");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch { }
+
+            throw;
         }
 
         var files = Directory.GetFiles(destinationDirectory, "*", SearchOption.AllDirectories);
@@ -513,7 +547,7 @@ public sealed class ModInstallerService(
         return (true, null);
     }
 
-    private static List<ConfigDiffNotice> ComputeConfigNotices(ModUpdatePlan plan, string extractDir, string sptPath)
+    private List<ConfigDiffNotice> ComputeConfigNotices(ModUpdatePlan plan, string extractDir, string sptPath)
     {
         var notices = new List<ConfigDiffNotice>();
 
@@ -558,6 +592,11 @@ public sealed class ModInstallerService(
         AddPathToBackup(sptPath, mod.Local.FilePath, relativePaths);
         AddPathToBackup(sptPath, mod.Local.PairedComponentPath, relativePaths);
 
+        foreach (var path in ModBackupService.CollectModRelativePaths(mod, sptPath))
+        {
+            relativePaths.Add(path);
+        }
+
         foreach (var action in plan.Actions)
         {
             if (File.Exists(action.TargetAbsolutePath))
@@ -588,6 +627,10 @@ public sealed class ModInstallerService(
                 Path.GetFullPath(Path.Combine(sptPath, "user", "mods"))
                     .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
+            var runtimeModsRoot =
+                Path.GetFullPath(Path.Combine(sptPath, "SPT_Runtime", "user", "mods"))
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
             if (fullPath.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase))
             {
                 var rel = fullPath.Substring(serverModsRoot.Length);
@@ -595,6 +638,22 @@ public sealed class ModInstallerService(
                 if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
                 {
                     var modDir = Path.Combine(sptPath, "user", "mods", segments[0]);
+                    if (Directory.Exists(modDir))
+                    {
+                        foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories))
+                        {
+                            relativePaths.Add(Path.GetRelativePath(sptPath, file));
+                        }
+                    }
+                }
+            }
+            else if (fullPath.StartsWith(runtimeModsRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                var rel = fullPath.Substring(runtimeModsRoot.Length);
+                var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
+                {
+                    var modDir = Path.Combine(sptPath, "SPT_Runtime", "user", "mods", segments[0]);
                     if (Directory.Exists(modDir))
                     {
                         foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories))
@@ -625,7 +684,7 @@ public sealed class ModInstallerService(
         }
     }
 
-    private static void CleanStaleLooseComponentFiles(Mod mod, ModUpdatePlan plan, string sptPath)
+    private void CleanStaleLooseComponentFiles(Mod mod, ModUpdatePlan plan, string sptPath)
     {
         var plannedTargets = plan
             .Actions.Select(a => Path.GetFullPath(a.TargetAbsolutePath))
@@ -661,12 +720,19 @@ public sealed class ModInstallerService(
                 {
                     File.Delete(fullPath);
                 }
-                catch (Exception) { }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to delete stale loose component file {Path}", fullPath);
+                }
             }
         }
     }
 
-    private static void CleanDirectoryPreservingConfigs(string dir)
+    private void CleanDirectoryPreservingConfigs(string dir)
     {
         if (!Directory.Exists(dir))
         {
@@ -681,7 +747,14 @@ public sealed class ModInstallerService(
                 {
                     File.Delete(file);
                 }
-                catch (Exception) { }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to delete file {File} while cleaning directory", file);
+                }
             }
         }
 
@@ -694,7 +767,14 @@ public sealed class ModInstallerService(
                 {
                     Directory.Delete(subDir);
                 }
-                catch (Exception) { }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to delete empty subdirectory {Dir}", subDir);
+                }
             }
         }
     }
@@ -737,7 +817,7 @@ public sealed class ModInstallerService(
         }
     }
 
-    private static IReadOnlyList<string> ExtractAddedConfigKeys(string existingPath, string newPath)
+    private IReadOnlyList<string> ExtractAddedConfigKeys(string existingPath, string newPath)
     {
         var ext = Path.GetExtension(existingPath);
 
@@ -761,7 +841,7 @@ public sealed class ModInstallerService(
         return [];
     }
 
-    private static IReadOnlyList<string> ExtractAddedJsonKeys(string existingPath, string newPath)
+    private IReadOnlyList<string> ExtractAddedJsonKeys(string existingPath, string newPath)
     {
         try
         {
@@ -800,12 +880,24 @@ public sealed class ModInstallerService(
                 return added;
             }
         }
-        catch (Exception) { }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(
+                ex,
+                "Failed to extract added JSON config keys between {ExistingPath} and {NewPath}",
+                existingPath,
+                newPath
+            );
+        }
 
         return [];
     }
 
-    private static IReadOnlyList<string> ExtractAddedIniKeys(string existingPath, string newPath)
+    private IReadOnlyList<string> ExtractAddedIniKeys(string existingPath, string newPath)
     {
         try
         {
@@ -826,7 +918,19 @@ public sealed class ModInstallerService(
 
             return added;
         }
-        catch (Exception) { }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(
+                ex,
+                "Failed to extract added INI config keys between {ExistingPath} and {NewPath}",
+                existingPath,
+                newPath
+            );
+        }
 
         return [];
     }

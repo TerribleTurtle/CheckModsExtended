@@ -143,7 +143,11 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
                 var resolved = current.Resolve();
                 current = resolved?.BaseType;
             }
-            catch
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
             {
                 break;
             }
@@ -180,7 +184,11 @@ public sealed class BinaryParser(IFileSystem fileSystem) : IBinaryParser
             {
                 current = current.BaseType?.Resolve();
             }
-            catch
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
             {
                 break;
             }

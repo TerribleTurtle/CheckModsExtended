@@ -95,6 +95,7 @@ public sealed class SystemEndpointsTests
 
             Assert.Equal([Path.GetFullPath(tempDir.FullName)], cmdArgs.Args);
             Assert.True(fakePluginCache.ClearCallCount > 0);
+            Assert.True(fakeCacheManager.ClearCallCount > 0);
             Assert.Empty(pendingState.Mods);
 
             cts.Cancel();
@@ -185,6 +186,94 @@ public sealed class SystemEndpointsTests
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Set_spt_path_with_unc_path_returns_bad_request()
+    {
+        var fakeSptInstall = new FakeSptInstallationService();
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<ISptInstallationService>(fakeSptInstall);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new SetSptPathRequest(@"\\remote-server\spt\install");
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/system/path",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
+
+        Assert.NotNull(error);
+        Assert.NotEmpty(error.Error);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Set_spt_path_with_relative_traversal_path_returns_bad_request()
+    {
+        var fakeSptInstall = new FakeSptInstallationService();
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<ISptInstallationService>(fakeSptInstall);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new SetSptPathRequest(@"C:\games\spt\..\traversal");
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/system/path",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
+
+        Assert.NotNull(error);
+        Assert.NotEmpty(error.Error);
 
         cts.Cancel();
         try

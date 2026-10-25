@@ -797,6 +797,52 @@ public sealed class ModInstallerServiceTests : IDisposable
         Assert.True(File.Exists(oldPatcherHelperPath));
     }
 
+    [Fact]
+    public async Task InstallModUpdateAsync_CancelsMidInstall_RestoresBackupWhenDiskMutated()
+    {
+        var zipPath = CreateZipArchive(
+            Path.Combine(_testRoot, "cancel-mod.zip"),
+            new Dictionary<string, string>
+            {
+                ["user/mods/CancelMod/package.json"] = "{\"name\":\"CancelMod\",\"version\":\"2.0.0\"}",
+            }
+        );
+
+        var modDir = Path.Combine(_sptDir, "user", "mods", "CancelMod");
+        Directory.CreateDirectory(modDir);
+        var pkgPath = Path.Combine(modDir, "package.json");
+        await File.WriteAllTextAsync(pkgPath, "{\"name\":\"CancelMod\",\"version\":\"1.0.0\"}");
+
+        var mod = CreateTestMod("CancelMod", "1.0.0", "2.0.0");
+        var downloader = new FakeModArchiveDownloader(zipPath);
+        var backupService = new FakeModBackupService();
+        var scannerService = new FakeModScannerService();
+
+        using var cts = new CancellationTokenSource();
+        scannerService.OnScanAllMods = _ =>
+        {
+            cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+
+        var service = new ModInstallerService(
+            downloader,
+            new ArchiveLayoutAnalyzer(),
+            backupService,
+            scannerService,
+            new FakeProcessRunner(),
+            Options.Create(new AppPaths { AppDataDirectory = _appDataDir })
+        );
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions { CreateBackup = true }, cts.Token)
+        );
+
+        Assert.Equal(1, backupService.CreateBackupCallCount);
+        Assert.Equal(1, backupService.RestoreBackupCallCount);
+    }
+
     #region Hand-crafted Test Fakes
 
     private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null) : IModArchiveDownloader
@@ -872,6 +918,7 @@ public sealed class ModInstallerServiceTests : IDisposable
     private sealed class FakeModScannerService : IModScannerService
     {
         public List<Mod> ScannedMods { get; } = [];
+        public Func<CancellationToken, Task>? OnScanAllMods { get; set; }
 
         public Task<List<Mod>> ScanServerModsAsync(string sptPath, CancellationToken cancellationToken = default)
         {
@@ -883,14 +930,20 @@ public sealed class ModInstallerServiceTests : IDisposable
             return Task.FromResult(ScannedMods.FindAll(m => !m.Local.IsServerMod));
         }
 
-        public Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAllModsAsync(
+        public async Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAllModsAsync(
             string sptPath,
             CancellationToken cancellationToken = default
         )
         {
+            if (OnScanAllMods is not null)
+            {
+                await OnScanAllMods(cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
             var server = ScannedMods.FindAll(m => m.Local.IsServerMod);
             var client = ScannedMods.FindAll(m => !m.Local.IsServerMod);
-            return Task.FromResult((server, client));
+            return (server, client);
         }
 
         public string? GetSptVersion(string sptPath)

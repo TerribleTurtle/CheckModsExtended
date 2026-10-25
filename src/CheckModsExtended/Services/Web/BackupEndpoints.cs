@@ -45,7 +45,8 @@ public static class BackupEndpoints
         [FromServices] IModBackupService backupService,
         [FromServices] IInitializationService initService,
         [FromServices] CommandLineArgs cmdArgs,
-        CancellationToken token
+        [FromServices] IPendingScanState? pendingScanState = null,
+        CancellationToken token = default
     )
     {
         if (
@@ -84,14 +85,44 @@ public static class BackupEndpoints
         var result = await backupService.RestoreBackupAsync(targetBackup, sptPath, token);
         return result.Match<IResult>(
             _ =>
-                Results.Ok(
+            {
+                if (pendingScanState != null)
+                {
+                    var match = pendingScanState.Mods.FirstOrDefault(m =>
+                        (targetBackup.ApiModId.HasValue && m.Api.ApiModId == targetBackup.ApiModId.Value)
+                        || string.Equals(m.DisplayName, targetBackup.ModName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(m.Local.LocalName, targetBackup.ModName, StringComparison.OrdinalIgnoreCase)
+                    );
+                    if (match != null)
+                    {
+                        var isUpToDate =
+                            !string.IsNullOrWhiteSpace(match.Update.LatestVersion)
+                            && string.Equals(
+                                targetBackup.Version,
+                                match.Update.LatestVersion,
+                                StringComparison.OrdinalIgnoreCase
+                            );
+                        var updatedMod = match with
+                        {
+                            Local = match.Local with { LocalVersion = targetBackup.Version },
+                            Update = match.Update with
+                            {
+                                UpdateStatus = isUpToDate ? UpdateStatus.UpToDate : UpdateStatus.UpdateAvailable,
+                            },
+                        };
+                        pendingScanState.UpdateMod(updatedMod);
+                    }
+                }
+
+                return Results.Ok(
                     new RestoreBackupResponse(
                         targetBackup.ModName,
                         targetBackup.Version,
                         targetBackup.BackupZipPath,
                         $"Restored {targetBackup.ModName} to v{targetBackup.Version}."
                     )
-                ),
+                );
+            },
             err => Results.BadRequest(new ErrorResponse(err.Message))
         );
     }

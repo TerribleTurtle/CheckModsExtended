@@ -128,12 +128,14 @@ The application supports additional commands for specific tasks:
 
   *Configuration Preservation*: Existing configuration files (`BepInEx/config/**`, `user/mods/<Mod>/config/**`, `*.cfg`, `config*.json*`, `settings*.json*`) are never overwritten. If an updated mod archive includes a modified default configuration file, your existing file is kept and the incoming default is written alongside it as `<filename>.new` with any newly added keys listed in the summary.
 
-- **Rollback Mods**: Restores a mod from its pre-update backup archive (up to 3 backups are retained per mod in `<AppData>/backups`).
+- **Rollback Mods**: Creates on-demand mod backups or restores a mod from its backup archive (up to 3 backups are retained per mod in `<AppData>/backups`).
   ```bash
   CheckModsExtended-win-x64.exe rollback [SptPath] [OPTIONS]
   ```
   Options:
-  - `-m`, `--mod <ID_OR_NAME>`: Mod Forge API ID or name to roll back (restores the most recent backup if omitted)
+  - `-m`, `--mod <ID_OR_NAME>`: Mod Forge API ID, GUID, or name to back up or roll back (restores the most recent backup or backs up all mods when `--create` is passed without `--mod`)
+  - `-c`, `--create`: Create a manual backup archive instead of restoring
+  - `--file <PATH>`: Restore from a specific backup `.zip` file path
   - `--list`: List available backups without restoring
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
@@ -173,8 +175,10 @@ The application supports additional commands for specific tasks:
 
 - **Diagnostics**: Zip and export the application's log files from AppData for sharing.
   ```bash
-  CheckModsExtended-win-x64.exe diag
+  CheckModsExtended-win-x64.exe diag [OPTIONS]
   ```
+  Options:
+  - `-o`, `--output <PATH>`: Custom output directory or `.zip` file path for the exported diagnostic bundle
 
 - **License**: Display the application license.
   ```bash

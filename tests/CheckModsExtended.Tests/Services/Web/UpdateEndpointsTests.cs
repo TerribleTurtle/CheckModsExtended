@@ -246,6 +246,65 @@ public sealed class UpdateEndpointsTests
     }
 
     [Fact]
+    public async Task Install_updates_with_mod_ids_filters_out_non_updatable_mods()
+    {
+        var mod1 = CreateTestMod("AlphaMod", apiModId: 101, status: UpdateStatus.UpdateAvailable);
+        var mod2 = CreateTestMod("UpToDateMod", apiModId: 102, status: UpdateStatus.UpToDate);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod1, mod2], []);
+
+        var fakeInstaller = new FakeModInstallerService();
+        var launcher = new TestBrowserLauncher();
+        var progressTracker = new FakeWebProgressTracker();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IModInstallerService>(fakeInstaller);
+                services.AddSingleton<IWebProgressTracker>(progressTracker);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new UpdateModsRequest(ModIds: [101, 102]);
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/updates/install",
+            request,
+            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.UpdateModsResponse
+        );
+
+        Assert.NotNull(result);
+        var installed = Assert.Single(result.Results);
+        Assert.Equal("AlphaMod", installed.ModName);
+
+        var call = Assert.Single(fakeInstaller.Calls);
+        Assert.Equal("AlphaMod", call.Mod.DisplayName);
+
+        var updatedAlpha = pendingState.Mods.First(m => m.Api.ApiModId == 101);
+        Assert.Equal(UpdateStatus.UpToDate, updatedAlpha.Update.UpdateStatus);
+        Assert.Equal(installed.NewVersion, updatedAlpha.Local.LocalVersion);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
     public async Task Install_updates_batch_updates_all_available_non_suppressed_mods()
     {
         var mod1 = CreateTestMod("AlphaMod", apiModId: 101, status: UpdateStatus.UpdateAvailable);

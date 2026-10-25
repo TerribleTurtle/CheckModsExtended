@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -35,26 +36,38 @@ public static class SystemEndpoints
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IPendingScanState pendingScanState,
         [FromServices] IPluginScanCache pluginScanCache,
-        CancellationToken token
+        [FromServices] ICacheManager? cacheManager = null,
+        [FromServices] IScanCacheService? scanCacheService = null,
+        CancellationToken token = default
     )
     {
-        if (request == null || string.IsNullOrWhiteSpace(request.Path) || !Directory.Exists(request.Path))
+        if (
+            request == null
+            || string.IsNullOrWhiteSpace(request.Path)
+            || request.Path.Contains("..", StringComparison.Ordinal)
+        )
         {
             return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
         }
 
-        var sptVer = await sptInstall.GetAndValidateSptVersionAsync(request.Path, token);
+        var safePath = SecurityHelper.GetSafePath(request.Path);
+        if (safePath == null || !Directory.Exists(safePath))
+        {
+            return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
+        }
+
+        var sptVer = await sptInstall.GetAndValidateSptVersionAsync(safePath, token);
         if (sptVer == null)
         {
             return Results.BadRequest(new ErrorResponse("The specified directory is not a valid SPT installation."));
         }
 
-        var fullPath = Path.GetFullPath(request.Path);
-        cmdArgs.SetSptPath(fullPath);
+        cmdArgs.SetSptPath(safePath);
+        cacheManager?.Clear();
         pluginScanCache.Clear();
         pendingScanState.UpdateState([], []);
 
-        return Results.Ok(new SetSptPathResponse(fullPath, sptVer.ToString(), true));
+        return Results.Ok(new SetSptPathResponse(safePath, sptVer.ToString(), true));
     }
 
     private static async Task<IResult> ExportDiagnosticsAsync(
@@ -73,13 +86,18 @@ public static class SystemEndpoints
                     token
                 );
             }
-            catch
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
             {
                 // Ignore empty/malformed optional body and fall back to default output path
             }
         }
 
         var requestedDest = req?.OutputDirectory?.Trim();
+        string? safeDest = null;
         if (!string.IsNullOrWhiteSpace(requestedDest))
         {
             if (
@@ -87,6 +105,14 @@ public static class SystemEndpoints
                 || requestedDest.StartsWith("//", StringComparison.Ordinal)
                 || requestedDest.Contains("..", StringComparison.Ordinal)
             )
+            {
+                return Results.BadRequest(
+                    new ErrorResponse("Output path cannot be a UNC path or contain relative path traversal.")
+                );
+            }
+
+            safeDest = SecurityHelper.GetSafePath(requestedDest);
+            if (safeDest == null)
             {
                 return Results.BadRequest(
                     new ErrorResponse("Output path cannot be a UNC path or contain relative path traversal.")
@@ -102,11 +128,11 @@ public static class SystemEndpoints
             );
         }
 
-        if (!string.IsNullOrWhiteSpace(requestedDest) && File.Exists(archivePath))
+        if (!string.IsNullOrWhiteSpace(safeDest) && File.Exists(archivePath))
         {
             try
             {
-                var fullDest = Path.GetFullPath(requestedDest);
+                var fullDest = Path.GetFullPath(safeDest);
                 var targetZipPath = fullDest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
                     ? fullDest
                     : Path.Combine(fullDest, Path.GetFileName(archivePath));

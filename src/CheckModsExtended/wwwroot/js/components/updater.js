@@ -23,6 +23,7 @@ export const updaterMethods = {
         if (openModal) {
             this.openUpdateModal();
         }
+        if (typeof this.startLoader === 'function') this.startLoader();
         try {
             const payload = {
                 modIds: modIds && modIds.length > 0 ? modIds : null,
@@ -48,6 +49,7 @@ export const updaterMethods = {
             this.showToast(`Update planning failed: ${err.message}`, 'error');
             throw err;
         } finally {
+            if (typeof this.stopLoader === 'function' && !this.ui.scanning) this.stopLoader();
             this.updater.planning = false;
         }
     },
@@ -58,6 +60,7 @@ export const updaterMethods = {
         const backup = createBackup ?? this.updater.createBackup ?? true;
 
         this.updater.installing = true;
+        if (typeof this.startLoader === 'function') this.startLoader();
         try {
             const payload = {
                 modIds: modIds && modIds.length > 0 ? modIds : null,
@@ -111,6 +114,7 @@ export const updaterMethods = {
             this.showToast(`Update installation failed: ${err.message}`, 'error');
             throw err;
         } finally {
+            if (typeof this.stopLoader === 'function' && !this.ui.scanning) this.stopLoader();
             this.updater.installing = false;
         }
     },
@@ -158,9 +162,9 @@ export const updaterMethods = {
     },
 
     async previewSelectedUpdates() {
-        const mods = this.selectedMods;
-        if (!mods || mods.length === 0) {
-            this.showToast('No mods selected.', 'warning');
+        const mods = (this.selectedMods || []).filter(m => m.status === 'UpdateAvailable' && !m.isIgnored);
+        if (mods.length === 0) {
+            this.showToast('No selected mods have available updates.', 'warning');
             return null;
         }
         const modIds = mods.filter(m => m.id && m.id > 0).map(m => m.id);
@@ -174,9 +178,9 @@ export const updaterMethods = {
     },
 
     async applySelectedUpdates() {
-        const mods = this.selectedMods;
-        if (!mods || mods.length === 0) {
-            this.showToast('No mods selected.', 'warning');
+        const mods = (this.selectedMods || []).filter(m => m.status === 'UpdateAvailable' && !m.isIgnored);
+        if (mods.length === 0) {
+            this.showToast('No selected mods have available updates.', 'warning');
             return null;
         }
         const modIds = mods.filter(m => m.id && m.id > 0).map(m => m.id);

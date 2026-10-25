@@ -69,7 +69,9 @@ export const backupsMethods = {
                 );
                 if (mod) {
                     mod.localVersion = restoredVer;
-                    mod.status = (mod.latestVersion && mod.localVersion !== mod.latestVersion) ? 'UpdateAvailable' : 'UpToDate';
+                    if (mod.latestVersion && mod.latestVersion !== 'Unknown' && (mod.status === 'UpToDate' || mod.status === 'UpdateAvailable')) {
+                        mod.status = (mod.localVersion === mod.latestVersion) ? 'UpToDate' : 'UpdateAvailable';
+                    }
                 }
                 if (typeof this.updateFilteredMods === 'function') {
                     this.updateFilteredMods();

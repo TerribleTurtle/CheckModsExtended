@@ -2,25 +2,31 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace CheckModsExtended.Commands;
 
 /// <summary>
-/// Command to rollback or restore previously backed-up mod versions.
+/// Command to rollback, restore, or create mod backups.
 /// </summary>
-[Description("Restore previously backed-up mod versions.")]
+[Description("Restore previously backed-up mod versions or create new backups.")]
 public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Settings>
 {
     private readonly IInitializationService _initializationService;
     private readonly IModBackupService _backupService;
+    private readonly IModScannerService? _scannerService;
+    private readonly IModReconciliationService? _reconciliationService;
+    private readonly IFileSystem? _fileSystem;
     private readonly RuntimeConfig? _runtimeConfig;
 
     /// <summary>
@@ -36,10 +42,10 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         public string? SptPath { get; set; }
 
         /// <summary>
-        /// Gets or sets the mod Forge API ID or name to roll back.
+        /// Gets or sets the mod Forge API ID or name to roll back or back up.
         /// </summary>
         [CommandOption("-m|--mod <ID_OR_NAME>")]
-        [Description("Mod Forge API ID or name to roll back. If omitted, restores the most recent backup.")]
+        [Description("Mod Forge API ID or name to roll back or back up. If omitted, restores the most recent backup.")]
         public string? ModFilter { get; set; }
 
         /// <summary>
@@ -48,22 +54,50 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         [CommandOption("--list")]
         [Description("List available backups without restoring.")]
         public bool ListOnly { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether to create backups of currently installed mods.
+        /// </summary>
+        [CommandOption("-c|--create")]
+        [Description("Create backup(s) of currently installed mod(s).")]
+        public bool Create { get; init; }
+
+        /// <summary>
+        /// Gets or sets a specific backup archive file path to restore.
+        /// </summary>
+        [CommandOption("--file <PATH>")]
+        [Description("Specific backup archive file path to restore.")]
+        public string? FilePath { get; init; }
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class.
     /// </summary>
-    /// <param name="initializationService">The initialization service.</param>
-    /// <param name="backupService">The mod backup service.</param>
-    /// <param name="runtimeConfig">The optional runtime configuration.</param>
     public RollbackModsCommand(
         IInitializationService initializationService,
         IModBackupService backupService,
         RuntimeConfig? runtimeConfig = null
     )
+        : this(initializationService, backupService, null, null, null, runtimeConfig) { }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class with scanner and reconciliation dependencies.
+    /// </summary>
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+    public RollbackModsCommand(
+        IInitializationService initializationService,
+        IModBackupService backupService,
+        IModScannerService? scannerService,
+        IModReconciliationService? reconciliationService,
+        IFileSystem? fileSystem = null,
+        RuntimeConfig? runtimeConfig = null
+    )
     {
         _initializationService = initializationService;
         _backupService = backupService;
+        _scannerService = scannerService;
+        _reconciliationService = reconciliationService;
+        _fileSystem = fileSystem;
         _runtimeConfig = runtimeConfig;
     }
 
@@ -82,8 +116,14 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             return ExitCodes.InvalidPath;
         }
 
-        var backups = await _backupService.GetBackupsAsync(settings.ModFilter, cancellationToken);
         var format = !string.IsNullOrWhiteSpace(_runtimeConfig?.Format) ? _runtimeConfig.Format : settings.Format;
+
+        if (settings.Create)
+        {
+            return await ExecuteCreateAsync(sptPath!, settings, format, cancellationToken);
+        }
+
+        var backups = await _backupService.GetBackupsAsync(settings.ModFilter, cancellationToken);
 
         if (settings.ListOnly)
         {
@@ -91,32 +131,85 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             return ExitCodes.Success;
         }
 
-        if (backups.Count == 0)
+        ModBackupEntry targetBackup;
+        if (!string.IsNullOrWhiteSpace(settings.FilePath))
         {
-            if (
-                string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
-            )
+            var normalizedInput = settings
+                .FilePath.Replace('/', Path.DirectorySeparatorChar)
+                .Replace('\\', Path.DirectorySeparatorChar);
+            var match = backups.FirstOrDefault(b =>
             {
-                RenderBackupsList([], format);
-            }
-            else
+                var normalizedBackup = b
+                    .BackupZipPath.Replace('/', Path.DirectorySeparatorChar)
+                    .Replace('\\', Path.DirectorySeparatorChar);
+                return string.Equals(normalizedBackup, normalizedInput, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(
+                        Path.GetFileName(normalizedBackup),
+                        Path.GetFileName(normalizedInput),
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                    || (
+                        Path.IsPathRooted(normalizedBackup)
+                        && Path.IsPathRooted(normalizedInput)
+                        && string.Equals(
+                            Path.GetFullPath(normalizedBackup),
+                            Path.GetFullPath(normalizedInput),
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    );
+            });
+
+            if (match is null)
             {
-                AnsiConsole.MarkupLine("[red]No matching mod backups found to restore.[/]");
+                if (
+                    string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    RenderBackupsList([], format);
+                }
+                else
+                {
+                    AnsiConsole.MarkupLine(
+                        $"[red]No backup found matching file path: {settings.FilePath.EscapeMarkup()}[/]"
+                    );
+                }
+
+                return ExitCodes.Error;
             }
 
-            return ExitCodes.Error;
+            targetBackup = match;
+        }
+        else
+        {
+            if (backups.Count == 0)
+            {
+                if (
+                    string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    RenderBackupsList([], format);
+                }
+                else
+                {
+                    AnsiConsole.MarkupLine("[red]No matching mod backups found to restore.[/]");
+                }
+
+                return ExitCodes.Error;
+            }
+
+            targetBackup = backups[0];
         }
 
-        var newestBackup = backups[0];
-        var restoreResult = await _backupService.RestoreBackupAsync(newestBackup, sptPath!, cancellationToken);
+        var restoreResult = await _backupService.RestoreBackupAsync(targetBackup, sptPath!, cancellationToken);
 
         if (
             string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
             || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
         )
         {
-            RenderBackupsList(restoreResult.IsT0 ? [newestBackup] : [], format);
+            RenderBackupsList(restoreResult.IsT0 ? [targetBackup] : [], format);
             return restoreResult.IsT0 ? ExitCodes.Success : ExitCodes.Error;
         }
 
@@ -124,7 +217,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             success =>
             {
                 AnsiConsole.MarkupLine(
-                    $"[green]Successfully restored backup for '[white]{newestBackup.ModName.EscapeMarkup()}[/]' (v{newestBackup.Version.EscapeMarkup()}).[/]"
+                    $"[green]Successfully restored backup for '[white]{targetBackup.ModName.EscapeMarkup()}[/]' (v{targetBackup.Version.EscapeMarkup()}).[/]"
                 );
                 return ExitCodes.Success;
             },
@@ -136,6 +229,111 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
                 return ExitCodes.Error;
             }
         );
+    }
+
+    private async Task<int> ExecuteCreateAsync(
+        string sptPath,
+        Settings settings,
+        string format,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_scannerService is null || _reconciliationService is null)
+        {
+            throw new InvalidOperationException(
+                "Scanner and reconciliation services must be provided to create backups."
+            );
+        }
+
+        var serverMods = await _scannerService.ScanServerModsAsync(sptPath, cancellationToken);
+        var clientMods = await _scannerService.ScanClientModsAsync(sptPath, cancellationToken);
+        var reconciliationResult = _reconciliationService.ReconcileMods(serverMods, clientMods);
+        var candidateMods = reconciliationResult.Mods.ToList();
+
+        IEnumerable<Mod> filtered = candidateMods;
+        if (!string.IsNullOrWhiteSpace(settings.ModFilter))
+        {
+            var filter = settings.ModFilter.Trim();
+            var isId = int.TryParse(filter, out var id);
+            filtered = candidateMods.Where(m =>
+                (isId && m.Api.ApiModId == id)
+                || string.Equals(m.DisplayName, filter, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(m.Local?.LocalName, filter, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(m.Local?.Guid, filter, StringComparison.OrdinalIgnoreCase)
+                || (m.DisplayName?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true)
+                || (m.Local?.LocalName?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true)
+            );
+        }
+
+        var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
+        var targetMods = new List<Mod>();
+        foreach (var mod in filtered)
+        {
+            if (seenMods.Add(mod))
+            {
+                targetMods.Add(mod);
+            }
+        }
+
+        if (targetMods.Count == 0)
+        {
+            if (
+                string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                RenderBackupsList([], format);
+            }
+            else
+            {
+                AnsiConsole.MarkupLine(
+                    string.IsNullOrWhiteSpace(settings.ModFilter)
+                        ? "[yellow]No installed mods found to back up.[/]"
+                        : $"[red]No matching mods found to back up for filter: {settings.ModFilter.EscapeMarkup()}[/]"
+                );
+            }
+
+            return ExitCodes.Error;
+        }
+
+        var created = new List<ModBackupEntry>();
+        var errors = new List<string>();
+
+        foreach (var mod in targetMods)
+        {
+            var relPaths = ModBackupService.CollectModRelativePaths(mod, sptPath, _fileSystem);
+            if (relPaths.Count == 0 && !string.IsNullOrWhiteSpace(mod.Local?.FilePath))
+            {
+                relPaths = [Path.GetRelativePath(sptPath, mod.Local.FilePath)];
+            }
+
+            var result = await _backupService.CreateBackupAsync(mod, sptPath, relPaths, cancellationToken);
+            result.Switch(entry => created.Add(entry), err => errors.Add($"{mod.DisplayName}: {err.Message}"));
+        }
+
+        if (
+            string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            RenderBackupsList(created, format);
+        }
+        else
+        {
+            foreach (var entry in created)
+            {
+                AnsiConsole.MarkupLine(
+                    $"[green]Successfully created backup for '[white]{entry.ModName.EscapeMarkup()}[/]' (v{entry.Version.EscapeMarkup()}) at [grey]{entry.BackupZipPath.EscapeMarkup()}[/][/]"
+                );
+            }
+
+            foreach (var err in errors)
+            {
+                AnsiConsole.MarkupLine($"[red]{err.EscapeMarkup()}[/]");
+            }
+        }
+
+        return (errors.Count == 0 && created.Count > 0) ? ExitCodes.Success : ExitCodes.Error;
     }
 
     private static void RenderBackupsList(IReadOnlyList<ModBackupEntry> backups, string format)

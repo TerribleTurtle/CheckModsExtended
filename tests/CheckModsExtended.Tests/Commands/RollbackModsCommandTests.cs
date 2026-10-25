@@ -38,6 +38,38 @@ public sealed class RollbackModsCommandTests
         );
     }
 
+    private static Mod CreateTestMod(
+        string name = "TestMod",
+        int? apiModId = 123,
+        string guid = "com.author.testmod",
+        string localVersion = "1.0.0"
+    )
+    {
+        return new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = guid,
+                FilePath = Path.Combine("user", "mods", name, "package.json"),
+                IsServerMod = true,
+                LocalName = name,
+                LocalAuthor = "Author",
+                LocalVersion = localVersion,
+            },
+            Api = new ForgeApiMetadata { ApiModId = apiModId, ApiName = name },
+            Update = new ModUpdateState { LatestVersion = localVersion, UpdateStatus = UpdateStatus.UpToDate },
+        };
+    }
+
+    private static ModReconciliationResult CreateReconciliationResult(params Mod[] mods) =>
+        new()
+        {
+            Mods = mods,
+            ReconciledPairs = [],
+            UnmatchedServerMods = [],
+            UnmatchedClientMods = [],
+        };
+
     [Fact]
     public async Task Execute_async_when_path_invalid_and_restoring_returns_invalid_path()
     {
@@ -303,11 +335,163 @@ public sealed class RollbackModsCommandTests
         Assert.Contains("RestoreCsvMod", lines[1]);
     }
 
+    [Fact]
+    public async Task Execute_async_create_backup_success_creates_backups_and_returns_success()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backupService = new FakeModBackupService();
+        var mod = CreateTestMod("AlphaMod", 101);
+        var scannerService = new FakeModScannerService { ServerModsToReturn = [mod] };
+        var reconciliationService = new FakeModReconciliationService
+        {
+            ResultToReturn = CreateReconciliationResult(mod),
+        };
+        var command = new RollbackModsCommand(initService, backupService, scannerService, reconciliationService);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\Games\SPT", Create = true },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Single(backupService.CreateBackupCalls);
+        Assert.Equal("AlphaMod", backupService.CreateBackupCalls[0].Mod.DisplayName);
+    }
+
+    [Fact]
+    public async Task Execute_async_create_backup_with_mod_filter_only_creates_matching_backup()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backupService = new FakeModBackupService();
+        var mod1 = CreateTestMod("AlphaMod", 101);
+        var mod2 = CreateTestMod("BetaMod", 202);
+        var scannerService = new FakeModScannerService { ServerModsToReturn = [mod1, mod2] };
+        var reconciliationService = new FakeModReconciliationService
+        {
+            ResultToReturn = CreateReconciliationResult(mod1, mod2),
+        };
+        var command = new RollbackModsCommand(initService, backupService, scannerService, reconciliationService);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings
+            {
+                SptPath = @"C:\Games\SPT",
+                Create = true,
+                ModFilter = "BetaMod",
+            },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Single(backupService.CreateBackupCalls);
+        Assert.Equal("BetaMod", backupService.CreateBackupCalls[0].Mod.DisplayName);
+    }
+
+    [Fact]
+    public async Task Execute_async_create_backup_when_no_mods_match_filter_returns_error()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backupService = new FakeModBackupService();
+        var mod = CreateTestMod("AlphaMod", 101);
+        var scannerService = new FakeModScannerService { ServerModsToReturn = [mod] };
+        var reconciliationService = new FakeModReconciliationService
+        {
+            ResultToReturn = CreateReconciliationResult(mod),
+        };
+        var command = new RollbackModsCommand(initService, backupService, scannerService, reconciliationService);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings
+            {
+                SptPath = @"C:\Games\SPT",
+                Create = true,
+                ModFilter = "NonExistent",
+            },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Error, exitCode);
+        Assert.Empty(backupService.CreateBackupCalls);
+    }
+
+    [Fact]
+    public async Task Execute_async_create_backup_when_backup_service_fails_returns_error()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backupService = new FakeModBackupService
+        {
+            CreateBackupResultToReturn = new BackupRestoreError("FailingMod", "Failed to write archive"),
+        };
+        var mod = CreateTestMod("FailingMod", 101);
+        var scannerService = new FakeModScannerService { ServerModsToReturn = [mod] };
+        var reconciliationService = new FakeModReconciliationService
+        {
+            ResultToReturn = CreateReconciliationResult(mod),
+        };
+        var command = new RollbackModsCommand(initService, backupService, scannerService, reconciliationService);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\Games\SPT", Create = true },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Error, exitCode);
+        Assert.Single(backupService.CreateBackupCalls);
+    }
+
+    [Fact]
+    public async Task Execute_async_restore_with_file_path_restores_specified_backup()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backup1 = CreateBackupEntry("ModOne", 111, "1.0.0", @"backups\20261025_000001-ModOne-1.0.0.zip");
+        var backup2 = CreateBackupEntry("ModTwo", 222, "2.0.0", @"backups\20261025_000002-ModTwo-2.0.0.zip");
+        var backupService = new FakeModBackupService { Backups = [backup1, backup2] };
+        var command = new RollbackModsCommand(initService, backupService);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings
+            {
+                SptPath = @"C:\Games\SPT",
+                FilePath = @"backups\20261025_000002-ModTwo-2.0.0.zip",
+            },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Single(backupService.RestoreCalls);
+        Assert.Equal("ModTwo", backupService.RestoreCalls[0].Backup.ModName);
+    }
+
+    [Fact]
+    public async Task Execute_async_restore_with_file_path_not_found_returns_error()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backup1 = CreateBackupEntry("ModOne", 111, "1.0.0", @"backups\20261025_000001-ModOne-1.0.0.zip");
+        var backupService = new FakeModBackupService { Backups = [backup1] };
+        var command = new RollbackModsCommand(initService, backupService);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\Games\SPT", FilePath = @"backups\nonexistent.zip" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Error, exitCode);
+        Assert.Empty(backupService.RestoreCalls);
+    }
+
     private sealed class FakeModBackupService : IModBackupService
     {
         public List<ModBackupEntry> Backups { get; set; } = [];
         public List<(ModBackupEntry Backup, string SptPath)> RestoreCalls { get; } = [];
+        public List<(Mod Mod, string SptPath, IReadOnlyList<string> RelativePaths)> CreateBackupCalls { get; } = [];
         public OneOf<Success, BackupRestoreError> RestoreResultToReturn { get; set; } = new Success();
+        public OneOf<ModBackupEntry, BackupRestoreError>? CreateBackupResultToReturn { get; set; }
 
         public Task<OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
             Mod mod,
@@ -316,7 +500,11 @@ public sealed class RollbackModsCommandTests
             CancellationToken cancellationToken = default
         )
         {
-            throw new NotImplementedException();
+            CreateBackupCalls.Add((mod, sptPath, relativePathsToBackup));
+            var result =
+                CreateBackupResultToReturn
+                ?? CreateBackupEntry(mod.DisplayName, mod.Api.ApiModId, mod.Local?.LocalVersion ?? "1.0.0");
+            return Task.FromResult(result);
         }
 
         public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(

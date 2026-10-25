@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace CheckModsExtended.Models;
 
 /// <summary>
@@ -6,10 +8,22 @@ namespace CheckModsExtended.Models;
 /// <param name="Args">The initial command-line arguments.</param>
 public sealed record CommandLineArgs(string[] Args)
 {
+    private readonly Lock _lock = new();
+    private string[] _args = Args;
+
     /// <summary>
     /// Gets the command-line arguments.
     /// </summary>
-    public string[] Args { get; private set; } = Args;
+    public string[] Args
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _args;
+            }
+        }
+    }
 
     /// <summary>
     /// Updates the command-line arguments with a new SPT installation path.
@@ -17,6 +31,9 @@ public sealed record CommandLineArgs(string[] Args)
     /// <param name="sptPath">The new SPT installation path.</param>
     public void SetSptPath(string sptPath)
     {
-        Args = [sptPath];
+        lock (_lock)
+        {
+            _args = [sptPath];
+        }
     }
 }

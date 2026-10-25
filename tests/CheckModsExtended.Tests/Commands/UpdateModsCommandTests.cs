@@ -287,6 +287,32 @@ public sealed class UpdateModsCommandTests
     }
 
     [Fact]
+    public async Task Execute_async_when_mod_filter_matches_no_candidates_returns_error()
+    {
+        var mod = CreateTestMod("AlphaMod");
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = @"C:\Games\SPT",
+                Mods = [mod],
+            },
+        };
+        var installer = new FakeModInstallerService();
+        var command = new UpdateModsCommand(orchestrator, installer);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new UpdateModsCommand.Settings { SptPath = @"C:\Games\SPT", ModFilter = "NonExistentMod" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Error, exitCode);
+        Assert.Empty(installer.Calls);
+    }
+
+    [Fact]
     public async Task Execute_async_suppressed_updates_are_excluded()
     {
         var suppressedMod = CreateTestMod("SuppressedMod", updateSuppressed: true);

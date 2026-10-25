@@ -38,6 +38,7 @@ public sealed class ForgeRateLimitGate(IWebProgressTracker webProgressTracker, I
     /// <inheritdoc />
     public async Task WaitIfCoolingDownAsync(CancellationToken cancellationToken = default)
     {
+        var waited = false;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -46,9 +47,14 @@ public sealed class ForgeRateLimitGate(IWebProgressTracker webProgressTracker, I
             var remaining = until - DateTimeOffset.UtcNow;
             if (remaining <= TimeSpan.Zero)
             {
+                if (waited)
+                {
+                    webProgressTracker.ReportStatus("Rate limit cooldown complete. Resuming scan...");
+                }
                 return;
             }
 
+            waited = true;
             var stepDelay = remaining > TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : remaining;
             await Task.Delay(stepDelay, cancellationToken);
         }

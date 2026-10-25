@@ -131,6 +131,10 @@ export function createModManager() {
             }
             
             this.selectedMod = null;
+            this.selectedModIds = [];
+            if (this.ui.selectedIds) {
+                this.ui.selectedIds.clear();
+            }
             this.showToast('Scan started...', 'info');
             this.startLoader();
             try {

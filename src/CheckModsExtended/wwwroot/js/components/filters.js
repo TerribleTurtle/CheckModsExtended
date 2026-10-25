@@ -78,8 +78,10 @@ export const filterMethods = {
                 valB = getOrder(b);
             } else if (this.sort.column === 'version') {
                 const parseVer = v => (v || '').split('-')[0].split('+')[0].split('.').map(n => parseInt(n, 10) || 0);
-                const pA = parseVer(a.localVersion);
-                const pB = parseVer(b.localVersion);
+                const verA = a.latestVersion && a.latestVersion !== 'Unknown' ? a.latestVersion : a.localVersion;
+                const verB = b.latestVersion && b.latestVersion !== 'Unknown' ? b.latestVersion : b.localVersion;
+                const pA = parseVer(verA);
+                const pB = parseVer(verB);
                 const len = Math.max(pA.length, pB.length);
                 let cmp = 0;
                 for (let i = 0; i < len; i++) {

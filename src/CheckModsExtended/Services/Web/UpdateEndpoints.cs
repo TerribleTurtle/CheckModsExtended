@@ -31,7 +31,7 @@ public static class UpdateEndpoints
     }
 
     private static async Task<IResult> PlanUpdatesAsync(
-        UpdateModsRequest? request,
+        [FromBody] UpdateModsRequest? request,
         [FromServices] IModInstallerService installerService,
         [FromServices] IPendingScanState pendingScanState,
         [FromServices] IInitializationService initService,
@@ -53,7 +53,7 @@ public static class UpdateEndpoints
     }
 
     private static async Task<IResult> InstallUpdatesAsync(
-        UpdateModsRequest? request,
+        [FromBody] UpdateModsRequest? request,
         [FromServices] IModInstallerService installerService,
         [FromServices] IPendingScanState pendingScanState,
         [FromServices] IInitializationService initService,
@@ -113,7 +113,9 @@ public static class UpdateEndpoints
                         string.Equals(name, m.DisplayName, StringComparison.OrdinalIgnoreCase)
                         || string.Equals(name, m.Local.LocalName, StringComparison.OrdinalIgnoreCase)
                     );
-                return idMatch || nameMatch;
+                return (idMatch || nameMatch)
+                    && m.Update.UpdateStatus == UpdateStatus.UpdateAvailable
+                    && !m.Update.UpdateSuppressed;
             });
         }
         else
@@ -180,6 +182,16 @@ public static class UpdateEndpoints
 
                 var result = await installerService.InstallModUpdateAsync(mod, sptPath, options, cancellationToken);
                 results.Add(result);
+
+                if (!dryRun && result.Success)
+                {
+                    var updatedMod = mod with
+                    {
+                        Local = mod.Local with { LocalVersion = result.NewVersion },
+                        Update = mod.Update with { UpdateStatus = UpdateStatus.UpToDate },
+                    };
+                    pendingScanState.UpdateMod(updatedMod);
+                }
             }
 
             progressTracker.ReportStep(

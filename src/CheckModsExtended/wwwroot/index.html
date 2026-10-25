@@ -100,7 +100,7 @@
         </header>
 
         <!-- ───── Structured SSE Progress Bar / Scan Ticker ───── -->
-        <div class="scan-ticker-bar" x-show="ui.scanning || ui.isRateLimited" style="display: none;">
+        <div class="scan-ticker-bar" x-show="ui.scanning || ui.isRateLimited || updater.planning || updater.installing" style="display: none;">
             <div class="scan-ticker-content">
                 <div class="scan-ticker-left">
                     <span class="badge badge-info" x-show="ui.scanPhase" x-text="(ui.scanPhase || 'SCAN').toUpperCase()"></span>
@@ -1127,7 +1127,7 @@
                             <div class="text-muted text-2xs mb-2">Clear cached scan results, in-memory state, or export diagnostic log archives.</div>
                             <div class="flex gap-xs flex-wrap">
                                 <button type="button" class="btn-secondary text-xs text-warning" @click="cleanAppData()">Clear Cache &amp; Reset State</button>
-                                <button type="button" class="btn-secondary text-xs" @click="exportDiagnostics()">Export Diagnostic Logs</button>
+                                <button type="button" class="btn-secondary text-xs" @click="closeModals(); openDiagnosticsModal()">Export Diagnostic Logs</button>
                             </div>
                         </div>
                     </div>

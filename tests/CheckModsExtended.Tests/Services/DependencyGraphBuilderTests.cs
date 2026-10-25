@@ -123,4 +123,93 @@ public class DependencyGraphBuilderTests
         Assert.Equal("dep.1", result.Removed[0].Guid);
         Assert.Equal(DependencyInstallState.InstalledOk, result.Removed[0].InstallState);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void BuildDependencySubtree_HandlesNullOrEmptyGuid_WithoutThrowing(string? guid)
+    {
+        // Arrange
+        var missingDeps = new Dictionary<string, MissingDependency>();
+        var conflicts = new List<DependencyConflict>();
+        var visited = new HashSet<string>();
+        var dep = new ModDependency(
+            42,
+            guid!,
+            "NullGuidMod",
+            "null-guid-mod",
+            new DependencyVersionInfo(1, "1.0.0", null, null, null),
+            false,
+            null
+        );
+
+        // Act
+        var result = DependencyGraphBuilder.BuildDependencySubtree(
+            dep,
+            new Dictionary<string, Mod>(),
+            new Dictionary<int, Mod>(),
+            new HashSet<string>(),
+            missingDeps,
+            conflicts,
+            visited
+        );
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.False(result!.IsInstalled);
+        var expectedKey = dep.Slug ?? $"id:{dep.Id}";
+        Assert.True(missingDeps.ContainsKey(expectedKey));
+        Assert.Equal("NullGuidMod", missingDeps[expectedKey].Name);
+    }
+
+    [Fact]
+    public void BuildDependencySubtree_HandlesConflictWithNullOrEmptyGuid_WithoutThrowing()
+    {
+        // Arrange
+        var missingDeps = new Dictionary<string, MissingDependency>();
+        var conflicts = new List<DependencyConflict>
+        {
+            new DependencyConflict
+            {
+                ModName = "Other",
+                ModGuid = null!,
+                Description = "Conflict",
+                DependencyInfo = new ModDependency(
+                    99,
+                    "other.guid",
+                    "Other",
+                    "other",
+                    new DependencyVersionInfo(1, "1.0.0", null, null, null),
+                    false,
+                    null
+                ),
+            },
+        };
+        var visited = new HashSet<string>();
+        var dep = new ModDependency(
+            42,
+            null!,
+            "ConflictMod",
+            "conflict-mod",
+            new DependencyVersionInfo(1, "1.0.0", null, null, null),
+            true,
+            null
+        );
+
+        // Act
+        var result = DependencyGraphBuilder.BuildDependencySubtree(
+            dep,
+            new Dictionary<string, Mod>(),
+            new Dictionary<int, Mod>(),
+            new HashSet<string>(),
+            missingDeps,
+            conflicts,
+            visited
+        );
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Contains(conflicts, c => c.ModName == "ConflictMod");
+    }
 }

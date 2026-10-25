@@ -422,4 +422,38 @@ public sealed class ModBackupServiceTests : IDisposable
         Assert.Equal("client-v1.0.0", await File.ReadAllTextAsync(clientDll));
         Assert.False(File.Exists(extraClientFile));
     }
+
+    [Fact]
+    public async Task RestoreBackupAsync_Spt41RootInstallation_CleansNewlyAddedFilesUnderRuntimeUserMods()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("RuntimeServerMod", "1.0.0", 3001);
+
+        var serverModDir = Path.Combine(_sptDirectory, "SPT_Runtime", "user", "mods", "RuntimeServerMod");
+        Directory.CreateDirectory(serverModDir);
+
+        var packageJson = Path.Combine(serverModDir, "package.json");
+        var modJs = Path.Combine(serverModDir, "mod.js");
+
+        await File.WriteAllTextAsync(packageJson, "{\"name\":\"RuntimeServerMod\"}");
+        await File.WriteAllTextAsync(modJs, "console.log('v1.0.0');");
+
+        var relPackage = Path.GetRelativePath(_sptDirectory, packageJson);
+        var relMod = Path.GetRelativePath(_sptDirectory, modJs);
+
+        var backupResult = await service.CreateBackupAsync(mod, _sptDirectory, [relPackage, relMod]);
+        Assert.True(backupResult.IsT0);
+        var backup = backupResult.AsT0;
+
+        // Simulate update: change mod.js and add a new file
+        await File.WriteAllTextAsync(modJs, "console.log('v1.1.0');");
+        var newlyAddedFile = Path.Combine(serverModDir, "new_script.js");
+        await File.WriteAllTextAsync(newlyAddedFile, "console.log('new');");
+
+        var restoreResult = await service.RestoreBackupAsync(backup, _sptDirectory);
+        Assert.True(restoreResult.IsT0);
+
+        Assert.Equal("console.log('v1.0.0');", await File.ReadAllTextAsync(modJs));
+        Assert.False(File.Exists(newlyAddedFile));
+    }
 }

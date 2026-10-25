@@ -100,7 +100,11 @@ public sealed class ScanAndReconcileModsStep(
             }
             result = new ModReconciliationResult
             {
-                Mods = result.Mods,
+                Mods = newPairs
+                    .Select(p => p.SelectedMod)
+                    .Concat(result.UnmatchedServerMods)
+                    .Concat(result.UnmatchedClientMods)
+                    .ToList(),
                 ReconciledPairs = newPairs,
                 UnmatchedServerMods = result.UnmatchedServerMods,
                 UnmatchedClientMods = result.UnmatchedClientMods,

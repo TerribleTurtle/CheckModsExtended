@@ -536,6 +536,9 @@ public sealed class ModBackupService(
         var serverModsRoot =
             Path.GetFullPath(Path.Combine(fullSptPath, "user", "mods"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var runtimeServerModsRoot =
+            Path.GetFullPath(Path.Combine(fullSptPath, "SPT_Runtime", "user", "mods"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var clientPluginsRoot =
             Path.GetFullPath(Path.Combine(clientRoot, "BepInEx", "plugins"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -559,6 +562,15 @@ public sealed class ModBackupService(
                 if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
                 {
                     dedicatedDirs.Add(Path.Combine(fullSptPath, "user", "mods", segments[0]));
+                }
+            }
+            else if (fullBackedUpPath.StartsWith(runtimeServerModsRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                var subRel = fullBackedUpPath.Substring(runtimeServerModsRoot.Length);
+                var segments = subRel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
+                {
+                    dedicatedDirs.Add(Path.Combine(fullSptPath, "SPT_Runtime", "user", "mods", segments[0]));
                 }
             }
             else if (fullBackedUpPath.StartsWith(clientPluginsRoot, StringComparison.OrdinalIgnoreCase))
@@ -638,7 +650,10 @@ public sealed class ModBackupService(
                     {
                         Directory.Delete(dir, true);
                     }
-                    catch (Exception) { }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(ex, "Failed to delete empty directory {Directory} during rollback", dir);
+                    }
                 }
             }
             catch (Exception ex)

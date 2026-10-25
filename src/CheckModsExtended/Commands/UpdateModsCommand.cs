@@ -158,6 +158,14 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 .Select(g => g.First())
                 .ToList();
 
+            if (!string.IsNullOrWhiteSpace(settings.ModFilter) && deduplicated.Count == 0)
+            {
+                AnsiConsole.MarkupLine(
+                    $"[yellow]No candidate updates found matching filter '[white]{settings.ModFilter.EscapeMarkup()}[/]'.[/]"
+                );
+                return ExitCodes.Error;
+            }
+
             var installOptions = new ModInstallOptions(
                 ComponentFilter: settings.Type,
                 DryRun: settings.DryRun,

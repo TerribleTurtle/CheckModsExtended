@@ -145,12 +145,25 @@ public static class WebEndpoints
 
     private static async Task<IResult> GetCacheAsync(
         [FromServices] IScanCacheService cacheService,
-        CancellationToken token
+        [FromServices] IPendingScanState? pendingScanState = null,
+        CancellationToken token = default
     )
     {
         ScanCacheRecord? cache = await cacheService.LoadCacheAsync(token);
         if (cache != null)
         {
+            if (pendingScanState != null && pendingScanState.Mods.Count == 0 && cache.Response?.Mods is { Count: > 0 })
+            {
+                SemanticVersioning.Version? sptVersion = null;
+                if (!string.IsNullOrWhiteSpace(cache.Response.SptVersion))
+                {
+                    _ = SemanticVersioning.Version.TryParse(cache.Response.SptVersion, out sptVersion);
+                }
+
+                var hydrated = cache.Response.Mods.Select(dto => dto.ToDomain()).ToList();
+                pendingScanState.UpdateState(hydrated, [], sptVersion);
+            }
+
             return Results.Ok(cache);
         }
         return Results.NotFound(new ErrorResponse("No cache available"));
@@ -272,7 +285,8 @@ public static class WebEndpoints
     private static async Task<IResult> PostIgnoreAsync(
         [FromServices] IIgnoreService ignoreService,
         HttpRequest request,
-        CancellationToken token
+        [FromServices] IPendingScanState? pendingScanState = null,
+        CancellationToken token = default
     )
     {
         IgnoreRequest? req =
@@ -288,6 +302,22 @@ public static class WebEndpoints
         )
         {
             await ignoreService.AddIgnoreAsync(req.Id, req.LocalVersion, req.LatestVersion, token);
+            if (pendingScanState != null)
+            {
+                var match = pendingScanState.Mods.FirstOrDefault(m => m.Api.ApiModId == req.Id);
+                if (match != null)
+                {
+                    var updated = match with
+                    {
+                        Update = match.Update with
+                        {
+                            UpdateSuppressed = true,
+                            UpdateSuppressedSource = IgnoreSource.User,
+                        },
+                    };
+                    pendingScanState.UpdateMod(updated);
+                }
+            }
             return Results.Ok(new MessageResponse($"Ignored {req.Id}"));
         }
         return Results.BadRequest(new ErrorResponse("Missing or invalid mod parameters"));
@@ -303,12 +333,25 @@ public static class WebEndpoints
     }
 
     private static async Task<IResult> DeleteIgnoreAsync(
-        int modId,
+        [FromRoute] int modId,
         [FromServices] IIgnoreService ignoreService,
-        CancellationToken token
+        [FromServices] IPendingScanState? pendingScanState = null,
+        CancellationToken token = default
     )
     {
         await ignoreService.RemoveIgnoreAsync(modId, token);
+        if (pendingScanState != null)
+        {
+            var match = pendingScanState.Mods.FirstOrDefault(m => m.Api.ApiModId == modId);
+            if (match != null)
+            {
+                var updated = match with
+                {
+                    Update = match.Update with { UpdateSuppressed = false, UpdateSuppressedSource = null },
+                };
+                pendingScanState.UpdateMod(updated);
+            }
+        }
         return Results.Ok(new MessageResponse($"Removed ignore for {modId}"));
     }
 
@@ -441,7 +484,7 @@ public static class WebEndpoints
     }
 
     private static IResult PostSystemOpen(
-        OpenSystemRequest req,
+        [FromBody] OpenSystemRequest req,
         [FromServices] IBrowserLauncher browserLauncher,
         [FromServices] CheckModsExtended.Utils.IFileSystem? fileSystem = null
     )
