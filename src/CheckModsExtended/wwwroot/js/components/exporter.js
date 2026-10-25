@@ -148,15 +148,51 @@ export const exporterMethods = {
         return summary;
     },
 
-    async exportDiagnostics() {
+    openDiagnosticsModal() {
+        this.ui.lastFocus = document.activeElement;
+        if (!this.ui.diagOutputPath && this.meta.sptPath) {
+            this.ui.diagOutputPath = this.meta.sptPath;
+        }
+        this.ui.lastDiagArchivePath = '';
+        this.ui.showDiagnosticsModal = true;
+    },
+
+    async exportDiagnostics(customPath = null) {
+        this.ui.diagExporting = true;
         try {
-            const res = await ApiService.exportDiagnostics();
+            const targetDir = customPath !== null ? customPath : this.ui.diagOutputPath;
+            const res = await ApiService.exportDiagnostics(targetDir);
             const archivePath = res.archivePath || res.ArchivePath || 'diagnostic zip';
+            this.ui.lastDiagArchivePath = archivePath;
             this.showToast(res.message || res.Message || `Diagnostic bundle exported to ${archivePath}`, 'success');
             return res;
         } catch (err) {
             this.showToast(`Diagnostic export failed: ${err.message}`, 'error');
             throw err;
+        } finally {
+            this.ui.diagExporting = false;
+        }
+    },
+
+    downloadDiagnosticsBrowser() {
+        const link = document.createElement('a');
+        link.href = '/api/system/diag/download';
+        link.download = '';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        this.showToast('Downloading diagnostic bundle in browser…', 'info');
+    },
+
+    async openDiagnosticsFolder() {
+        const archive = this.ui.lastDiagArchivePath || '';
+        const lastSep = Math.max(archive.lastIndexOf('\\'), archive.lastIndexOf('/'));
+        const folder = lastSep > 0 ? archive.substring(0, lastSep) : (this.ui.diagOutputPath || this.meta.sptPath);
+        if (!folder) return;
+        try {
+            await ApiService.systemOpen(folder);
+        } catch (err) {
+            this.showToast(`Could not open folder: ${err.message}`, 'error');
         }
     },
 

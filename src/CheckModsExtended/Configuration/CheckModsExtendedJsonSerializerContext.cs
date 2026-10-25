@@ -60,5 +60,6 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.RestoreBackupResponse))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.SetSptPathRequest))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.SetSptPathResponse))]
+[JsonSerializable(typeof(CheckModsExtended.Services.Web.DiagExportRequest))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.DiagExportResponse))]
 internal sealed partial class CheckModsExtendedJsonSerializerContext : JsonSerializerContext { }

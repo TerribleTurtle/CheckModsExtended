@@ -153,9 +153,53 @@ export function createModManager() {
             this.ui.driftDetected = false;
             try {
                 const localData = await ApiService.fetchLocalScan();
-                this.mods = (localData && (localData.mods || localData.Mods)) || [];
+                const diskMods = (localData && (localData.mods || localData.Mods)) || [];
+                const existingByGuid = new Map();
+                const existingByName = new Map();
+                for (const m of (this.mods || [])) {
+                    if (m.localGuid) existingByGuid.set(m.localGuid.toLowerCase(), m);
+                    const keyName = (m.localName || m.name || '').toLowerCase();
+                    if (keyName) existingByName.set(keyName, m);
+                }
+
+                this.mods = diskMods.map(diskMod => {
+                    const guidKey = (diskMod.localGuid || '').toLowerCase();
+                    const nameKey = (diskMod.localName || diskMod.name || '').toLowerCase();
+                    const prev = (guidKey && existingByGuid.get(guidKey)) || (nameKey && existingByName.get(nameKey));
+                    if (!prev || (!prev.id && (!prev.status || prev.status === 'Unknown'))) {
+                        return diskMod;
+                    }
+                    const nextStatus = (prev.status === 'UpdateAvailable' && diskMod.localVersion && prev.latestVersion && diskMod.localVersion === prev.latestVersion)
+                        ? 'UpToDate'
+                        : prev.status;
+                    return {
+                        ...prev,
+                        localName: diskMod.localName || prev.localName,
+                        localVersion: diskMod.localVersion || prev.localVersion,
+                        localGuid: diskMod.localGuid || prev.localGuid,
+                        localDirectory: diskMod.localDirectory || prev.localDirectory,
+                        localSptVersion: diskMod.localSptVersion || prev.localSptVersion,
+                        author: diskMod.author || prev.author,
+                        isServerMod: diskMod.isServerMod,
+                        isPaired: diskMod.isPaired,
+                        hasWarnings: diskMod.hasWarnings,
+                        loadWarnings: diskMod.loadWarnings,
+                        isDuplicate: diskMod.isDuplicate,
+                        sourceCodeUrl: diskMod.sourceCodeUrl || prev.sourceCodeUrl,
+                        status: nextStatus
+                    };
+                });
+                this.misplacedMods = this.normalizeMisplacedMods(localData.misplacedMods || localData.MisplacedMods);
+                if (this.selectedMod) {
+                    const selGuid = (this.selectedMod.localGuid || '').toLowerCase();
+                    const selName = (this.selectedMod.localName || this.selectedMod.name || '').toLowerCase();
+                    this.selectedMod = this.mods.find(m =>
+                        (selGuid && (m.localGuid || '').toLowerCase() === selGuid) ||
+                        (selName && ((m.localName || m.name || '').toLowerCase() === selName))
+                    ) || null;
+                }
                 this.meta.lastScan = Date.now();
-                this.showToast(`Local offline scan complete. ${this.mods.length} mods loaded.`, 'success');
+                this.showToast(`Local offline scan complete. ${this.mods.length} mods reconciled on disk.`, 'success');
             } catch (error) {
                 this.showToast(`Local scan failed: ${error.message}`, 'error');
             } finally {

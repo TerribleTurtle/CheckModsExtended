@@ -1,6 +1,8 @@
+using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.AspNetCore.Builder;
@@ -23,6 +25,7 @@ public static class SystemEndpoints
     {
         api.MapPost("/system/path", SetSptPathAsync);
         api.MapPost("/system/diag", ExportDiagnosticsAsync);
+        api.MapGet("/system/diag/download", DownloadDiagnosticsAsync);
         api.MapPost("/system/clean", CleanAppDataAsync);
     }
 
@@ -55,10 +58,42 @@ public static class SystemEndpoints
     }
 
     private static async Task<IResult> ExportDiagnosticsAsync(
+        HttpRequest httpRequest,
         [FromServices] IDiagnosticService diagnosticService,
         CancellationToken token
     )
     {
+        DiagExportRequest? req = null;
+        if (httpRequest.ContentLength is > 0 || httpRequest.HasJsonContentType())
+        {
+            try
+            {
+                req = await httpRequest.ReadFromJsonAsync(
+                    CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest,
+                    token
+                );
+            }
+            catch
+            {
+                // Ignore empty/malformed optional body and fall back to default output path
+            }
+        }
+
+        var requestedDest = req?.OutputDirectory?.Trim();
+        if (!string.IsNullOrWhiteSpace(requestedDest))
+        {
+            if (
+                requestedDest.StartsWith(@"\\", StringComparison.Ordinal)
+                || requestedDest.StartsWith("//", StringComparison.Ordinal)
+                || requestedDest.Contains("..", StringComparison.Ordinal)
+            )
+            {
+                return Results.BadRequest(
+                    new ErrorResponse("Output path cannot be a UNC path or contain relative path traversal.")
+                );
+            }
+        }
+
         var archivePath = await diagnosticService.ExportLogsAsync(token);
         if (string.IsNullOrWhiteSpace(archivePath))
         {
@@ -67,7 +102,63 @@ public static class SystemEndpoints
             );
         }
 
+        if (!string.IsNullOrWhiteSpace(requestedDest) && File.Exists(archivePath))
+        {
+            try
+            {
+                var fullDest = Path.GetFullPath(requestedDest);
+                var targetZipPath = fullDest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                    ? fullDest
+                    : Path.Combine(fullDest, Path.GetFileName(archivePath));
+                var parentDir = Path.GetDirectoryName(targetZipPath);
+                if (!string.IsNullOrWhiteSpace(parentDir))
+                {
+                    Directory.CreateDirectory(parentDir);
+                }
+
+                if (!string.Equals(Path.GetFullPath(archivePath), targetZipPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Move(archivePath, targetZipPath, overwrite: true);
+                }
+
+                archivePath = targetZipPath;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return Results.BadRequest(
+                    new ErrorResponse($"Could not write diagnostic bundle to the specified path: {ex.Message}")
+                );
+            }
+        }
+
         return Results.Ok(new DiagExportResponse(archivePath, $"Diagnostic bundle exported to {archivePath}."));
+    }
+
+    private static async Task<IResult> DownloadDiagnosticsAsync(
+        [FromServices] IDiagnosticService diagnosticService,
+        CancellationToken token
+    )
+    {
+        var archivePath = await diagnosticService.ExportLogsAsync(token);
+        if (string.IsNullOrWhiteSpace(archivePath) || !File.Exists(archivePath))
+        {
+            return Results.BadRequest(
+                new ErrorResponse("Failed to export diagnostic bundle: no logs found or export failed.")
+            );
+        }
+
+        var fileName = Path.GetFileName(archivePath);
+        var bytes = await File.ReadAllBytesAsync(archivePath, token);
+        try
+        {
+            File.Delete(archivePath);
+        }
+        catch (IOException)
+        {
+            // Ignore cleanup failure on temporary zip
+        }
+
+        return Results.File(bytes, "application/zip", fileName);
     }
 
     private static async Task<IResult> CleanAppDataAsync(

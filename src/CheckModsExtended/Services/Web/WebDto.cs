@@ -201,6 +201,12 @@ public sealed record SetSptPathRequest(string Path);
 public sealed record SetSptPathResponse(string SptPath, string SptVersion, bool Valid);
 
 /// <summary>
+/// Request payload for exporting a diagnostic bundle to an optional custom directory or file path.
+/// </summary>
+/// <param name="OutputDirectory">Optional destination directory or .zip file path.</param>
+public sealed record DiagExportRequest(string? OutputDirectory = null);
+
+/// <summary>
 /// Response returned after exporting a diagnostic bundle.
 /// </summary>
 /// <param name="ArchivePath">The path to the exported diagnostic zip archive.</param>

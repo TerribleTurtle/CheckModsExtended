@@ -89,7 +89,7 @@
                 <button class="btn-secondary" @click="exportDiscordSummary()" title="Copy formatted summary for Discord support">
                     <span>DISCORD SUPPORT</span>
                 </button>
-                <button class="btn-secondary" @click="exportDiagnostics()" title="Export debug bundle and logs">
+                <button class="btn-secondary" @click="openDiagnosticsModal()" title="Export debug bundle and logs">
                     <span>DIAGNOSTICS</span>
                 </button>
                 <button class="btn-secondary" @click="showSettingsDashboard()" title="Application settings">
@@ -311,12 +311,12 @@
                                         </td>
                                         <!-- 6. Installed Version -->
                                         <td class="col-installed">
-                                            <span class="col-version text-secondary" x-text="mod.localVersion ? 'v' + mod.localVersion : '—'"></span>
+                                            <span class="col-version text-secondary" x-text="mod.localVersion && mod.localVersion !== 'Unknown' ? 'v' + mod.localVersion : '—'"></span>
                                         </td>
                                         <!-- 7. Latest Version + SemVer Diff Badge -->
                                         <td class="col-latest">
                                             <div class="flex items-center gap-xs">
-                                                <span class="col-version font-semibold" :class="mod.status === 'UpdateAvailable' ? 'text-warning' : 'text-primary'" x-text="mod.latestVersion ? 'v' + mod.latestVersion : '—'"></span>
+                                                <span class="col-version font-semibold" :class="mod.status === 'UpdateAvailable' ? 'text-warning' : 'text-primary'" x-text="mod.latestVersion && mod.latestVersion !== 'Unknown' ? 'v' + mod.latestVersion : '—'"></span>
                                                 <template x-if="mod.status === 'UpdateAvailable' && getSemverDiffBadge(mod.localVersion, mod.latestVersion)">
                                                     <span class="badge semver-badge" :class="'semver-' + getSemverDiffBadge(mod.localVersion, mod.latestVersion)" x-text="getSemverDiffBadge(mod.localVersion, mod.latestVersion).toUpperCase()"></span>
                                                 </template>
@@ -463,9 +463,9 @@
                                     <span>Author</span>
                                     <span x-text="selectedMod?.author || '—'"></span>
                                     <span>Installed Ver</span>
-                                    <span x-text="selectedMod?.localVersion ? 'v' + selectedMod.localVersion : '—'"></span>
+                                    <span x-text="selectedMod?.localVersion && selectedMod?.localVersion !== 'Unknown' ? 'v' + selectedMod.localVersion : '—'"></span>
                                     <span>Latest Ver</span>
-                                    <span x-text="selectedMod?.latestVersion ? 'v' + selectedMod.latestVersion : '—'"></span>
+                                    <span x-text="selectedMod?.latestVersion && selectedMod?.latestVersion !== 'Unknown' ? 'v' + selectedMod.latestVersion : '—'"></span>
                                     <span>Scope</span>
                                     <span x-text="selectedMod?.isPaired ? 'Server & Client' : (selectedMod?.isServerMod ? 'Server' : 'Client')"></span>
                                     <span>Target SPT</span>
@@ -936,6 +936,44 @@
                 <button class="btn-secondary" @click="exportMarkdown()">Copy Markdown Table</button>
                 <button class="btn-secondary" @click="exportJson()">Copy JSON</button>
                 <button class="btn-primary" @click="exportDiscordSummary()">Copy to Clipboard</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ───── Export Diagnostics Confirmation Modal ───── -->
+    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showDiagnosticsModal}" @click.self="closeModals()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Export Diagnostics Bundle</h2>
+                <button class="btn-close-detail" @click="closeModals()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="text-xs text-muted mb-3">
+                    Creates a compressed <code>.zip</code> archive containing your application log files from <code>%APPDATA%\SptCheckModsExtended\logs</code> for troubleshooting. Choose a destination folder on disk or download the archive directly through your browser:
+                </p>
+                <div class="settings-group mb-3">
+                    <label class="form-label" for="diag-output-path">Destination Folder or .zip Path</label>
+                    <input id="diag-output-path" type="text" x-model="ui.diagOutputPath" class="form-input w-full font-mono text-xs" placeholder="Leave blank for current working directory, or enter a folder path...">
+                    <span class="form-hint">You can enter a directory (e.g. <code>D:\SPT</code>) or a full file path ending in <code>.zip</code>.</span>
+                </div>
+                <template x-if="ui.lastDiagArchivePath">
+                    <div class="alert-box alert-success mb-2">
+                        <div class="flex items-center justify-between gap-xs flex-wrap">
+                            <div>
+                                <div class="font-semibold text-success text-xs">✓ Diagnostic Bundle Saved</div>
+                                <div class="font-mono text-2xs text-secondary mt-1" x-text="ui.lastDiagArchivePath"></div>
+                            </div>
+                            <button class="btn-secondary text-xs" @click="openDiagnosticsFolder()">Open Folder</button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" @click="closeModals()">Cancel</button>
+                <button class="btn-secondary" @click="downloadDiagnosticsBrowser()">Download .zip in Browser</button>
+                <button class="btn-primary" @click="exportDiagnostics()" :disabled="ui.diagExporting" :class="{'is-loading': ui.diagExporting}">
+                    <span x-text="ui.diagExporting ? 'Exporting…' : 'Export to Folder'"></span>
+                </button>
             </div>
         </div>
     </div>

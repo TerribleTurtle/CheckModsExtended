@@ -69,6 +69,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     height: 26px;
     min-width: 26px;
     min-height: 26px;
+    flex-shrink: 0;
     padding: 0;
     font-size: 0.8rem;
     border-radius: var(--radius-sm);

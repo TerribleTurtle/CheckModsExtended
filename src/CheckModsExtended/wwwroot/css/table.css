@@ -58,7 +58,12 @@
 .col-scope { width: 85px; }
 .col-installed { width: 95px; }
 .col-latest { width: 135px; }
-.col-actions { width: 115px; text-align: right; }
+.col-actions { width: 136px; text-align: right; }
+
+.mod-table td.col-actions {
+    overflow: visible;
+    padding-left: 4px;
+}
 
 .mod-table tbody tr {
     transition: background-color var(--transition-fast);

@@ -497,6 +497,21 @@ public sealed class GuiFrontendEndToEndTests
                 var patchBadge = modRow.Locator(".semver-badge", new LocatorLocatorOptions { HasText = "PATCH" });
                 await patchBadge.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
+                // Verify Update Action button (⚡) is not clipped inside td.col-actions
+                var actionsCellBox = await modRow.Locator("td.col-actions").BoundingBoxAsync();
+                var updateActionBtnBox = await modRow.Locator("button.btn-action-update").BoundingBoxAsync();
+                Assert.NotNull(actionsCellBox);
+                Assert.NotNull(updateActionBtnBox);
+                Assert.True(
+                    updateActionBtnBox.X >= actionsCellBox.X,
+                    "Update this mod button must not be clipped on the left edge of the actions column."
+                );
+
+                // Verify clicking LOCAL SCAN after a Forge scan reconciles disk mods WITHOUT wiping cached Forge status/version
+                await localScanButton.ClickAsync();
+                await versionCell.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await patchBadge.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
                 // Verify Faceted Filter Bar chips (all 8 chips visible and usable)
                 foreach (
                     var chipText in new[]
@@ -730,15 +745,31 @@ public sealed class GuiFrontendEndToEndTests
                 }
                 await page.Keyboard.PressAsync("Escape");
 
-                // 14. Verify DIAGNOSTICS export button
+                // 14. Verify DIAGNOSTICS confirmation modal & custom output path export
                 var diagBtn = page.Locator(
                     ".header-controls button",
                     new PageLocatorOptions { HasText = "DIAGNOSTICS" }
                 );
                 await diagBtn.ClickAsync();
+                var diagModalHeading = page.Locator(
+                    "h2",
+                    new PageLocatorOptions { HasText = "Export Diagnostics Bundle" }
+                );
+                await diagModalHeading.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var diagPathInput = page.Locator("#diag-output-path");
+                await diagPathInput.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var exportToFolderBtn = page.Locator(
+                    "button:visible",
+                    new PageLocatorOptions { HasText = "Export to Folder" }
+                );
+                await exportToFolderBtn.ClickAsync();
+                await page.Locator("text='✓ Diagnostic Bundle Saved'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await toastContainer
                     .Filter(new LocatorFilterOptions { HasText = "CheckMods-Diagnostics.zip" })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.Keyboard.PressAsync("Escape");
+                await diagModalHeading.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
 
                 // 15. Verify SETTINGS Modal & Clear Cache / Reset State button
                 var settingsBtn = page.Locator(

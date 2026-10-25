@@ -238,12 +238,15 @@ export async function setSptPath(path) {
 
 /**
  * Exports application diagnostic zip bundle.
+ * @param {string|null} [outputDirectory] - Optional destination directory or .zip file path.
  * @returns {Promise<Object>} Diagnostic export response.
  */
-export async function exportDiagnostics() {
+export async function exportDiagnostics(outputDirectory = null) {
+    const body = outputDirectory && outputDirectory.trim() ? JSON.stringify({ outputDirectory: outputDirectory.trim() }) : undefined;
     const res = await fetch('/api/system/diag', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json' },
+        body
     });
     if (!res.ok) {
         const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));

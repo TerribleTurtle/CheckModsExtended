@@ -88,6 +88,7 @@ export const inspectorMethods = {
         this.ui.backupsModalOpen = false;
         this.ui.updateModalOpen = false;
         this.ui.showDiscordModal = false;
+        this.ui.showDiagnosticsModal = false;
         setTimeout(() => { this.confirmTarget = null; }, 200);
         if (this.ui.lastFocus) {
             this.ui.lastFocus.focus();
@@ -274,16 +275,21 @@ export const inspectorMethods = {
     },
 
     handleKeydown(e) {
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
-
-        const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal;
+        const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal || this.ui.showDiagnosticsModal;
         if (e.key === 'Escape') {
             if (modalOpen) {
                 this.closeModals();
                 return;
             }
-            this.selectedMod = null;
-        } else if (!modalOpen && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'SELECT') {
+                this.selectedMod = null;
+            }
+            return;
+        }
+
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+
+        if (!modalOpen && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             if (this.filteredMods.length === 0) return;
             e.preventDefault();
             let idx = -1;

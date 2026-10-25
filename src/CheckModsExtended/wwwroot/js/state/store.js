@@ -55,6 +55,10 @@ export function createInitialState() {
             showPathSwitcher: false,
             discordReportMarkdown: '',
             showDiscordModal: false,
+            showDiagnosticsModal: false,
+            diagOutputPath: '',
+            diagExporting: false,
+            lastDiagArchivePath: '',
             ignoreSourceFilter: 'all',
             ignoreSearch: ''
         },
