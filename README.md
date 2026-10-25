@@ -66,12 +66,14 @@ CheckModsExtended-win-x64.exe gui "/path/to/spt"
 
 From the Web Manager GUI, you can:
 - Switch and validate the active SPT installation path at runtime without restarting the server
+- Run a full Forge API compatibility scan (`RESCAN MODS`) or an offline local disk scan (`LOCAL SCAN`)
 - Monitor live scan progress with phase indicators, item counters, active mod names, and Forge API rate-limit cooldown timers
-- Filter mods by status (`Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Ignored`) and scope (`Server`, `Client`, `Paired`)
-- Inspect mod metadata, dependency chains, blocking constraints, and fuzzy Forge API match candidates in the docked side inspector
-- Run dry-run update previews (`PlannedFileAction` tables and `.new` configuration key diffs) and install single or batch mod updates
-- View and restore pre-update mod backup archives
-- Export diagnostic log archives, reset application caches, and generate formatted Discord support Markdown summaries
+- Filter mods by status (`All`, `Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Unknown`, `Ignored`) and scope (`All`, `Server`, `Client`, `Paired`)
+- Inspect mod metadata (`Forge ID`, `GUID`, target SPT version, load warnings, duplicate alerts, fallback GitHub source links), dependency chains, conflict badges, blocking constraints, and fuzzy Forge API match candidates in the docked side inspector
+- Run dry-run update previews (`PlannedFileAction` tables, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates
+- View and restore pre-update mod backup archives (per-mod in the Inspector `Backups` tab or globally via the `BACKUPS` modal)
+- Manage ignored mod updates with `All` / `User` / `Community` source filtering and search in the `IGNORED` modal
+- Export diagnostic log archives (`DIAGNOSTICS`), reset application caches (`SETTINGS` → `Clear Cache & Reset State`), and generate formatted Discord support summaries, Markdown tables, JSON exports, or plain mod lists (`DISCORD SUPPORT`)
 
 ### Command Line Interface (CLI)
 
