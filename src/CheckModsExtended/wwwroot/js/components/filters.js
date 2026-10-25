@@ -32,6 +32,10 @@ export const filterMethods = {
                 if (this.filters.status === 'ok') return mod.status === 'UpToDate' || mod.status === 'NewerInstalled';
                 if (this.filters.status === 'attention') return mod.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
                 if (this.filters.status === 'unknown') return !mod.needsConfirmation && ['Unknown', 'NoVersionsFound', 'Error'].includes(mod.status);
+                if (this.filters.status === 'updates' || this.filters.status === 'update') return mod.status === 'UpdateAvailable';
+                if (this.filters.status === 'blocked') return mod.status === 'UpdateBlocked';
+                if (this.filters.status === 'incompatible') return mod.status === 'Incompatible';
+                if (this.filters.status === 'confirm' || this.filters.status === 'needs-confirmation') return Boolean(mod.needsConfirmation);
             }
 
             // Type filter (all, server, client, paired)
@@ -153,7 +157,12 @@ export const filterMethods = {
     isModSelected(mod) {
         if (!mod) return false;
         const key = this.getModKey(mod);
-        return this.ui.selectedIds.has(key) || (this.selectedModIds && this.selectedModIds.includes(key));
+        return Array.isArray(this.selectedModIds) && this.selectedModIds.includes(key);
+    },
+
+    clearSelection() {
+        this.ui.selectedIds.clear();
+        this.selectedModIds = [];
     },
 
     toggleSelect(modOrId, event) {
@@ -165,14 +174,12 @@ export const filterMethods = {
             key = found ? this.getModKey(found) : String(modOrId);
         }
 
-        if (this.ui.selectedIds.has(key)) {
+        if (this.selectedModIds.includes(key)) {
             this.ui.selectedIds.delete(key);
             this.selectedModIds = this.selectedModIds.filter(id => id !== key);
         } else {
             this.ui.selectedIds.add(key);
-            if (!this.selectedModIds.includes(key)) {
-                this.selectedModIds.push(key);
-            }
+            this.selectedModIds = [...this.selectedModIds, key];
         }
     },
 
@@ -182,19 +189,17 @@ export const filterMethods = {
 
     toggleSelectAll() {
         if (this.isAllSelected) {
-            this.filteredMods.forEach(m => {
-                const key = this.getModKey(m);
-                this.ui.selectedIds.delete(key);
-            });
-            this.selectedModIds = [];
+            const filteredKeys = new Set(this.filteredMods.map(m => this.getModKey(m)));
+            filteredKeys.forEach(k => this.ui.selectedIds.delete(k));
+            this.selectedModIds = this.selectedModIds.filter(id => !filteredKeys.has(id));
         } else {
+            const next = new Set(this.selectedModIds);
             this.filteredMods.forEach(m => {
                 const key = this.getModKey(m);
                 this.ui.selectedIds.add(key);
-                if (!this.selectedModIds.includes(key)) {
-                    this.selectedModIds.push(key);
-                }
+                next.add(key);
             });
+            this.selectedModIds = Array.from(next);
         }
     },
 

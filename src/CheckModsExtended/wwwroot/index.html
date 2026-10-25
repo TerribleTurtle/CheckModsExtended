@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title x-text="documentTitle">CheckModsExtended // MANAGER</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
     <link rel="stylesheet" href="css/base.css">
     <link rel="stylesheet" href="css/layout.css">
     <link rel="stylesheet" href="css/components.css">
@@ -12,124 +13,9 @@
     
     <script type="module">
         import Alpine from './js/vendor/alpine.esm.js';
-        import { createModManager } from './js/main.js';
+        import './js/main.js';
         
         window.Alpine = Alpine;
-        Alpine.data('modManager', () => {
-            const mgr = createModManager();
-            mgr.ui.showPathSwitcher = false;
-            if (!mgr.ui.inspectorTab || mgr.ui.inspectorTab === 'details') {
-                mgr.ui.inspectorTab = 'overview';
-            }
-
-            mgr.updateFilteredMods = function() {
-                if (this.filters.status === 'unknown' && this.mods.length > 0 && this.unknownMods.length === 0) {
-                    this.filters.status = 'all';
-                    localStorage.setItem('cme-filter-status', 'all');
-                }
-
-                let res = this.mods.filter(mod => {
-                    if (this.filters.search) {
-                        const query = this.filters.search.toLowerCase();
-                        const matchName = mod.name && mod.name.toLowerCase().includes(query);
-                        const matchAuthor = mod.author && mod.author.toLowerCase().includes(query);
-                        let matchCandidateName = false;
-                        let matchCandidateAuthor = false;
-                        if (mod.needsConfirmation) {
-                            matchCandidateName = mod.candidateApiName && mod.candidateApiName.toLowerCase().includes(query);
-                            matchCandidateAuthor = mod.candidateApiAuthor && mod.candidateApiAuthor.toLowerCase().includes(query);
-                        }
-                        if (!matchName && !matchAuthor && !matchCandidateName && !matchCandidateAuthor) return false;
-                    }
-
-                    if (this.filters.status && this.filters.status !== 'all') {
-                        if (this.filters.status === 'ignored') return mod.isIgnored === true;
-                        if (mod.isIgnored) return false;
-                        if (this.filters.status === 'ok') return mod.status === 'UpToDate' || mod.status === 'NewerInstalled';
-                        if (this.filters.status === 'attention') return mod.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
-                        if (this.filters.status === 'unknown') return !mod.needsConfirmation && ['Unknown', 'NoVersionsFound', 'Error'].includes(mod.status);
-                        if (this.filters.status === 'updates' || this.filters.status === 'update') return mod.status === 'UpdateAvailable';
-                        if (this.filters.status === 'blocked') return mod.status === 'UpdateBlocked';
-                        if (this.filters.status === 'incompatible') return mod.status === 'Incompatible';
-                        if (this.filters.status === 'confirm' || this.filters.status === 'needs-confirmation') return Boolean(mod.needsConfirmation);
-                    }
-
-                    if (this.filters.type && this.filters.type !== 'all') {
-                        if (this.filters.type === 'paired' && !mod.isPaired) return false;
-                        if (this.filters.type === 'server' && (!mod.isServerMod || mod.isPaired)) return false;
-                        if (this.filters.type === 'client' && (mod.isServerMod || mod.isPaired)) return false;
-                    }
-
-                    if (this.filters.scope && this.filters.scope !== 'all') {
-                        if (mod.scope && mod.scope !== this.filters.scope) return false;
-                    }
-
-                    return true;
-                });
-
-                res.sort((a, b) => {
-                    let valA, valB;
-                    if (this.sort.column === 'name') {
-                        valA = (a.name || '').toLowerCase();
-                        valB = (b.name || '').toLowerCase();
-                    } else if (this.sort.column === 'status') {
-                        if (a.isIgnored && !b.isIgnored) return this.sort.direction === 'asc' ? 1 : -1;
-                        if (!a.isIgnored && b.isIgnored) return this.sort.direction === 'asc' ? -1 : 1;
-                        const order = {
-                            'UpdateAvailable': 0,
-                            'NeedsConfirmation': 1,
-                            'UpdateBlocked': 2,
-                            'Incompatible': 3,
-                            'Error': 4,
-                            'NoVersionsFound': 5,
-                            'NewerInstalled': 6,
-                            'UpToDate': 7,
-                            'Unknown': 8
-                        };
-                        const getOrder = (m) => m.needsConfirmation ? order['NeedsConfirmation'] : (order[m.status] !== undefined ? order[m.status] : 9);
-                        valA = getOrder(a);
-                        valB = getOrder(b);
-                    } else if (this.sort.column === 'version') {
-                        const parseVer = v => (v || '').split('-')[0].split('+')[0].split('.').map(n => parseInt(n, 10) || 0);
-                        const pA = parseVer(a.localVersion);
-                        const pB = parseVer(b.localVersion);
-                        const len = Math.max(pA.length, pB.length);
-                        let cmp = 0;
-                        for (let i = 0; i < len; i++) {
-                            const nA = pA[i] || 0;
-                            const nB = pB[i] || 0;
-                            if (nA > nB) { cmp = 1; break; }
-                            if (nA < nB) { cmp = -1; break; }
-                        }
-                        return this.sort.direction === 'asc' ? cmp : -cmp;
-                    } else if (this.sort.column === 'type') {
-                        if (this.sort.direction === 'asc' || this.sort.direction === 'paired') {
-                            valA = a.isPaired ? 2 : (a.isServerMod ? 1 : 0);
-                            valB = b.isPaired ? 2 : (b.isServerMod ? 1 : 0);
-                        } else {
-                            valA = a.isPaired ? 0 : (a.isServerMod ? 2 : 1);
-                            valB = b.isPaired ? 0 : (b.isServerMod ? 2 : 1);
-                        }
-                    } else {
-                        valA = '';
-                        valB = '';
-                    }
-
-                    if (valA < valB) return this.sort.direction === 'asc' ? -1 : 1;
-                    if (valA > valB) return this.sort.direction === 'asc' ? 1 : -1;
-
-                    const nameA = (a.name || '').toLowerCase();
-                    const nameB = (b.name || '').toLowerCase();
-                    if (nameA < nameB) return -1;
-                    if (nameA > nameB) return 1;
-                    return 0;
-                });
-
-                this.filteredMods = res;
-            };
-
-            return mgr;
-        });
         Alpine.start();
     </script>
     <script>
@@ -192,6 +78,10 @@
                 </button>
                 <button class="btn-secondary" @click="openBackupsModal()" title="View and restore mod archives">
                     <span>BACKUPS</span>
+                </button>
+                <button class="btn-secondary" @click="showIgnoreDashboard()" title="Manage ignored mod updates">
+                    <span>IGNORED</span>
+                    <span class="tab-badge ml-1" x-show="counts.ignored > 0" x-text="counts.ignored"></span>
                 </button>
                 <button class="btn-secondary" @click="exportDiscordSummary()" title="Copy formatted summary for Discord support">
                     <span>DISCORD SUPPORT</span>
@@ -301,6 +191,9 @@
                         </button>
                         <button type="button" class="chip" :class="{'active': filters.status === 'ok'}" @click="setFilter('ok')">
                             Up to Date <span class="chip-count" x-text="counts.upToDate"></span>
+                        </button>
+                        <button type="button" class="chip" :class="{'active': filters.status === 'unknown'}" @click="setFilter('unknown')">
+                            Unknown <span class="chip-count" x-text="counts.unknown"></span>
                         </button>
                         <button type="button" class="chip" :class="{'active': filters.status === 'ignored'}" @click="setFilter('ignored')">
                             Ignored <span class="chip-count" x-text="counts.ignored"></span>
@@ -447,7 +340,7 @@
                         <button class="btn-secondary text-xs" @click="previewSelectedUpdates()" :disabled="updater.planning">Preview Selected</button>
                         <button class="btn-primary text-xs" @click="applySelectedUpdates()" :disabled="updater.installing">Update Selected</button>
                         <button class="btn-secondary text-xs text-warning" @click="bulkIgnore($event)">Ignore Selected</button>
-                        <button class="btn-secondary text-xs ml-auto" @click="ui.selectedIds.clear(); selectedModIds = []">Deselect All</button>
+                        <button class="btn-secondary text-xs ml-auto" @click="clearSelection()">Deselect All</button>
                     </div>
                 </div>
 
@@ -978,6 +871,9 @@
             </div>
             <div class="modal-footer">
                 <button class="btn-secondary" @click="ui.showDiscordModal = false">Close</button>
+                <button class="btn-secondary" @click="copyModsList($event)">Copy Mod List</button>
+                <button class="btn-secondary" @click="exportMarkdown()">Copy Markdown Table</button>
+                <button class="btn-secondary" @click="exportJson()">Copy JSON</button>
                 <button class="btn-primary" @click="exportDiscordSummary()">Copy to Clipboard</button>
             </div>
         </div>
@@ -1033,10 +929,10 @@
                 </template>
                 <template x-if="!ui.loadingIgnores && ignores.length > 0">
                     <ul class="flex flex-col gap-xs p-0" style="list-style: none;">
-                        <template x-for="ig in ignores" :key="ig.id">
+                        <template x-for="ig in ignores" :key="ig.apiModId || ig.id">
                             <li class="backup-item-card">
-                                <span><strong x-text="ig.name || ig.id"></strong> <span x-text="`(v${ig.localVersion})`"></span></span>
-                                <button class="btn-secondary text-xs" @click="unignoreMod(ig.id, $event, true)">Remove</button>
+                                <span><strong x-text="ig.name || `Mod #${ig.apiModId || ig.id}`"></strong> <span x-text="`(v${ig.localVersion} → v${ig.ignoredLatestVersion || '?'})`"></span></span>
+                                <button class="btn-secondary text-xs" @click="unignoreMod(ig.apiModId || ig.id, $event, true)">Remove</button>
                             </li>
                         </template>
                     </ul>
@@ -1104,6 +1000,14 @@
                             </select>
                             <label class="form-label mt-2" for="setting-logpath">Log File Path</label>
                             <input type="text" id="setting-logpath" name="logFilePath" x-model="settings.LoggingOptions.LogFilePath" class="form-input w-full">
+                        </div>
+                        <div class="settings-group">
+                            <h3>Maintenance &amp; Cache</h3>
+                            <div class="text-muted text-2xs mb-2">Clear cached scan results, in-memory state, or export diagnostic log archives.</div>
+                            <div class="flex gap-xs flex-wrap">
+                                <button type="button" class="btn-secondary text-xs text-warning" @click="cleanAppData()">Clear Cache &amp; Reset State</button>
+                                <button type="button" class="btn-secondary text-xs" @click="exportDiagnostics()">Export Diagnostic Logs</button>
+                            </div>
                         </div>
                     </div>
                 </template>

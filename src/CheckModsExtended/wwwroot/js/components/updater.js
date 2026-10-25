@@ -20,6 +20,9 @@ export const updaterMethods = {
         const backup = createBackup ?? this.updater.createBackup ?? true;
 
         this.updater.planning = true;
+        if (openModal) {
+            this.openUpdateModal();
+        }
         try {
             const payload = {
                 modIds: modIds && modIds.length > 0 ? modIds : null,
@@ -40,9 +43,6 @@ export const updaterMethods = {
                 this.updater.planResults = [...filteredOld, ...newResults];
             }
 
-            if (openModal) {
-                this.openUpdateModal();
-            }
             return res;
         } catch (err) {
             this.showToast(`Update planning failed: ${err.message}`, 'error');

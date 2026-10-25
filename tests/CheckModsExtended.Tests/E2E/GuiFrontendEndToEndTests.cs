@@ -130,6 +130,22 @@ public sealed class GuiFrontendEndToEndTests
         }
     }
 
+    private sealed class E2EFakeDiagnosticService : IDiagnosticService
+    {
+        public Task<string?> ExportLogsAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<string?>(@"C:\Temp\CheckMods-Diagnostics.zip");
+        }
+    }
+
+    private sealed class E2EFakeMaintenanceService : IMaintenanceService
+    {
+        public Task<bool> CleanAppDataAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(true);
+        }
+    }
+
     [Fact]
     public async Task WebManager_frontend_displays_mods_and_executes_inspector_updater_backup_and_export_workflows()
     {
@@ -335,6 +351,8 @@ public sealed class GuiFrontendEndToEndTests
                     services.AddSingleton<IScanCacheService>(fakeCacheService);
                     services.AddSingleton<IModInstallerService>(new E2EFakeModInstallerService());
                     services.AddSingleton<IModBackupService>(new E2EFakeModBackupService());
+                    services.AddSingleton<IDiagnosticService>(new E2EFakeDiagnosticService());
+                    services.AddSingleton<IMaintenanceService>(new E2EFakeMaintenanceService());
                 }
             );
 
@@ -355,8 +373,14 @@ public sealed class GuiFrontendEndToEndTests
                     new BrowserTypeLaunchOptions { Headless = true }
                 );
 
-                var page = await browser.NewPageAsync();
+                var page = await browser.NewPageAsync(
+                    new BrowserNewPageOptions
+                    {
+                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
+                    }
+                );
                 var externalRequests = new List<string>();
+                var pageErrors = new List<string>();
                 page.Request += (_, req) =>
                 {
                     if (
@@ -368,7 +392,15 @@ public sealed class GuiFrontendEndToEndTests
                         externalRequests.Add(req.Url);
                     }
                 };
-                page.Console += (_, msg) => Console.WriteLine($"BROWSER: {msg.Text}");
+                page.PageError += (_, err) => pageErrors.Add(err);
+                page.Console += (_, msg) =>
+                {
+                    Console.WriteLine($"BROWSER: {msg.Text}");
+                    if (msg.Type == "error")
+                    {
+                        pageErrors.Add(msg.Text);
+                    }
+                };
                 await page.GotoAsync(url);
 
                 // Verify zero external CDN/Font requests (100% offline asset bundle)
@@ -395,6 +427,48 @@ public sealed class GuiFrontendEndToEndTests
                 }
                 catch (TimeoutException) { }
 
+                // Verify all primary header controls are visible and have non-zero bounding boxes
+                foreach (
+                    var headerLabel in new[]
+                    {
+                        "RESCAN MODS",
+                        "UPDATE SAFE MODS",
+                        "BACKUPS",
+                        "IGNORED",
+                        "DISCORD SUPPORT",
+                        "DIAGNOSTICS",
+                        "SETTINGS",
+                    }
+                )
+                {
+                    var hdrBtn = page.Locator(
+                        ".header-controls button",
+                        new PageLocatorOptions { HasText = headerLabel }
+                    );
+                    await hdrBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                    var box = await hdrBtn.BoundingBoxAsync();
+                    Assert.NotNull(box);
+                    Assert.True(
+                        box.Width > 20 && box.Height > 16,
+                        $"Header button '{headerLabel}' has invalid dimensions."
+                    );
+                }
+
+                // Verify SPT Path Switcher popover opens and closes cleanly
+                var pathSwitcherBtn = page.Locator(".path-switcher-btn");
+                await pathSwitcherBtn.ClickAsync();
+                var pathPopover = page.Locator(".path-switcher-popover");
+                await pathPopover.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await pathSwitcherBtn.ClickAsync();
+                await pathPopover.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+
+                // Verify Theme Toggle switches data-theme between dark and light
+                var themeToggle = page.Locator(".theme-toggle");
+                await themeToggle.ClickAsync();
+                Assert.Equal("light", await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme"));
+                await themeToggle.ClickAsync();
+                Assert.Equal("dark", await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme"));
+
                 // Since there is no auto-scan on load, we manually click the scan button
                 var scanButton = page.Locator("button", new PageLocatorOptions { HasText = "RESCAN MODS" });
                 await scanButton.ClickAsync();
@@ -415,10 +489,88 @@ public sealed class GuiFrontendEndToEndTests
                 var patchBadge = modRow.Locator(".semver-badge", new LocatorLocatorOptions { HasText = "PATCH" });
                 await patchBadge.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-                // 6. Click row to open Split-View Docked Inspector Pane
+                // Verify Faceted Filter Bar chips (all 8 chips visible and usable)
+                foreach (
+                    var chipText in new[]
+                    {
+                        "All",
+                        "Updates Ready",
+                        "Blocked",
+                        "Incompatible",
+                        "Needs Confirmation",
+                        "Up to Date",
+                        "Unknown",
+                        "Ignored",
+                    }
+                )
+                {
+                    var chip = page.Locator(".filter-chips .chip", new PageLocatorOptions { HasText = chipText }).First;
+                    await chip.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                }
+
+                // Filter to Blocked -> empty state appears -> Clear Filters restores FakeMod
+                await page.Locator(".filter-chips .chip", new PageLocatorOptions { HasText = "Blocked" }).ClickAsync();
+                var clearFiltersBtn = page.Locator("button", new PageLocatorOptions { HasText = "Clear Filters" });
+                await clearFiltersBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await clearFiltersBtn.ClickAsync();
+                await modRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Scope toggles: Client hides Server mod FakeMod; Server shows FakeMod; All shows FakeMod
+                await page.Locator(".btn-scope-toggle", new PageLocatorOptions { HasText = "Client" }).ClickAsync();
+                await clearFiltersBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.Locator(".btn-scope-toggle", new PageLocatorOptions { HasText = "Server" }).ClickAsync();
+                await modRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.Locator(".btn-scope-toggle", new PageLocatorOptions { HasText = "All" }).ClickAsync();
+
+                // '/' keyboard shortcut focuses search input
+                await page.Keyboard.PressAsync("/");
+                var searchFocused = await page.EvaluateAsync<bool>(
+                    "() => document.activeElement && document.activeElement.classList.contains('search-input')"
+                );
+                Assert.True(searchFocused);
+                await page.Locator(".search-input").BlurAsync();
+
+                // Batch selection checkbox & Contextual Batch Action Bar
+                var rowCheckbox = modRow.Locator("input.action-select");
+                await rowCheckbox.ClickAsync();
+                var batchBar = page.Locator(".batch-action-bar");
+                await batchBar.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var deselectBtn = batchBar.Locator("button", new LocatorLocatorOptions { HasText = "Deselect All" });
+                await deselectBtn.ClickAsync();
+                await batchBar.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+
+                // 6. Click row to open Split-View Docked Inspector Pane and verify non-overlapping layout
                 await modRow.ClickAsync();
                 var inspectorDock = page.Locator("aside.inspector-dock");
                 await inspectorDock.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                var mainBox = await page.Locator(".workspace-main").BoundingBoxAsync();
+                var dockBox = await inspectorDock.BoundingBoxAsync();
+                Assert.NotNull(mainBox);
+                Assert.NotNull(dockBox);
+                Assert.True(mainBox.Width > 500, "Main table pane should retain wide usable area.");
+                Assert.True(dockBox.Width >= 350, "Inspector dock should have usable width.");
+                Assert.True(
+                    mainBox.X + mainBox.Width <= dockBox.X + 2,
+                    "Split-view table and inspector must sit side-by-side without overlapping."
+                );
+
+                // Verify Dependencies Tab renders cleanly
+                var depsTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Dependencies" }
+                );
+                await depsTab.ClickAsync();
+                await inspectorDock
+                    .Locator("text='Required Dependencies'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Switch back to Overview Tab
+                var overviewTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Overview" }
+                );
+                await overviewTab.ClickAsync();
 
                 // 7. Dry-Run Update Preview in Inspector Updater Tab
                 var dryRunButton = inspectorDock
@@ -463,7 +615,69 @@ public sealed class GuiFrontendEndToEndTests
                     .Filter(new LocatorFilterOptions { HasText = "Restored FakeMod" })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-                // 10. Verify Discord Support Markdown Exporter Modal
+                // 10. Global UPDATE SAFE MODS Modal
+                var updateSafeBtn = page.Locator("button", new PageLocatorOptions { HasText = "UPDATE SAFE MODS" });
+                await updateSafeBtn.ClickAsync();
+                var updateModalHeading = page.Locator("h2", new PageLocatorOptions { HasText = "Planned Mod Updates" });
+                await updateModalHeading.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                await page.Locator(".modal-overlay:not(.hidden) .planned-actions-table")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.Keyboard.PressAsync("Escape");
+                await updateModalHeading.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
+                );
+
+                // 11. Global BACKUPS Modal
+                var backupsHeaderBtn = page.Locator(
+                    ".header-controls button",
+                    new PageLocatorOptions { HasText = "BACKUPS" }
+                );
+                await backupsHeaderBtn.ClickAsync();
+                var backupsModalHeading = page.Locator(
+                    "h2",
+                    new PageLocatorOptions { HasText = "Mod Backups Archive" }
+                );
+                await backupsModalHeading.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                await page.Keyboard.PressAsync("Escape");
+                await backupsModalHeading.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
+                );
+
+                // 12. Ignore Mod -> Global IGNORED Modal -> Unignore Mod
+                await overviewTab.ClickAsync();
+                var ignoreBtn = inspectorDock.Locator(
+                    "button:visible",
+                    new LocatorLocatorOptions { HasText = "Ignore" }
+                );
+                await ignoreBtn.ClickAsync();
+                var ignoredHeaderBtn = page.Locator(
+                    ".header-controls button",
+                    new PageLocatorOptions { HasText = "IGNORED" }
+                );
+                await ignoredHeaderBtn.ClickAsync();
+                var ignoreModalHeading = page.Locator(
+                    "h2",
+                    new PageLocatorOptions { HasText = "Manage Ignored Updates" }
+                );
+                await ignoreModalHeading.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                var removeIgnoreBtn = page.Locator(
+                    "button:visible",
+                    new PageLocatorOptions { HasText = "Remove" }
+                ).First;
+                await removeIgnoreBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await removeIgnoreBtn.ClickAsync();
+                await page.Keyboard.PressAsync("Escape");
+                await ignoreModalHeading.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
+                );
+
+                // 13. Verify Discord Support & Export Modal (Discord Summary, JSON, Markdown Table, Mod List)
                 var discordBtn = page.Locator("button", new PageLocatorOptions { HasText = "DISCORD SUPPORT" });
                 await discordBtn.ClickAsync();
 
@@ -472,6 +686,53 @@ public sealed class GuiFrontendEndToEndTests
                 var markdownValue = await discordTextarea.InputValueAsync();
                 Assert.Contains("SPT CheckMods Support Summary", markdownValue);
                 Assert.Contains("FakeMod", markdownValue);
+
+                foreach (
+                    var exportBtnLabel in new[]
+                    {
+                        "Copy Mod List",
+                        "Copy Markdown Table",
+                        "Copy JSON",
+                        "Copy to Clipboard",
+                    }
+                )
+                {
+                    var expBtn = page.Locator("button:visible", new PageLocatorOptions { HasText = exportBtnLabel });
+                    await expBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                }
+                await page.Keyboard.PressAsync("Escape");
+
+                // 14. Verify DIAGNOSTICS export button
+                var diagBtn = page.Locator(
+                    ".header-controls button",
+                    new PageLocatorOptions { HasText = "DIAGNOSTICS" }
+                );
+                await diagBtn.ClickAsync();
+                await toastContainer
+                    .Filter(new LocatorFilterOptions { HasText = "CheckMods-Diagnostics.zip" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // 15. Verify SETTINGS Modal & Clear Cache / Reset State button
+                var settingsBtn = page.Locator(
+                    ".header-controls button",
+                    new PageLocatorOptions { HasText = "SETTINGS" }
+                );
+                await settingsBtn.ClickAsync();
+                var settingsHeading = page.Locator("h2", new PageLocatorOptions { HasText = "Application Settings" });
+                await settingsHeading.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var clearCacheBtn = page.Locator(
+                    "button:visible",
+                    new PageLocatorOptions { HasText = "Clear Cache & Reset State" }
+                );
+                await clearCacheBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await clearCacheBtn.ClickAsync();
+                await toastContainer
+                    .Filter(new LocatorFilterOptions { HasText = "Application cache and state cleared." })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.Keyboard.PressAsync("Escape");
+
+                // Assert zero uncaught JS/console errors across the entire UI walkthrough
+                Assert.Empty(pageErrors);
 
                 // Cleanup
                 await browser.CloseAsync();

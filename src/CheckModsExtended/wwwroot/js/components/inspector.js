@@ -90,9 +90,17 @@ export const inspectorMethods = {
         if (btnEvent) btnEvent.target.classList.add('is-loading');
         try {
             await ApiService.ignoreMod(id, localVer, latestVer);
-            this.showToast(`Successfully ignored ${id}.`, 'success');
-            this.selectedMod = null;
-            this.handleScan();
+            const target = this.mods.find(m => m.id === id);
+            if (target) {
+                target.isIgnored = true;
+                target.ignoreSource = 'User';
+            }
+            if (this.selectedMod && this.selectedMod.id === id) {
+                this.selectedMod.isIgnored = true;
+                this.selectedMod.ignoreSource = 'User';
+            }
+            this.updateFilteredMods();
+            this.showToast(`Successfully ignored ${target ? (target.name || target.localName) : id}.`, 'success');
         } catch (err) {
             this.showToast(`Error ignoring mod: ${err.message}`, 'error');
         } finally {
@@ -104,13 +112,20 @@ export const inspectorMethods = {
         if (btnEvent) btnEvent.target.classList.add('is-loading');
         try {
             await ApiService.unignoreMod(id);
-            this.showToast(`Successfully un-ignored ${id}.`, 'success');
+            const target = this.mods.find(m => m.id === id);
+            if (target) {
+                target.isIgnored = false;
+                target.ignoreSource = null;
+            }
+            if (this.selectedMod && this.selectedMod.id === id) {
+                this.selectedMod.isIgnored = false;
+                this.selectedMod.ignoreSource = null;
+            }
+            this.updateFilteredMods();
+            this.showToast(`Successfully un-ignored ${target ? (target.name || target.localName) : id}.`, 'success');
             if (fromModal) {
                 await this.loadIgnores();
-            } else {
-                this.selectedMod = null;
             }
-            this.handleScan();
         } catch (err) {
             this.showToast(`Error un-ignoring mod: ${err.message}`, 'error');
         } finally {
@@ -178,7 +193,17 @@ export const inspectorMethods = {
     async loadIgnores() {
         this.ui.loadingIgnores = true;
         try {
-            this.ignores = await ApiService.fetchIgnores();
+            const list = await ApiService.fetchIgnores();
+            this.ignores = (list || []).map(ig => {
+                const modId = ig.apiModId || ig.id;
+                const matchedMod = this.mods.find(m => m.id === modId);
+                return {
+                    ...ig,
+                    id: modId,
+                    apiModId: modId,
+                    name: ig.name || (matchedMod ? (matchedMod.name || matchedMod.localName) : `Mod #${modId}`)
+                };
+            });
         } catch (e) {
             this.showToast(`Error loading ignores: ${e.message}`, 'error');
             this.ignores = [];

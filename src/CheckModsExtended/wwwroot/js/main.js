@@ -43,8 +43,11 @@ export function createModManager() {
                 if (data && data.appUpdateAvailable !== undefined) this.meta.appUpdateAvailable = data.appUpdateAvailable;
             }).finally(async () => {
                 try {
-                    this.settings = await ApiService.fetchSettings();
-                    if (!this.settings.IgnoredUpdateOptions) this.settings.IgnoredUpdateOptions = {};
+                    const loadedSettings = await ApiService.fetchSettings();
+                    if (!loadedSettings.AppPaths) loadedSettings.AppPaths = { AppDataDirectory: '' };
+                    if (!loadedSettings.LoggingOptions) loadedSettings.LoggingOptions = { EnableFileLogging: true, MinimumLogLevel: 'Information', LogFilePath: 'checkmod.log', MaxFileSizeBytes: 10485760 };
+                    if (!loadedSettings.IgnoredUpdateOptions) loadedSettings.IgnoredUpdateOptions = { UseCommunityList: null };
+                    this.settings = loadedSettings;
                     if (this.settings.IgnoredUpdateOptions.RemoteUrl && this.settings.IgnoredUpdateOptions.UseCommunityList == null) {
                         this.ui.showCommunityListModal = true;
                     }
