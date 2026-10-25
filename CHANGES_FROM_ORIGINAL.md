@@ -14,9 +14,9 @@ This fork builds upon that foundation by modifying the internal architecture and
 
 ## Reliability & Error Handling
 
-- **Error Handling Architecture:** Exception-based control flow for API communication has been replaced with Discriminated Unions using the `OneOf` library, establishing strictly typed API errors (`NotFound`, `ApiError`, `InvalidInput`, `InvalidSptVersion`, `NoCompatibleVersion`).
+- **Error Handling Architecture:** Exception-based control flow for API communication and archive installation has been replaced with Discriminated Unions using the `OneOf` library, establishing strictly typed error records (`NotFound`, `ApiError`, `InvalidInput`, `InvalidSptVersion`, `NoCompatibleVersion`, `UnsupportedDownloadHost`, `CorruptArchive`, `AmbiguousArchiveLayout`, `InstallVerificationFailed`, `BackupRestoreError`).
 - **Global API Safeguards:** All embedded web endpoints share a centralized Minimal API endpoint filter that rethrows cancellation tokens and maps unexpected pipeline failures (e.g., `IOException` or network timeouts) to structured HTTP 500 JSON payloads, alongside loopback `Host`/`Origin` validation, UNC and directory-traversal validation on settings and log paths, `SemaphoreSlim` scan serialization, and target allowlisting on system-open requests.
-- **Network Resilience:** The application utilizes `Microsoft.Extensions.Http.Resilience` ordered outside the token-bucket rate limiter so retry attempts remain rate-limited. It normalizes 1-part, 2-part, 4-part, and `v`-prefixed version numbers and displays warnings upon network disconnection while rethrowing user-requested cancellations.
+- **Network Resilience:** The application utilizes `Microsoft.Extensions.Http.Resilience` ordered outside the token-bucket rate limiter so retry attempts remain rate-limited, paired with a global cooldown gate that honors `Retry-After` and `X-RateLimit-Reset` headers across concurrent workers. It normalizes 1-part, 2-part, 4-part, and `v`-prefixed version numbers and displays warnings upon network disconnection while rethrowing user-requested cancellations.
 - **Graceful File Locks:** Diagnostic tools and caching services detect and handle file locks (`UnauthorizedAccessException` or `IOException`) by creating temporary copies or skipping locked files without interrupting the scan.
 - **Structured Logging:** Console logging has been replaced with `Serilog` file sinks, directing diagnostic logs to a persistent file rather than the user interface.
 - **Fallback Link Extraction:** If Forge API data is unavailable, the application attempts to extract fallback GitHub repository links directly from local mod configuration files.
@@ -31,8 +31,10 @@ This fork builds upon that foundation by modifying the internal architecture and
 
 - **Web GUI (Default):** A locally hosted web dashboard available at `localhost:37194` using a cache-then-network architecture, displaying mod update statuses, dependency breakdowns, and misplaced mod warnings. The frontend uses Vanilla CSS and Alpine.js without Node.js or bundlers.
 - **Mod Match Confirmation:** Confirm or reject fuzzy Forge API mod matches from the CLI or Web GUI (`POST /api/confirm`), persisted in `confirmed-matches.json`, with immediate version and dependency enrichment upon confirmation.
-- **Offline CLI Commands:** Built with `Spectre.Console.Cli`, the application switches to CLI mode when passed `cli` or any command-line arguments:
-  - `list`: View installed mods locally.
+- **CLI Commands & Mod Updater:** Built with `Spectre.Console.Cli`, the application switches to CLI mode when passed `cli` or any command-line arguments, supporting `table`, `json`, and `csv` output formats and distinct exit codes (`--fail-on <incompatible|outdated>`, `-t|--type <all|server|client>`):
+  - `update`: Downloads, verifies magic bytes (`.zip`, `.7z`, `.rar`), normalizes archive directory layouts across server (`user/mods`) and client (`BepInEx/plugins`) roots, creates pre-update backups, preserves user configuration files by writing changed upstream defaults to `<filename>.new` with added-key diffs, and re-scans disk to verify installation.
+  - `rollback`: Lists or restores pre-update mod backup archives (retaining up to 3 backups per mod in `<AppData>/backups`).
+  - `list`: View installed mods locally without network requests.
   - `ignore`: Manage the ignore list manually (`list`, `add`, `remove`).
   - `clean`: Clear local caches, confirmed matches, ignored updates, and overrides.
   - `diag`: Zip and export application logs for debugging.

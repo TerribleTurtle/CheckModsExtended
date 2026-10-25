@@ -16,6 +16,7 @@ For a detailed list of architectural changes and features introduced in this for
 - **Forge API Integration**: Verifies mods against the official SPT Forge database
 - **Version Compatibility**: Checks installed mod versions against SPT version requirements
 - **Update Detection**: Identifies mods with available updates and provides download links
+- **Mod Updating & Rollback**: Downloads, verifies, backs up, and installs mod updates from `.zip`, `.7z`, and `.rar` archives while preserving existing user configuration files (`.new` files and added-key diffs) and retaining up to 3 rollback backups per mod
 - **Dependency Analysis**: Builds dependency trees, identifies missing dependencies, and detects conflicts
 - **Installation Checks**: Detects mods installed in the wrong folder, reports them in the CLI and Web Manager GUI, and excludes them from the rest of the run
 - **Mod Match Confirmation**: Confirm or reject fuzzy Forge API mod matches via the Web Manager or interactive CLI, with confirmed matches saved locally and enriched immediately
@@ -207,6 +208,7 @@ CheckModsExtended keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows
 - **Ignored updates**: `ignored-updates.json` (within the app data directory)
 - **Confirmed matches**: `confirmed-matches.json` (within the app data directory)
 - **Scan cache**: `scan_cache.json` (within the app data directory)
+- **Mod backups**: `backups\` (within the app data directory; retains up to 3 `.zip` backup archives per mod)
 - **User configuration**: `appsettings.user.json` (within the app data directory)
 
 > **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTP GET request to that URL to fetch suppressed updates. You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
