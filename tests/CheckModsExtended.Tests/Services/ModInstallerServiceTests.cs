@@ -646,6 +646,157 @@ public sealed class ModInstallerServiceTests : IDisposable
         Assert.False(result.AuthorUnbumpedVersionWarning);
     }
 
+    [Fact]
+    public async Task InstallModUpdateAsync_Spt41RuntimeSplitLayout_DryRunAndFullMutationWithPatchersAndRollback_Succeeds()
+    {
+        var gameRoot = Path.Combine(_testRoot, "SPTnewer");
+        var sptRuntime = Path.Combine(gameRoot, "SPT_Runtime");
+        var serverModDir = Path.Combine(sptRuntime, "user", "mods", "HybridMod");
+        var serverConfigDir = Path.Combine(serverModDir, "config");
+        var pluginsDir = Path.Combine(gameRoot, "BepInEx", "plugins");
+        var patchersDir = Path.Combine(gameRoot, "BepInEx", "patchers");
+        var modPatcherDir = Path.Combine(patchersDir, "HybridMod");
+        var clientConfigDir = Path.Combine(gameRoot, "BepInEx", "config");
+
+        Directory.CreateDirectory(serverConfigDir);
+        Directory.CreateDirectory(pluginsDir);
+        Directory.CreateDirectory(modPatcherDir);
+        Directory.CreateDirectory(clientConfigDir);
+
+        await File.WriteAllTextAsync(Path.Combine(gameRoot, "EscapeFromTarkov.exe"), "eft");
+        await File.WriteAllTextAsync(Path.Combine(sptRuntime, "SPT.Server.exe"), "spt-4.1.6");
+        await File.WriteAllTextAsync(Path.Combine(patchersDir, "spt-prepatch.dll"), "core-prepatch");
+
+        var serverDllPath = Path.Combine(serverModDir, "HybridMod.Server.dll");
+        var oldServerDataPath = Path.Combine(serverModDir, "old_data.json");
+        var serverConfigPath = Path.Combine(serverConfigDir, "config.json");
+        var looseClientDllPath = Path.Combine(pluginsDir, "HybridMod.dll");
+        var modPatcherDllPath = Path.Combine(modPatcherDir, "HybridMod.Prepatch.dll");
+        var oldPatcherHelperPath = Path.Combine(modPatcherDir, "old_patcher_helper.dll");
+        var clientCfgPath = Path.Combine(clientConfigDir, "com.author.hybridmod.cfg");
+
+        await File.WriteAllTextAsync(serverDllPath, "server-v1.0.0");
+        await File.WriteAllTextAsync(oldServerDataPath, "{\"legacy\":true}");
+        await File.WriteAllTextAsync(serverConfigPath, "{\"ExistingKey\":1}");
+        await File.WriteAllTextAsync(looseClientDllPath, "client-v1.0.0-loose");
+        await File.WriteAllTextAsync(modPatcherDllPath, "patcher-v1.0.0");
+        await File.WriteAllTextAsync(oldPatcherHelperPath, "old-helper-v1.0.0");
+        await File.WriteAllTextAsync(clientCfgPath, "[General]\nEnabled = true\n");
+
+        var zipPath = CreateZipArchive(
+            Path.Combine(_testRoot, "HybridMod-v2.0.0.zip"),
+            new Dictionary<string, string>
+            {
+                ["README.md"] = "Install instructions",
+                ["HybridMod-v2.0.0/SPT_Runtime/user/mods/HybridMod/HybridMod.Server.dll"] = "server-v2.0.0",
+                ["HybridMod-v2.0.0/SPT_Runtime/user/mods/HybridMod/config/config.json"] =
+                    "{\"ExistingKey\":1,\"Enable41Mode\":true}",
+                ["HybridMod-v2.0.0/BepInEx/plugins/HybridMod/HybridMod.dll"] = "client-v2.0.0-subfolder",
+                ["HybridMod-v2.0.0/BepInEx/patchers/HybridMod/HybridMod.Prepatch.dll"] = "patcher-v2.0.0",
+                ["HybridMod-v2.0.0/BepInEx/config/com.author.hybridmod.cfg"] =
+                    "[General]\nEnabled = true\n[Spt41]\nNewToggle = false\n",
+            }
+        );
+
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.author.hybridmod",
+                FilePath = serverDllPath,
+                PairedComponentPath = looseClientDllPath,
+                IsServerMod = true,
+                LocalName = "HybridMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiModId = 777, ApiName = "HybridMod" },
+            Update = new ModUpdateState
+            {
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://hub.sp-tarkov.com/files/download/HybridMod.zip",
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+            },
+        };
+
+        var downloader = new FakeModArchiveDownloader(zipPath);
+        var realBackupService = new ModBackupService(
+            _appPathsOptions,
+            new FileSystem(),
+            NullLogger<ModBackupService>.Instance
+        );
+        var scannerService = new FakeModScannerService();
+        scannerService.ScannedMods.Add(
+            mod with
+            {
+                Local = mod.Local with
+                {
+                    LocalVersion = "2.0.0.0",
+                    PairedComponentPath = Path.Combine(pluginsDir, "HybridMod", "HybridMod.dll"),
+                },
+            }
+        );
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            realBackupService,
+            scannerService,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        // 1. Dry-run verification on SPT 4.1 (SPT_Runtime)
+        var dryRunResult = await service.InstallModUpdateAsync(mod, sptRuntime, new ModInstallOptions(DryRun: true));
+        Assert.True(dryRunResult.Success);
+        Assert.Equal(2, dryRunResult.ConfigNotices.Count);
+        Assert.True(File.Exists(oldServerDataPath));
+        Assert.True(File.Exists(looseClientDllPath));
+        Assert.False(File.Exists(serverConfigPath + ".new"));
+        Assert.False(File.Exists(clientCfgPath + ".new"));
+
+        // 2. Full mutation update on SPT 4.1 (SPT_Runtime)
+        var installResult = await service.InstallModUpdateAsync(mod, sptRuntime, new ModInstallOptions(DryRun: false));
+        Assert.True(installResult.Success);
+        Assert.False(installResult.RolledBack);
+        Assert.False(installResult.AuthorUnbumpedVersionWarning);
+        Assert.NotNull(installResult.BackupPath);
+
+        Assert.Equal("server-v2.0.0", await File.ReadAllTextAsync(serverDllPath));
+        Assert.False(File.Exists(oldServerDataPath));
+        Assert.Equal("{\"ExistingKey\":1}", await File.ReadAllTextAsync(serverConfigPath));
+        Assert.True(File.Exists(serverConfigPath + ".new"));
+
+        var migratedClientDllPath = Path.Combine(pluginsDir, "HybridMod", "HybridMod.dll");
+        Assert.True(File.Exists(migratedClientDllPath));
+        Assert.Equal("client-v2.0.0-subfolder", await File.ReadAllTextAsync(migratedClientDllPath));
+        Assert.False(File.Exists(looseClientDllPath));
+
+        Assert.Equal("patcher-v2.0.0", await File.ReadAllTextAsync(modPatcherDllPath));
+        Assert.False(File.Exists(oldPatcherHelperPath));
+        Assert.Equal("core-prepatch", await File.ReadAllTextAsync(Path.Combine(patchersDir, "spt-prepatch.dll")));
+
+        Assert.Equal("[General]\nEnabled = true\n", await File.ReadAllTextAsync(clientCfgPath));
+        Assert.True(File.Exists(clientCfgPath + ".new"));
+        Assert.False(File.Exists(Path.Combine(sptRuntime, "README.md")));
+        Assert.False(File.Exists(Path.Combine(gameRoot, "README.md")));
+
+        // 3. Full rollback restore on SPT 4.1 (SPT_Runtime)
+        var backups = await realBackupService.GetBackupsAsync("777");
+        Assert.Single(backups);
+        var restoreResult = await realBackupService.RestoreBackupAsync(backups[0], sptRuntime);
+        Assert.True(restoreResult.IsT0);
+
+        Assert.Equal("server-v1.0.0", await File.ReadAllTextAsync(serverDllPath));
+        Assert.True(File.Exists(oldServerDataPath));
+        Assert.True(File.Exists(looseClientDllPath));
+        Assert.Equal("client-v1.0.0-loose", await File.ReadAllTextAsync(looseClientDllPath));
+        Assert.False(Directory.Exists(Path.Combine(pluginsDir, "HybridMod")));
+        Assert.Equal("patcher-v1.0.0", await File.ReadAllTextAsync(modPatcherDllPath));
+        Assert.True(File.Exists(oldPatcherHelperPath));
+    }
+
     #region Hand-crafted Test Fakes
 
     private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null) : IModArchiveDownloader

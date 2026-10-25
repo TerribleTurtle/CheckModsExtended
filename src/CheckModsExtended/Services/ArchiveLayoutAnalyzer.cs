@@ -484,6 +484,9 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         var pluginsRoot =
             Path.GetFullPath(Path.Combine(clientRoot, "BepInEx", "plugins"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var patchersRoot =
+            Path.GetFullPath(Path.Combine(clientRoot, "BepInEx", "patchers"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
         bool allowServer = !string.Equals(componentFilter, "client", StringComparison.OrdinalIgnoreCase);
         bool allowClient = !string.Equals(componentFilter, "server", StringComparison.OrdinalIgnoreCase);
@@ -517,6 +520,20 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 if (segments.Length > 1 && !string.IsNullOrWhiteSpace(segments[0]))
                 {
                     cleanDirs.Add(Path.Combine(clientRoot, "BepInEx", "plugins", segments[0]));
+                }
+            }
+
+            if (
+                allowClient
+                && !action.IsServerComponent
+                && targetFull.StartsWith(patchersRoot, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                var rel = targetFull.Substring(patchersRoot.Length);
+                var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (segments.Length > 1 && !string.IsNullOrWhiteSpace(segments[0]))
+                {
+                    cleanDirs.Add(Path.Combine(clientRoot, "BepInEx", "patchers", segments[0]));
                 }
             }
         }

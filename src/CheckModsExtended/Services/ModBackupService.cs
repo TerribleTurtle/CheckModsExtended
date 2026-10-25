@@ -353,6 +353,9 @@ public sealed class ModBackupService(
         var clientPluginsRoot =
             Path.GetFullPath(Path.Combine(clientRoot, "BepInEx", "plugins"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var clientPatchersRoot =
+            Path.GetFullPath(Path.Combine(clientRoot, "BepInEx", "patchers"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
         foreach (var relPath in backup.BackedUpRelativePaths)
         {
@@ -391,6 +394,15 @@ public sealed class ModBackupService(
                             dedicatedDirs.Add(migratedSubdir);
                         }
                     }
+                }
+            }
+            else if (fullBackedUpPath.StartsWith(clientPatchersRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                var subRel = fullBackedUpPath.Substring(clientPatchersRoot.Length);
+                var segments = subRel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
+                {
+                    dedicatedDirs.Add(Path.Combine(clientRoot, "BepInEx", "patchers", segments[0]));
                 }
             }
         }
