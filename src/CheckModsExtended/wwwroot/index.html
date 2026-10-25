@@ -69,8 +69,11 @@
 
             <!-- Primary Action Buttons in Header -->
             <div class="header-controls">
-                <button class="btn-primary" @click="handleScan()" :disabled="ui.scanning" :class="{'is-loading': ui.scanning}">
+                <button class="btn-primary" @click="handleScan()" :disabled="ui.scanning" :class="{'is-loading': ui.scanning}" title="Scan local mods and check SPT Forge for updates">
                     <span x-text="ui.scanning ? 'SCANNING…' : 'RESCAN MODS'"></span>
+                </button>
+                <button class="btn-secondary" @click="handleLocalScan()" :disabled="ui.scanning" title="Scan local mods offline without querying SPT Forge">
+                    <span>LOCAL SCAN</span>
                 </button>
                 <button class="btn-secondary" @click="previewAllSafeUpdates()" :disabled="ui.scanning || updatesAvailable.length === 0" title="Preview and update verified safe mods">
                     <span>UPDATE SAFE MODS</span>
@@ -326,6 +329,7 @@
                                                 <button class="btn-icon-action btn-action-preview" x-show="mod.status === 'UpdateAvailable' && !mod.isIgnored" @click="previewUpdate(mod)" title="Preview update dry-run">👁️</button>
                                                 <button class="btn-icon-action" x-show="mod.localDirectory" @click="openLocalFolder(mod)" title="Open local folder">📂</button>
                                                 <button class="btn-icon-action" x-show="mod.modUrl || mod.downloadUrl" @click="openForgeUrl(mod)" title="Open Forge page">🌐</button>
+                                                <button class="btn-icon-action" x-show="mod.sourceCodeUrl && !mod.modUrl && !mod.downloadUrl" @click="openSourceUrl(mod)" title="Open source repository">💻</button>
                                             </div>
                                         </td>
                                     </tr>
@@ -365,7 +369,7 @@
                             </button>
                             <button type="button" role="tab" class="inspector-tab" :class="{'active': ui.inspectorTab === 'dependencies'}" @click="setInspectorTab('dependencies')">
                                 Dependencies
-                                <span class="tab-badge" x-show="selectedMod && ((selectedMod.addedDependencies && selectedMod.addedDependencies.length) || (selectedMod.blockingMods && selectedMod.blockingMods.length))" x-text="((selectedMod?.addedDependencies?.length || 0) + (selectedMod?.blockingMods?.length || 0))"></span>
+                                <span class="tab-badge" x-show="selectedMod && ((selectedMod.addedDependencies && selectedMod.addedDependencies.length) || (selectedMod.blockingMods && selectedMod.blockingMods.length) || (selectedMod.removedDependencies && selectedMod.removedDependencies.length))" x-text="((selectedMod?.addedDependencies?.length || 0) + (selectedMod?.blockingMods?.length || 0) + (selectedMod?.removedDependencies?.length || 0))"></span>
                             </button>
                             <button type="button" role="tab" class="inspector-tab" :class="{'active': ui.inspectorTab === 'updater'}" @click="setInspectorTab('updater')">
                                 Updater
@@ -434,6 +438,24 @@
                                 </div>
                             </template>
 
+                            <template x-if="selectedMod && selectedMod.isDuplicate">
+                                <div class="alert-box alert-warning">
+                                    <h3 class="text-warning">Duplicate Mod Detected</h3>
+                                    <p class="text-xs">Multiple copies of this mod or GUID were found on disk. Remove duplicate installations to prevent load order conflicts.</p>
+                                </div>
+                            </template>
+
+                            <template x-if="selectedMod && selectedMod.loadWarnings && selectedMod.loadWarnings.length > 0">
+                                <div class="alert-box alert-warning">
+                                    <h3 class="text-warning">Mod Load Warnings</h3>
+                                    <ul class="text-xs text-secondary pl-3 m-0">
+                                        <template x-for="(warn, wIdx) in selectedMod.loadWarnings" :key="wIdx">
+                                            <li x-text="warn"></li>
+                                        </template>
+                                    </ul>
+                                </div>
+                            </template>
+
                             <!-- Metadata Grid -->
                             <div class="mb-3">
                                 <div class="detail-section-title">Mod Details</div>
@@ -448,6 +470,10 @@
                                     <span x-text="selectedMod?.isPaired ? 'Server & Client' : (selectedMod?.isServerMod ? 'Server' : 'Client')"></span>
                                     <span>Target SPT</span>
                                     <span x-text="selectedMod?.localSptVersion || meta.sptVersion || '—'"></span>
+                                    <span>Forge ID</span>
+                                    <span class="font-mono text-2xs" x-text="selectedMod?.id ? '#' + selectedMod.id : 'Unlinked'"></span>
+                                    <span>GUID</span>
+                                    <span class="font-mono text-2xs" x-text="selectedMod?.localGuid || '—'"></span>
                                     <span>Directory</span>
                                     <span class="text-2xs" x-text="selectedMod?.localDirectory || '—'"></span>
                                 </div>
@@ -463,6 +489,7 @@
                                 </template>
                                 <button class="btn-secondary text-xs" x-show="selectedMod?.localDirectory" @click="openLocalFolder(selectedMod)">Open Folder</button>
                                 <button class="btn-secondary text-xs" x-show="selectedMod?.modUrl || selectedMod?.downloadUrl" @click="openForgeUrl(selectedMod)">Forge Page</button>
+                                <button class="btn-secondary text-xs" x-show="selectedMod?.sourceCodeUrl" @click="openSourceUrl(selectedMod)">Source Repo</button>
                                 <template x-if="selectedMod?.status === 'UpdateAvailable' && !selectedMod?.isIgnored">
                                     <button class="btn-secondary text-xs" @click="ignoreMod(selectedMod.id, selectedMod.localVersion, selectedMod.latestVersion, $event)">Ignore</button>
                                 </template>
@@ -483,10 +510,20 @@
                                     <template x-for="dep in selectedMod.addedDependencies" :key="dep.slug || dep.modId">
                                         <div class="backup-item-card">
                                             <div class="flex flex-col">
-                                                <div class="font-semibold text-xs text-primary" x-text="dep.name || dep.slug"></div>
-                                                <div class="text-2xs text-muted" x-text="`Requires v${dep.recommendedVersion}`"></div>
+                                                <div class="flex items-center gap-xs">
+                                                    <span class="font-semibold text-xs text-primary" x-text="dep.name || dep.slug"></span>
+                                                    <template x-if="dep.conflict">
+                                                        <span class="badge badge-error text-2xs">CONFLICT</span>
+                                                    </template>
+                                                </div>
+                                                <div class="text-2xs text-muted" x-text="dep.installedVersion ? `Installed: v${dep.installedVersion} → Required: v${dep.recommendedVersion}` : `Requires v${dep.recommendedVersion}`"></div>
                                             </div>
-                                            <span class="badge" :class="dep.installState === 'NotInstalled' ? 'badge-error' : (dep.installState === 'InstalledOutdated' ? 'badge-warning' : 'badge-success')" x-text="dep.installState === 'NotInstalled' ? 'MISSING' : (dep.installState === 'InstalledOutdated' ? 'OUTDATED' : 'SATISFIED')"></span>
+                                            <div class="flex items-center gap-xs">
+                                                <template x-if="dep.downloadLink">
+                                                    <button class="btn-secondary text-2xs" @click="window.open(dep.downloadLink, '_blank', 'noopener,noreferrer')">View</button>
+                                                </template>
+                                                <span class="badge" :class="dep.installState === 'NotInstalled' ? 'badge-error' : (dep.installState === 'InstalledOutdated' ? 'badge-warning' : 'badge-success')" x-text="dep.installState === 'NotInstalled' ? 'MISSING' : (dep.installState === 'InstalledOutdated' ? 'OUTDATED' : 'SATISFIED')"></span>
+                                            </div>
                                         </div>
                                     </template>
                                 </div>
@@ -498,6 +535,17 @@
                                     <ul class="text-xs text-secondary pl-3">
                                         <template x-for="b in selectedMod.blockingMods" :key="b.modId">
                                             <li x-text="`${b.name} (${b.constraint})`"></li>
+                                        </template>
+                                    </ul>
+                                </div>
+                            </template>
+
+                            <template x-if="selectedMod?.removedDependencies && selectedMod.removedDependencies.length > 0">
+                                <div class="mt-3">
+                                    <div class="detail-section-title text-muted">Removed Dependencies</div>
+                                    <ul class="text-xs text-muted pl-3">
+                                        <template x-for="rem in selectedMod.removedDependencies" :key="rem.slug || rem.modId">
+                                            <li x-text="`${rem.name || rem.slug} (no longer required)`"></li>
                                         </template>
                                     </ul>
                                 </div>
@@ -519,7 +567,7 @@
                             <!-- Install Option Controls -->
                             <div class="mb-3">
                                 <label class="form-label" for="inspector-component-filter">Component Filter</label>
-                                <select id="inspector-component-filter" x-model="updater.componentFilter" class="form-input w-full text-xs mb-2">
+                                <select id="inspector-component-filter" x-model="updater.componentFilter" @change="refreshPlannedUpdates()" class="form-input w-full text-xs mb-2">
                                     <option value="all">All Components (Server &amp; Client)</option>
                                     <option value="server">Server Only</option>
                                     <option value="client">Client Only</option>
@@ -641,7 +689,14 @@
                                 </div>
                             </template>
 
-                            <template x-if="!(updater.planResults || []).some(r => (r.modName === (selectedMod?.name || selectedMod?.localName) || (selectedMod?.id && r.apiModId === selectedMod?.id))) && !(updater.installResults || []).some(r => (r.modName === (selectedMod?.name || selectedMod?.localName) || (selectedMod?.id && r.apiModId === selectedMod?.id)))">
+                            <template x-if="updater.planning">
+                                <div class="flex items-center gap-xs p-2 text-muted text-xs">
+                                    <div class="spinner-sm"></div>
+                                    <span>Analyzing archive &amp; computing dry-run file plan…</span>
+                                </div>
+                            </template>
+
+                            <template x-if="!updater.planning && !(updater.planResults || []).some(r => (r.modName === (selectedMod?.name || selectedMod?.localName) || (selectedMod?.id && r.apiModId === selectedMod?.id))) && !(updater.installResults || []).some(r => (r.modName === (selectedMod?.name || selectedMod?.localName) || (selectedMod?.id && r.apiModId === selectedMod?.id)))">
                                 <p class="text-muted text-xs">Click "Dry Run Preview" to extract the archive and inspect file changes before installing.</p>
                             </template>
                         </div>
@@ -689,7 +744,7 @@
                     <div class="font-semibold text-xs text-primary mb-2">Installation Options</div>
                     <div class="grid gap-xs mb-2">
                         <label class="form-label" for="batch-component-filter">Component Filter</label>
-                        <select id="batch-component-filter" x-model="updater.componentFilter" class="form-input w-full text-xs">
+                        <select id="batch-component-filter" x-model="updater.componentFilter" @change="refreshPlannedUpdates()" class="form-input w-full text-xs">
                             <option value="all">All Components (Server &amp; Client)</option>
                             <option value="server">Server Only</option>
                             <option value="client">Client Only</option>
@@ -746,7 +801,13 @@
                 </template>
 
                 <!-- Planned Mod Updates List -->
-                <template x-if="!updater.planResults || updater.planResults.length === 0">
+                <template x-if="updater.planning">
+                    <div class="flex items-center gap-xs p-2 text-muted text-xs">
+                        <div class="spinner-sm"></div>
+                        <span>Analyzing archive &amp; computing dry-run file plan…</span>
+                    </div>
+                </template>
+                <template x-if="!updater.planning && (!updater.planResults || updater.planResults.length === 0)">
                     <p class="text-muted text-xs">No update plans currently generated.</p>
                 </template>
                 <template x-for="res in (updater.planResults || [])" :key="res.modName">
@@ -815,7 +876,7 @@
             </div>
             <div class="modal-footer">
                 <button class="btn-secondary" @click="closeUpdateModal()">Close</button>
-                <button class="btn-primary" @click="installModUpdates()" :disabled="!updater.planResults || updater.planResults.length === 0 || updater.installing" :class="{'is-loading': updater.installing}">
+                <button class="btn-primary" @click="installPlannedUpdates()" :disabled="!updater.planResults || updater.planResults.length === 0 || updater.installing" :class="{'is-loading': updater.installing}">
                     <span x-text="updater.installing ? 'Installing…' : 'Install Updates'"></span>
                 </button>
             </div>
@@ -921,18 +982,32 @@
                 <button class="btn-close-detail" @click="closeModals()">&times;</button>
             </div>
             <div class="modal-body">
+                <div class="flex items-center justify-between gap-xs mb-3 flex-wrap">
+                    <div class="scope-toggle-group" role="group" aria-label="Filter Ignored Updates by Source">
+                        <button type="button" class="btn-scope-toggle" :class="{'active': (ui.ignoreSourceFilter || 'all') === 'all'}" @click="ui.ignoreSourceFilter = 'all'">All</button>
+                        <button type="button" class="btn-scope-toggle" :class="{'active': ui.ignoreSourceFilter === 'user'}" @click="ui.ignoreSourceFilter = 'user'">User</button>
+                        <button type="button" class="btn-scope-toggle" :class="{'active': ui.ignoreSourceFilter === 'community'}" @click="ui.ignoreSourceFilter = 'community'">Community</button>
+                    </div>
+                    <input type="text" x-model="ui.ignoreSearch" class="form-input text-xs" style="min-width: 180px;" placeholder="Filter ignored mods...">
+                </div>
                 <template x-if="ui.loadingIgnores">
                     <div class="flex justify-center p-20"><div class="spinner-sm"></div><span class="ml-2 text-muted text-xs">Loading…</span></div>
                 </template>
-                <template x-if="!ui.loadingIgnores && ignores.length === 0">
+                <template x-if="!ui.loadingIgnores && filteredIgnores.length === 0">
                     <p class="text-muted text-xs">No mods are currently ignored.</p>
                 </template>
-                <template x-if="!ui.loadingIgnores && ignores.length > 0">
+                <template x-if="!ui.loadingIgnores && filteredIgnores.length > 0">
                     <ul class="flex flex-col gap-xs p-0" style="list-style: none;">
-                        <template x-for="ig in ignores" :key="ig.apiModId || ig.id">
+                        <template x-for="ig in filteredIgnores" :key="ig.apiModId || ig.id">
                             <li class="backup-item-card">
-                                <span><strong x-text="ig.name || `Mod #${ig.apiModId || ig.id}`"></strong> <span x-text="`(v${ig.localVersion} → v${ig.ignoredLatestVersion || '?'})`"></span></span>
-                                <button class="btn-secondary text-xs" @click="unignoreMod(ig.apiModId || ig.id, $event, true)">Remove</button>
+                                <div class="flex items-center gap-xs flex-wrap">
+                                    <strong x-text="ig.name || `Mod #${ig.apiModId || ig.id}`"></strong>
+                                    <span class="text-xs text-muted" x-text="`(v${ig.localVersion} → v${ig.ignoredLatestVersion || '?'})`"></span>
+                                    <span class="badge text-2xs" :class="ig.sourceLabel === 'Community' ? 'badge-info' : 'badge-neutral'" x-text="ig.sourceLabel || 'User'"></span>
+                                </div>
+                                <template x-if="(ig.sourceLabel || 'User') === 'User'">
+                                    <button class="btn-secondary text-xs" @click="unignoreMod(ig.apiModId || ig.id, $event, true)">Remove</button>
+                                </template>
                             </li>
                         </template>
                     </ul>

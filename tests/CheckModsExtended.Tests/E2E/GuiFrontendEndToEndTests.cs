@@ -432,6 +432,7 @@ public sealed class GuiFrontendEndToEndTests
                     var headerLabel in new[]
                     {
                         "RESCAN MODS",
+                        "LOCAL SCAN",
                         "UPDATE SAFE MODS",
                         "BACKUPS",
                         "IGNORED",
@@ -469,12 +470,19 @@ public sealed class GuiFrontendEndToEndTests
                 await themeToggle.ClickAsync();
                 Assert.Equal("dark", await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme"));
 
-                // Since there is no auto-scan on load, we manually click the scan button
+                // Verify Offline Local Scan (list command parity)
+                var localScanButton = page.Locator("button", new PageLocatorOptions { HasText = "LOCAL SCAN" });
+                await localScanButton.ClickAsync();
+                var toastContainer = page.Locator("#toast-container");
+                await toastContainer
+                    .Filter(new LocatorFilterOptions { HasText = "Local offline scan complete." })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Now click the full Forge scan button
                 var scanButton = page.Locator("button", new PageLocatorOptions { HasText = "RESCAN MODS" });
                 await scanButton.ClickAsync();
 
                 // Wait for the toast to indicate the manual scan finished
-                var toastContainer = page.Locator("#toast-container");
                 await toastContainer
                     .Filter(new LocatorFilterOptions { HasText = "Scan complete." })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -516,11 +524,14 @@ public sealed class GuiFrontendEndToEndTests
                 await modRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Scope toggles: Client hides Server mod FakeMod; Server shows FakeMod; All shows FakeMod
-                await page.Locator(".btn-scope-toggle", new PageLocatorOptions { HasText = "Client" }).ClickAsync();
+                await page.Locator(".mod-filter-bar .btn-scope-toggle", new PageLocatorOptions { HasText = "Client" })
+                    .ClickAsync();
                 await clearFiltersBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-                await page.Locator(".btn-scope-toggle", new PageLocatorOptions { HasText = "Server" }).ClickAsync();
+                await page.Locator(".mod-filter-bar .btn-scope-toggle", new PageLocatorOptions { HasText = "Server" })
+                    .ClickAsync();
                 await modRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-                await page.Locator(".btn-scope-toggle", new PageLocatorOptions { HasText = "All" }).ClickAsync();
+                await page.Locator(".mod-filter-bar .btn-scope-toggle", new PageLocatorOptions { HasText = "All" })
+                    .ClickAsync();
 
                 // '/' keyboard shortcut focuses search input
                 await page.Keyboard.PressAsync("/");
@@ -554,6 +565,17 @@ public sealed class GuiFrontendEndToEndTests
                     mainBox.X + mainBox.Width <= dockBox.X + 2,
                     "Split-view table and inspector must sit side-by-side without overlapping."
                 );
+
+                // Verify Forge ID and GUID metadata rows in Overview Tab
+                await inspectorDock
+                    .Locator("text='Forge ID'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await inspectorDock
+                    .Locator("text='#1'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await inspectorDock
+                    .Locator("text='GUID'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Verify Dependencies Tab renders cleanly
                 var depsTab = inspectorDock.Locator(
@@ -647,7 +669,7 @@ public sealed class GuiFrontendEndToEndTests
                     new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
                 );
 
-                // 12. Ignore Mod -> Global IGNORED Modal -> Unignore Mod
+                // 12. Ignore Mod -> Global IGNORED Modal -> Filter by Source -> Unignore Mod
                 await overviewTab.ClickAsync();
                 var ignoreBtn = inspectorDock.Locator(
                     "button:visible",
@@ -666,6 +688,12 @@ public sealed class GuiFrontendEndToEndTests
                 await ignoreModalHeading.WaitForAsync(
                     new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
                 );
+                var userSourceBtn = page.Locator(
+                    "[aria-label='Filter Ignored Updates by Source'] button",
+                    new PageLocatorOptions { HasText = "User" }
+                );
+                await userSourceBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await userSourceBtn.ClickAsync();
                 var removeIgnoreBtn = page.Locator(
                     "button:visible",
                     new PageLocatorOptions { HasText = "Remove" }

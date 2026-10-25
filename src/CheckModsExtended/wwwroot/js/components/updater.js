@@ -215,5 +215,32 @@ export const updaterMethods = {
             modIds: modIds.length > 0 ? modIds : null,
             modNames: modNames.length > 0 ? modNames : null
         });
+    },
+
+    async installPlannedUpdates() {
+        const plans = this.updater.planResults || [];
+        if (plans.length === 0) {
+            return await this.installModUpdates();
+        }
+        const modIds = plans.filter(p => p.apiModId && p.apiModId > 0).map(p => p.apiModId);
+        const modNames = plans.filter(p => !p.apiModId || p.apiModId <= 0).map(p => p.modName).filter(Boolean);
+        return await this.installModUpdates({
+            modIds: modIds.length > 0 ? modIds : null,
+            modNames: modNames.length > 0 ? modNames : null
+        });
+    },
+
+    async refreshPlannedUpdates() {
+        const plans = this.updater.planResults || [];
+        if (plans.length === 0) {
+            return await this.previewAllSafeUpdates();
+        }
+        const modIds = plans.filter(p => p.apiModId && p.apiModId > 0).map(p => p.apiModId);
+        const modNames = plans.filter(p => !p.apiModId || p.apiModId <= 0).map(p => p.modName).filter(Boolean);
+        return await this.planModUpdates({
+            modIds: modIds.length > 0 ? modIds : null,
+            modNames: modNames.length > 0 ? modNames : null,
+            openModal: true
+        });
     }
 };

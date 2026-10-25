@@ -147,6 +147,22 @@ export function createModManager() {
             }
         },
 
+        async handleLocalScan() {
+            if (this.ui.scanning) return;
+            this.ui.scanning = true;
+            this.ui.driftDetected = false;
+            try {
+                const localData = await ApiService.fetchLocalScan();
+                this.mods = (localData && (localData.mods || localData.Mods)) || [];
+                this.meta.lastScan = Date.now();
+                this.showToast(`Local offline scan complete. ${this.mods.length} mods loaded.`, 'success');
+            } catch (error) {
+                this.showToast(`Local scan failed: ${error.message}`, 'error');
+            } finally {
+                this.ui.scanning = false;
+            }
+        },
+
         startLoader() {
             subscribeScanProgress(this);
         },

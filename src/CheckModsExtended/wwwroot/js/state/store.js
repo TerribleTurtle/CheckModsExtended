@@ -54,7 +54,9 @@ export function createInitialState() {
             updateModalOpen: false,
             showPathSwitcher: false,
             discordReportMarkdown: '',
-            showDiscordModal: false
+            showDiscordModal: false,
+            ignoreSourceFilter: 'all',
+            ignoreSearch: ''
         },
         meta: {
             sptVersion: null,

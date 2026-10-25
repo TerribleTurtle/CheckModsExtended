@@ -31,11 +31,20 @@ export const inspectorMethods = {
     },
 
     openForgeUrl(mod) {
-        const target = (mod && (mod.modUrl || mod.downloadUrl)) || (this.selectedMod && (this.selectedMod.modUrl || this.selectedMod.downloadUrl));
+        const target = (mod && (mod.modUrl || mod.downloadUrl || mod.sourceCodeUrl)) || (this.selectedMod && (this.selectedMod.modUrl || this.selectedMod.downloadUrl || this.selectedMod.sourceCodeUrl));
         if (target) {
             this.systemOpen(target);
         } else {
-            this.showToast('No Forge URL available for this mod', 'warning');
+            this.showToast('No Forge or source URL available for this mod', 'warning');
+        }
+    },
+
+    openSourceUrl(mod) {
+        const target = (mod && mod.sourceCodeUrl) || (this.selectedMod && this.selectedMod.sourceCodeUrl);
+        if (target) {
+            this.systemOpen(target);
+        } else {
+            this.showToast('No source code URL available for this mod', 'warning');
         }
     },
 
@@ -197,10 +206,13 @@ export const inspectorMethods = {
             this.ignores = (list || []).map(ig => {
                 const modId = ig.apiModId || ig.id;
                 const matchedMod = this.mods.find(m => m.id === modId);
+                const rawSource = ig.source !== undefined ? ig.source : ig.Source;
+                const sourceLabel = (rawSource === 1 || rawSource === 'Remote' || rawSource === 'Community') ? 'Community' : 'User';
                 return {
                     ...ig,
                     id: modId,
                     apiModId: modId,
+                    sourceLabel,
                     name: ig.name || (matchedMod ? (matchedMod.name || matchedMod.localName) : `Mod #${modId}`)
                 };
             });
@@ -210,6 +222,21 @@ export const inspectorMethods = {
         } finally {
             this.ui.loadingIgnores = false;
         }
+    },
+
+    get filteredIgnores() {
+        const sourceFilter = (this.ui.ignoreSourceFilter || 'all').toLowerCase();
+        const query = (this.ui.ignoreSearch || '').trim().toLowerCase();
+        return (this.ignores || []).filter(ig => {
+            if (sourceFilter === 'user' && ig.sourceLabel !== 'User') return false;
+            if (sourceFilter === 'community' && ig.sourceLabel !== 'Community') return false;
+            if (query) {
+                const nameMatch = (ig.name || '').toLowerCase().includes(query);
+                const idMatch = String(ig.apiModId || ig.id || '').includes(query);
+                if (!nameMatch && !idMatch) return false;
+            }
+            return true;
+        });
     },
 
     getStatusClass(mod) {
