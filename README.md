@@ -217,7 +217,7 @@ CheckModsExtended keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows
 
 ### Supported Mod Formats
 - **Server Mods**: SPT mods with `AbstractModMetadata` (including `.dll` files in subdirectories) or `package.json` in `SPT/user/mods` (SPT 4.0) or `SPT_Runtime/user/mods` (SPT 4.1)
-- **Client Mods**: BepInEx plugins with `BepInPlugin` attribute in `BepInEx/plugins`
+- **Client Mods**: BepInEx plugins with `BepInPlugin` attribute in `BepInEx/plugins` (and companion preloader patchers in `BepInEx/patchers`)
 
 ## Issues & Feedback
 
