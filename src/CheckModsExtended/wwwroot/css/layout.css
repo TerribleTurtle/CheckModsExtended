@@ -510,17 +510,24 @@
 }
 
 .btn-confirm-accept {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     background: var(--status-success);
-    border-color: var(--status-success);
+    border: 1px solid var(--status-success);
     color: #fff;
     padding: var(--space-xs) var(--space-md);
     border-radius: var(--radius-sm);
     cursor: pointer;
     font-weight: 600;
     font-size: var(--text-xs);
+    transition: opacity 150ms ease;
 }
 
 .btn-confirm-reject {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     background: var(--bg-elevated);
     border: 1px solid var(--border-default);
     color: var(--text-secondary);
@@ -529,6 +536,18 @@
     cursor: pointer;
     font-weight: 600;
     font-size: var(--text-xs);
+    transition: opacity 150ms ease;
+}
+
+.btn-confirm-accept:disabled,
+.btn-confirm-reject:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+.btn-confirm-accept .spinner-sm {
+    border-color: rgba(255, 255, 255, 0.85);
+    border-right-color: transparent;
 }
 
 @keyframes fadeIn {

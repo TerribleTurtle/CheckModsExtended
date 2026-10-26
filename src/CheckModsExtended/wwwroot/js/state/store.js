@@ -35,6 +35,7 @@ export function createInitialState() {
             showCommunityListModal: false,
             showConfirmModal: false,
             isConfirming: false,
+            confirmingAction: null,
             loadingIgnores: false,
             loadingSettings: false,
             isScrolledToBottom: false,

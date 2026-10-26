@@ -406,9 +406,16 @@
                                         <div class="confidence-bar" :style="`width: ${selectedMod?.confidenceScore || 0}%; background: hsl(${(selectedMod?.confidenceScore || 0) * 1.2}, 80%, 55%);`"></div>
                                     </div>
                                     <div class="confirm-actions">
-                                        <button class="btn-confirm-accept" @click="confirmMatch(selectedMod, true)" :disabled="ui.isConfirming">✓ Confirm Match</button>
-                                        <button class="btn-confirm-reject" @click="confirmMatch(selectedMod, false)" :disabled="ui.isConfirming">✗ Reject Match</button>
+                                        <button class="btn-confirm-accept" @click="confirmMatch(selectedMod, true)" :disabled="ui.isConfirming">
+                                            <span x-show="ui.isConfirming && ui.confirmingAction === 'accept'" class="spinner-sm"></span>
+                                            <span x-text="(ui.isConfirming && ui.confirmingAction === 'accept') ? 'Verifying with Forge...' : '✓ Confirm Match'">✓ Confirm Match</span>
+                                        </button>
+                                        <button class="btn-confirm-reject" @click="confirmMatch(selectedMod, false)" :disabled="ui.isConfirming">
+                                            <span x-show="ui.isConfirming && ui.confirmingAction === 'reject'" class="spinner-sm"></span>
+                                            <span x-text="(ui.isConfirming && ui.confirmingAction === 'reject') ? 'Rejecting...' : '✗ Reject Match'">✗ Reject Match</span>
+                                        </button>
                                     </div>
+                                    <p x-show="ui.isConfirming" class="text-xs text-muted mt-2" x-text="ui.confirmingAction === 'accept' ? 'Saving match and checking Forge versions & dependencies...' : 'Updating mod status...'"></p>
                                 </div>
                             </template>
 
@@ -1016,9 +1023,16 @@
                     <div class="confidence-bar" :style="`width: ${confirmTarget?.confidenceScore || 0}%; background: hsl(${(confirmTarget?.confidenceScore || 0) * 1.2}, 80%, 55%);`"></div>
                 </div>
                 <div class="confirm-actions mt-3">
-                    <button class="btn-confirm-accept" @click="confirmMatch(confirmTarget, true)" :disabled="ui.isConfirming">✓ Yes, same mod</button>
-                    <button class="btn-confirm-reject" @click="confirmMatch(confirmTarget, false)" :disabled="ui.isConfirming">✗ Not a match</button>
+                    <button class="btn-confirm-accept" @click="confirmMatch(confirmTarget, true)" :disabled="ui.isConfirming">
+                        <span x-show="ui.isConfirming && ui.confirmingAction === 'accept'" class="spinner-sm"></span>
+                        <span x-text="(ui.isConfirming && ui.confirmingAction === 'accept') ? 'Verifying with Forge...' : '✓ Yes, same mod'">✓ Yes, same mod</span>
+                    </button>
+                    <button class="btn-confirm-reject" @click="confirmMatch(confirmTarget, false)" :disabled="ui.isConfirming">
+                        <span x-show="ui.isConfirming && ui.confirmingAction === 'reject'" class="spinner-sm"></span>
+                        <span x-text="(ui.isConfirming && ui.confirmingAction === 'reject') ? 'Rejecting...' : '✗ Not a match'">✗ Not a match</span>
+                    </button>
                 </div>
+                <p x-show="ui.isConfirming" class="text-xs text-muted mt-2" x-text="ui.confirmingAction === 'accept' ? 'Saving match and checking Forge versions & dependencies...' : 'Updating mod status...'"></p>
             </div>
         </div>
     </div>

@@ -174,7 +174,9 @@ public static class WebEndpoints
 
                     if (sptInstall != null && !string.IsNullOrWhiteSpace(cache.Response?.SptVersion))
                     {
-                        var activeSptVer = await sptInstall.GetAndValidateSptVersionAsync(activePath, token);
+                        var activeSptVer =
+                            pendingScanState?.SptVersion
+                            ?? await sptInstall.GetAndValidateSptVersionAsync(activePath, token);
                         if (
                             activeSptVer != null
                             && !SemVer.AreVersionsEquivalent(activeSptVer.ToString(), cache.Response.SptVersion)

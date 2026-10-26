@@ -54,24 +54,29 @@ export const inspectorMethods = {
 
     async confirmMatch(mod, accept) {
         this.ui.isConfirming = true;
+        this.ui.confirmingAction = accept ? 'accept' : 'reject';
         try {
             const updatedDto = await ApiService.confirmModMatch(mod.localGuid, accept);
             const idx = this.mods.findIndex(m => m.localGuid ? m.localGuid === mod.localGuid : m.localName === mod.localName);
             if (idx >= 0) {
                 this.mods.splice(idx, 1, updatedDto);
             }
+            this.selectedMod = updatedDto;
+            this.closeModals();
+            this.updateFilteredMods();
+            this.showToast(accept ? `Confirmed: ${mod.name || mod.localName}` : `Rejected match for ${mod.localName}`, accept ? 'success' : 'info');
             if (accept) {
                 const cached = await ApiService.fetchCache();
-                if (cached?.response?.mods) this.mods = cached.response.mods;
+                if (cached?.response?.mods) {
+                    this.mods = cached.response.mods;
+                    this.updateFilteredMods();
+                }
             }
-            this.closeModals();
-            this.selectedMod = updatedDto;
-            this.showToast(accept ? `Confirmed: ${mod.name || mod.localName}` : `Rejected match for ${mod.localName}`, accept ? 'success' : 'info');
-            this.updateFilteredMods();
         } catch (err) {
             this.showToast(`Confirmation failed: ${err.message}`, 'error');
         } finally {
             this.ui.isConfirming = false;
+            this.ui.confirmingAction = null;
         }
     },
 
