@@ -554,6 +554,92 @@ public sealed class ConfirmEndpointTests
         catch (System.OperationCanceledException) { }
     }
 
+    [Fact]
+    public async Task Confirm_accept_succeeds_when_hydrated_from_warm_cache()
+    {
+        var guid = "com.umbigopreto.facetheknightmaskfix";
+        var apiModId = 2685;
+        var pendingState = new PendingScanState();
+        var sptVersion = new SemanticVersioning.Version(4, 0, 13);
+
+        var conf = CreateTestConfirmation(guid, apiModId);
+        var cachedDto = conf.OriginalMod.ToDto([conf]);
+
+        var cacheService = new FakeScanCacheService();
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(DateTimeOffset.UtcNow, null, new ScanResponse([cachedDto], null, "4.0.13", 1))
+        );
+
+        var confirmedStore = new FakeConfirmedMatchStore();
+        var launcher = new TestBrowserLauncher();
+        var enrichmentService = new FakeModEnrichmentService
+        {
+            EnrichedModsToReturn =
+            [
+                new Mod
+                {
+                    Local = new LocalModIdentity
+                    {
+                        Guid = guid,
+                        LocalName = "Face the Knight - Mask Fix",
+                        FilePath = "",
+                        IsServerMod = true,
+                        LocalAuthor = "Flex Wayne",
+                        LocalVersion = "2.0.0",
+                    },
+                    Api = new ForgeApiMetadata { ApiModId = apiModId, ApiName = "Knight Mask Fix (4.0+)" },
+                    Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, LatestVersion = "2.0.0" },
+                    Status = ModStatus.Verified,
+                },
+            ],
+        };
+        var updateOrchService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService { ValidatedVersion = sptVersion };
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        // Warm startup loads /api/cache, then user clicks "Yes, same mod" (/api/confirm)
+        var cacheResp = await client.GetAsync($"{url}/api/cache");
+        Assert.Equal(HttpStatusCode.OK, cacheResp.StatusCode);
+
+        var confirmResp = await client.PostAsJsonAsync($"{url}/api/confirm", new ConfirmMatchRequest(guid, true));
+        Assert.Equal(HttpStatusCode.OK, confirmResp.StatusCode);
+
+        var returnedModDto = await confirmResp.Content.ReadFromJsonAsync<ModDto>(
+            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModDto
+        );
+        Assert.NotNull(returnedModDto);
+        Assert.False(returnedModDto.NeedsConfirmation);
+        Assert.Equal(apiModId, returnedModDto.Id);
+        Assert.Equal("UpToDate", returnedModDto.Status);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
     private sealed class SpyCompatibilityValidationService(ICompatibilityValidationService inner)
         : ICompatibilityValidationService
     {

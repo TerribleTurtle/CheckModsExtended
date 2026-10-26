@@ -38,7 +38,12 @@ public static class ModExtensions
     /// <returns>A new <see cref="Mod"/> instance with NoMatch status.</returns>
     public static Mod MarkUnmatched(this Mod mod)
     {
-        return mod with { Status = ModStatus.NoMatch };
+        return mod with
+        {
+            Status = ModStatus.NoMatch,
+            Api = new ForgeApiMetadata { ApiSourceCodeUrl = mod.Api.ApiSourceCodeUrl },
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.Unknown },
+        };
     }
 
     /// <summary>

@@ -62,8 +62,14 @@ public static class ScanResponseMapper
     )
     {
         var confirmation = pendingConfirmations?.FirstOrDefault(c =>
-            c.OriginalMod.Local.Guid == m.Local.Guid
-            || (c.OriginalMod.Local.LocalName != null && c.OriginalMod.Local.LocalName == m.Local.LocalName)
+            (
+                !string.IsNullOrWhiteSpace(m.Local.Guid)
+                && string.Equals(c.OriginalMod.Local.Guid, m.Local.Guid, StringComparison.OrdinalIgnoreCase)
+            )
+            || (
+                c.OriginalMod.Local.LocalName != null
+                && string.Equals(c.OriginalMod.Local.LocalName, m.Local.LocalName, StringComparison.OrdinalIgnoreCase)
+            )
         );
 
         return new ModDto(
@@ -176,5 +182,35 @@ public static class ScanResponseMapper
             IsDuplicate = dto.IsDuplicate,
             LoadWarnings = dto.LoadWarnings ?? [],
         };
+    }
+
+    public static PendingConfirmation? ToPendingConfirmation(this ModDto dto, Mod? domainMod = null)
+    {
+        if (!dto.NeedsConfirmation || dto.CandidateApiModId is not > 0)
+        {
+            return null;
+        }
+
+        var mod = domainMod ?? dto.ToDomain();
+        var apiMatch = new ModSearchResult(
+            Id: dto.CandidateApiModId.Value,
+            HubId: null,
+            Name: dto.CandidateApiName ?? dto.Name,
+            Slug: dto.CandidateApiSlug ?? string.Empty,
+            Teaser: null,
+            Thumbnail: null,
+            Downloads: 0,
+            SourceCodeLinks: !string.IsNullOrWhiteSpace(dto.SourceCodeUrl)
+                ? [new SourceCodeLink(dto.SourceCodeUrl, null)]
+                : null,
+            DetailUrl: dto.ModUrl,
+            Owner: !string.IsNullOrWhiteSpace(dto.CandidateApiAuthor)
+                ? new ModAuthor(0, dto.CandidateApiAuthor, null)
+                : null,
+            Versions: null,
+            Guid: dto.LocalGuid
+        );
+
+        return new PendingConfirmation(OriginalMod: mod, ApiMatch: apiMatch, ConfidenceScore: dto.ConfidenceScore ?? 0);
     }
 }

@@ -186,21 +186,52 @@ public static class WebEndpoints
                 }
             }
 
-            if (pendingScanState != null && pendingScanState.Mods.Count == 0 && cache.Response?.Mods is { Count: > 0 })
+            if (
+                pendingScanState != null
+                && (pendingScanState.Mods.Count == 0 || pendingScanState.PendingConfirmations.Count == 0)
+                && cache.Response?.Mods is { Count: > 0 }
+            )
             {
-                SemanticVersioning.Version? sptVersion = null;
-                if (!string.IsNullOrWhiteSpace(cache.Response.SptVersion))
-                {
-                    _ = SemanticVersioning.Version.TryParse(cache.Response.SptVersion, out sptVersion);
-                }
-
-                var hydrated = cache.Response.Mods.Select(dto => dto.ToDomain()).ToList();
-                pendingScanState.UpdateState(hydrated, [], sptVersion);
+                HydratePendingStateFromCacheRecord(cache, pendingScanState);
             }
 
             return Results.Ok(cache);
         }
         return Results.NotFound(new ErrorResponse("No cache available"));
+    }
+
+    private static void HydratePendingStateFromCacheRecord(ScanCacheRecord cache, IPendingScanState pendingScanState)
+    {
+        if (cache.Response?.Mods is not { Count: > 0 })
+        {
+            return;
+        }
+
+        SemanticVersioning.Version? sptVersion = null;
+        if (!string.IsNullOrWhiteSpace(cache.Response.SptVersion))
+        {
+            _ = SemanticVersioning.Version.TryParse(cache.Response.SptVersion, out sptVersion);
+        }
+
+        var hydratedMods = new List<Mod>(cache.Response.Mods.Count);
+        var hydratedConfirmations = new List<PendingConfirmation>();
+        foreach (var dto in cache.Response.Mods)
+        {
+            var domainMod = dto.ToDomain();
+            hydratedMods.Add(domainMod);
+            var pendingConf = dto.ToPendingConfirmation(domainMod);
+            if (pendingConf != null)
+            {
+                hydratedConfirmations.Add(pendingConf);
+            }
+        }
+
+        pendingScanState.UpdateState(
+            pendingScanState.Mods.Count > 0 ? pendingScanState.Mods : hydratedMods,
+            hydratedConfirmations,
+            sptVersion ?? pendingScanState.SptVersion,
+            pendingScanState.MisplacedReport
+        );
     }
 
     private static async Task<IResult> GetLocalScanAsync(
@@ -272,6 +303,7 @@ public static class WebEndpoints
             }
 
             var cachedDtos = cacheMatches ? cached?.Response?.Mods : null;
+            var hydratedConfirmations = new List<PendingConfirmation>();
             var hydrated = mods.Select(m =>
                 {
                     var dto = cachedDtos?.FirstOrDefault(c =>
@@ -280,7 +312,7 @@ public static class WebEndpoints
                             && string.Equals(c.LocalGuid, m.Local.Guid, StringComparison.OrdinalIgnoreCase)
                         ) || string.Equals(c.LocalName, m.Local.LocalName, StringComparison.OrdinalIgnoreCase)
                     );
-                    if (dto == null || dto.Id <= 0)
+                    if (dto == null || (dto.Id is null or <= 0 && !dto.NeedsConfirmation))
                     {
                         return m;
                     }
@@ -289,9 +321,9 @@ public static class WebEndpoints
                         ? us
                         : UpdateStatus.Unknown;
 
-                    return m with
+                    var hydratedMod = m with
                     {
-                        Status = ModStatus.Verified,
+                        Status = dto.NeedsConfirmation ? ModStatus.NeedsConfirmation : ModStatus.Verified,
                         Api = m.Api with
                         {
                             ApiModId = dto.Id,
@@ -301,7 +333,7 @@ public static class WebEndpoints
                         },
                         Update = m.Update with
                         {
-                            LatestVersion = dto.LatestVersion,
+                            LatestVersion = dto.LatestVersion == "Unknown" ? null : dto.LatestVersion,
                             DownloadLink =
                                 m.Update.UpdateStatus == UpdateStatus.Incompatible
                                 && !string.IsNullOrWhiteSpace(m.Update.DownloadLink)
@@ -314,6 +346,14 @@ public static class WebEndpoints
                             UpdateSuppressed = dto.IsIgnored,
                         },
                     };
+
+                    var pendingConf = dto.ToPendingConfirmation(hydratedMod);
+                    if (pendingConf != null)
+                    {
+                        hydratedConfirmations.Add(pendingConf);
+                    }
+
+                    return hydratedMod;
                 })
                 .ToList();
 
@@ -325,13 +365,15 @@ public static class WebEndpoints
 
             pendingScanState.UpdateState(
                 hydrated,
-                [],
+                hydratedConfirmations,
                 sptVersion: sptVersionForState,
                 misplacedReport: misplacedReport
             );
         }
 
-        return Results.Ok(new LocalScanResponse(mods.Select(m => m.ToDto()).ToList()));
+        return Results.Ok(
+            new LocalScanResponse(mods.Select(m => m.ToDto(pendingScanState?.PendingConfirmations)).ToList())
+        );
     }
 
     private static async Task<IResult> PostScanAsync(
@@ -452,7 +494,8 @@ public static class WebEndpoints
         [FromServices] IModDependencyService dependencyService,
         [FromServices] ISptInstallationService sptInstall,
         [FromServices] ICompatibilityValidationService compatibilityService,
-        CancellationToken token
+        [FromServices] IModSearchClient? modSearchClient = null,
+        CancellationToken token = default
     )
     {
         var req =
@@ -467,6 +510,16 @@ public static class WebEndpoints
         }
 
         if (!pendingState.TryGetConfirmation(req.LocalGuid, out var confirmation) || confirmation == null)
+        {
+            var cached = await cacheService.LoadCacheAsync(token);
+            if (cached?.Response?.Mods is { Count: > 0 })
+            {
+                HydratePendingStateFromCacheRecord(cached, pendingState);
+                pendingState.TryGetConfirmation(req.LocalGuid, out confirmation);
+            }
+        }
+
+        if (confirmation == null)
         {
             return Results.NotFound(new ErrorResponse("Pending confirmation not found"));
         }
@@ -488,7 +541,17 @@ public static class WebEndpoints
         if (req.Accept)
         {
             await confirmedStore.SaveConfirmationAsync(req.LocalGuid, confirmation.ApiMatch.Id, token);
-            mod = mod.WithApiMatch(confirmation.ApiMatch);
+            var apiMatch = confirmation.ApiMatch;
+            if (apiMatch.Versions is null && modSearchClient is not null && apiMatch.Id > 0)
+            {
+                var fullMatchResult = await modSearchClient.GetModByIdAsync(apiMatch.Id, token);
+                if (fullMatchResult.TryPickT0(out var fullMatch, out _))
+                {
+                    apiMatch = fullMatch;
+                }
+            }
+
+            mod = mod.WithApiMatch(apiMatch);
             pendingState.RemoveConfirmation(req.LocalGuid);
             pendingState.UpdateMod(mod);
 
