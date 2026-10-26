@@ -29,12 +29,13 @@ export const filterMethods = {
             if (this.filters.status && this.filters.status !== 'all') {
                 if (this.filters.status === 'ignored') return mod.isIgnored === true;
                 if (mod.isIgnored) return false;
+                const hasSptUpdate = mod.status === 'Incompatible' && Boolean(mod.compatibleVersion && mod.downloadUrl);
                 if (this.filters.status === 'ok') return mod.status === 'UpToDate' || mod.status === 'NewerInstalled';
                 if (this.filters.status === 'attention') return mod.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
                 if (this.filters.status === 'unknown') return !mod.needsConfirmation && ['Unknown', 'NoVersionsFound', 'Error'].includes(mod.status);
-                if (this.filters.status === 'updates' || this.filters.status === 'update') return mod.status === 'UpdateAvailable';
+                if (this.filters.status === 'updates' || this.filters.status === 'update') return mod.status === 'UpdateAvailable' || hasSptUpdate;
                 if (this.filters.status === 'blocked') return mod.status === 'UpdateBlocked';
-                if (this.filters.status === 'incompatible') return mod.status === 'Incompatible';
+                if (this.filters.status === 'incompatible') return mod.status === 'Incompatible' && !hasSptUpdate;
                 if (this.filters.status === 'confirm' || this.filters.status === 'needs-confirmation') return Boolean(mod.needsConfirmation);
             }
 
@@ -64,16 +65,21 @@ export const filterMethods = {
                 if (!a.isIgnored && b.isIgnored) return this.sort.direction === 'asc' ? -1 : 1;
                 const order = {
                     'UpdateAvailable': 0,
-                    'NeedsConfirmation': 1,
-                    'UpdateBlocked': 2,
-                    'Incompatible': 3,
-                    'Error': 4,
-                    'NoVersionsFound': 5,
-                    'NewerInstalled': 6,
-                    'UpToDate': 7,
-                    'Unknown': 8
+                    'SptUpdate': 1,
+                    'NeedsConfirmation': 2,
+                    'UpdateBlocked': 3,
+                    'Incompatible': 4,
+                    'Error': 5,
+                    'NoVersionsFound': 6,
+                    'NewerInstalled': 7,
+                    'UpToDate': 8,
+                    'Unknown': 9
                 };
-                const getOrder = (m) => m.needsConfirmation ? order['NeedsConfirmation'] : (order[m.status] !== undefined ? order[m.status] : 9);
+                const getOrder = (m) => {
+                    if (m.needsConfirmation) return order['NeedsConfirmation'];
+                    if (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl) return order['SptUpdate'];
+                    return order[m.status] !== undefined ? order[m.status] : 10;
+                };
                 valA = getOrder(a);
                 valB = getOrder(b);
             } else if (this.sort.column === 'version') {
@@ -234,7 +240,7 @@ export const filterMethods = {
     },
 
     get updatesAvailable() {
-        return this.activeMods.filter(m => m.status === 'UpdateAvailable');
+        return this.activeMods.filter(m => m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && Boolean(m.compatibleVersion && m.downloadUrl)));
     },
 
     get updatesBlocked() {
@@ -242,7 +248,7 @@ export const filterMethods = {
     },
 
     get incompatibleMods() {
-        return this.activeMods.filter(m => m.status === 'Incompatible');
+        return this.activeMods.filter(m => m.status === 'Incompatible' && !(m.compatibleVersion && m.downloadUrl));
     },
 
     get needsConfirmationMods() {

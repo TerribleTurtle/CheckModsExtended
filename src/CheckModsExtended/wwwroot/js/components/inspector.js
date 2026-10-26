@@ -335,7 +335,7 @@ export const inspectorMethods = {
         if (mod.isIgnored) return 'status-unknown';
         if (mod.status === 'UpToDate') return 'status-ok';
         if (mod.status === 'NewerInstalled') return 'status-newer';
-        if (mod.status === 'UpdateAvailable') return 'status-update';
+        if (this.canUpdateMod(mod)) return 'status-update';
         if (['UpdateBlocked', 'Incompatible', 'Error', 'NoVersionsFound'].includes(mod.status)) return 'status-blocked';
         return 'status-unknown';
     },
@@ -346,7 +346,7 @@ export const inspectorMethods = {
         if (mod.isIgnored) return 'status-pill-unknown';
         if (mod.status === 'UpToDate') return 'status-pill-ok';
         if (mod.status === 'NewerInstalled') return 'status-pill-newer';
-        if (mod.status === 'UpdateAvailable') return 'status-pill-update';
+        if (this.canUpdateMod(mod)) return 'status-pill-update';
         if (['UpdateBlocked', 'Incompatible', 'Error', 'NoVersionsFound'].includes(mod.status)) return 'status-pill-blocked';
         return 'status-pill-unknown';
     },
@@ -360,7 +360,7 @@ export const inspectorMethods = {
         if (mod.status === 'UpdateAvailable') return 'UPDATE';
         if (mod.status === 'UpdateBlocked') return 'BLOCKED';
         if (mod.status === 'Incompatible') {
-            return (mod.compatibleVersion && mod.downloadUrl) ? 'INCOMPATIBLE · UPDATE' : 'INCOMPATIBLE';
+            return (mod.compatibleVersion && mod.downloadUrl) ? 'SPT UPDATE' : 'INCOMPATIBLE';
         }
         return 'UNKNOWN';
     },

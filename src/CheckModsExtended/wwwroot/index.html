@@ -406,7 +406,7 @@
                             </button>
                             <button type="button" role="tab" class="inspector-tab" :class="{'active': ui.inspectorTab === 'updater'}" @click="setInspectorTab('updater')">
                                 Updater
-                                <span class="tab-dot" x-show="selectedMod && selectedMod.status === 'UpdateAvailable'"></span>
+                                <span class="tab-dot" x-show="selectedMod && canUpdateMod(selectedMod)"></span>
                             </button>
                             <button type="button" role="tab" class="inspector-tab" :class="{'active': ui.inspectorTab === 'backups'}" @click="setInspectorTab('backups')">
                                 Backups
@@ -459,16 +459,21 @@
                                 </div>
                             </template>
 
-                            <template x-if="selectedMod && selectedMod.status === 'Incompatible'">
+                            <template x-if="selectedMod && selectedMod.status === 'Incompatible' && selectedMod.compatibleVersion && selectedMod.downloadUrl">
+                                <div class="alert-box alert-warning">
+                                    <h3 class="text-warning">SPT Version Update Available</h3>
+                                    <p class="text-xs">
+                                        Installed version <strong class="text-warning" x-text="'v' + selectedMod.localVersion"></strong> is for an older SPT release (<span x-text="selectedMod.incompatibilityReason || 'incompatible'"></span>).
+                                        Compatible version <strong class="text-success" x-text="'v' + selectedMod.compatibleVersion"></strong> is ready to install for SPT <span x-text="meta.sptVersion || 'current'"></span>.
+                                    </p>
+                                </div>
+                            </template>
+
+                            <template x-if="selectedMod && selectedMod.status === 'Incompatible' && !(selectedMod.compatibleVersion && selectedMod.downloadUrl)">
                                 <div class="alert-box alert-error">
                                     <h3 class="text-error">Incompatible with Current SPT</h3>
                                     <p class="text-xs" x-text="selectedMod.incompatibilityReason || 'Not compatible with this SPT version.'"></p>
-                                    <template x-if="selectedMod.compatibleVersion">
-                                        <div class="text-xs mt-1 text-success">✓ Compatible update available for SPT <span x-text="meta.sptVersion || 'current'"></span>: <strong x-text="'v' + selectedMod.compatibleVersion"></strong></div>
-                                    </template>
-                                    <template x-if="!selectedMod.compatibleVersion">
-                                        <div class="text-xs mt-1 text-error">No compatible version available for SPT <span x-text="meta.sptVersion || 'current'"></span>.</div>
-                                    </template>
+                                    <div class="text-xs mt-1 text-error">No compatible version available for SPT <span x-text="meta.sptVersion || 'current'"></span>.</div>
                                 </div>
                             </template>
 

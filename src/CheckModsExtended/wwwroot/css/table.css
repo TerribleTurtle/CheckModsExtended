@@ -52,7 +52,7 @@
 
 /* Fixed Column Widths for High Density */
 .col-select { width: 34px; text-align: center; }
-.col-status { width: 115px; }
+.col-status { width: 130px; }
 .col-name { width: auto; }
 .col-author { width: 120px; }
 .col-scope { width: 85px; }

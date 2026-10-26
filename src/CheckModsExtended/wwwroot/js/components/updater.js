@@ -193,7 +193,7 @@ export const updaterMethods = {
     },
 
     async previewAllSafeUpdates() {
-        const safeMods = this.updatesAvailable.filter(m => !m.hasWarnings && !m.needsConfirmation && m.status === 'UpdateAvailable');
+        const safeMods = this.updatesAvailable.filter(m => !m.hasWarnings && !m.needsConfirmation);
         if (safeMods.length === 0) {
             this.showToast('No safe updates available to preview.', 'info');
             return null;
@@ -209,7 +209,7 @@ export const updaterMethods = {
     },
 
     async applyAllSafeUpdates() {
-        const safeMods = this.updatesAvailable.filter(m => !m.hasWarnings && !m.needsConfirmation && m.status === 'UpdateAvailable');
+        const safeMods = this.updatesAvailable.filter(m => !m.hasWarnings && !m.needsConfirmation);
         if (safeMods.length === 0) {
             this.showToast('No safe updates available to install.', 'info');
             return null;
