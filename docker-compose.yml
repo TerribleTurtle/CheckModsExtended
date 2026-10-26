@@ -1,0 +1,20 @@
+services:
+  checkmods:
+    image: ghcr.io/terribleturtle/checkmodsextended:latest
+    container_name: spt-check-mods
+    ports:
+      - "37194:37194"
+    volumes:
+      # Replace ./spt with the host path to your SPT installation directory
+      - ./spt:/spt
+      # Persists scan cache, confirmed matches, ignored updates, logs, and mod backups
+      - checkmods-config:/config
+    environment:
+      - AppPaths__AppDataDirectory=/config
+      - CHECKMODS_HOST=0.0.0.0
+      - CHECKMODS_PORT=37194
+      - CHECKMODS_NO_BROWSER=true
+    restart: unless-stopped
+
+volumes:
+  checkmods-config:

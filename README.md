@@ -38,19 +38,82 @@ For a detailed list of architectural changes and features introduced in this for
 
 ## Requirements
 
-- A valid SPT 4.0 or 4.1+ installation (supports both `<GameRoot>/SPT` and SPT 4.1 `<GameRoot>/SPT_Runtime` split layouts)
-- .NET 10.0 SDK (only required when building from source; standalone release binaries are Native AOT compiled)
-- System `tar` (`bsdtar`) command on `PATH` for `.7z` and `.rar` archive extraction (included with Windows 10/11 and standard Linux/macOS installs). `.zip` and `.tar.gz`/`.tgz` archives are extracted natively.
+- A valid SPT 4.0 or 4.1+ installation (supports `<GameRoot>/SPT`, SPT 4.1 `<GameRoot>/SPT_Runtime` split layouts, and standalone Linux/Docker server directories containing `SPTarkov.Server.Core.dll`, `SPT.Server.Linux`, or `SPT.Server`)
+- .NET 10.0 SDK (only required when building from source; standalone release binaries are Native AOT compiled and run without a system .NET runtime)
+- System `tar` (`bsdtar` on Windows 10/11 and macOS) or `bsdtar` / `7z` on Linux for `.7z` and `.rar` archive extraction. `.zip` archives are extracted natively. On Linux distributions, install `libarchive-tools` (`sudo apt install libarchive-tools`) or `7zip` (`7z`/`7zz`).
 
 ## Installation
 
 ### Option 1: Download Release
-Download and extract the latest release archive for your operating system (`CheckModsExtended-win-x64.zip`, `CheckModsExtended-linux-x64.zip`, `CheckModsExtended-linux-arm64.zip`, or `CheckModsExtended-osx-arm64.zip`) from the [Releases](https://github.com/TerribleTurtle/CheckModsExtended/releases) page.
+Download and extract the latest release archive for your operating system from the [Releases](https://github.com/TerribleTurtle/CheckModsExtended/releases) page:
 
-- **Windows**: Extract `CheckModsExtended-win-x64.exe` into the root of your SPT installation directory.
-- **Linux / macOS**: Extract the binary into your SPT directory and make it executable: `chmod +x CheckModsExtended-linux-x64`.
+- **Windows (`win-x64`)**: Extract `CheckModsExtended-win-x64.exe` into your SPT directory or run it from any location pointing to your SPT path.
+- **Linux (`linux-x64`, `linux-arm64`)**: Extract the binary, grant execution permissions, and run:
+  ```bash
+  chmod +x CheckModsExtended-linux-x64
+  ./CheckModsExtended-linux-x64
+  ```
+- **macOS (`osx-arm64`)**: Extract the binary and grant execution permissions. If blocked by macOS Gatekeeper, remove the quarantine attribute:
+  ```bash
+  chmod +x CheckModsExtended-osx-arm64
+  xattr -d com.apple.quarantine CheckModsExtended-osx-arm64
+  ./CheckModsExtended-osx-arm64
+  ```
 
-### Option 2: Build from Source
+### Option 2: Docker Container
+CheckModsExtended publishes multi-architecture container images (`linux/amd64`, `linux/arm64`) to the GitHub Container Registry at `ghcr.io/terribleturtle/checkmodsextended:latest`. The image includes `libarchive-tools` (`bsdtar`) and is pre-configured to run the Web Manager on port `37194`.
+
+#### Using Docker Compose
+Create a `docker-compose.yml` file pointing to your host SPT directory and persistent configuration volume:
+
+```yaml
+services:
+  checkmods:
+    image: ghcr.io/terribleturtle/checkmodsextended:latest
+    container_name: spt-check-mods
+    ports:
+      - "37194:37194"
+    volumes:
+      - /path/to/spt:/spt
+      - checkmods-config:/config
+    environment:
+      - AppPaths__AppDataDirectory=/config
+      - CHECKMODS_HOST=0.0.0.0
+      - CHECKMODS_PORT=37194
+      - CHECKMODS_NO_BROWSER=true
+    restart: unless-stopped
+
+volumes:
+  checkmods-config:
+```
+
+Start the container:
+```bash
+docker compose up -d
+```
+Access the Web Manager GUI at `http://localhost:37194`.
+
+#### Using Docker CLI (Web GUI)
+```bash
+docker run -d \
+  --name spt-check-mods \
+  -p 37194:37194 \
+  -v /path/to/spt:/spt \
+  -v checkmods-config:/config \
+  ghcr.io/terribleturtle/checkmodsextended:latest
+```
+
+#### Using Docker CLI (One-Shot Terminal Check)
+Run an automated CLI scan against your mounted `/spt` directory without running a daemon container:
+```bash
+docker run --rm \
+  -v /path/to/spt:/spt \
+  -v checkmods-config:/config \
+  ghcr.io/terribleturtle/checkmodsextended:latest \
+  cli /spt
+```
+
+### Option 3: Build from Source
 ```bash
 git clone https://github.com/TerribleTurtle/CheckModsExtended.git
 cd CheckModsExtended
@@ -64,14 +127,24 @@ dotnet build CheckModsExtended.slnx
 The **Web Manager GUI** is the default execution mode. Double-click the executable (or run it without arguments) to open the web dashboard in your default browser on `http://localhost:37194`.
 
 ```bash
-# Windows
+# Windows (starts local server on 127.0.0.1:37194 and launches browser)
 CheckModsExtended-win-x64.exe
-# Or explicitly specify the GUI mode with a custom SPT directory:
-CheckModsExtended-win-x64.exe gui "/path/to/spt"
 
-# Linux
-./CheckModsExtended-linux-x64
+# Specify custom SPT path, host interface, port, or disable automatic browser launching:
+CheckModsExtended-win-x64.exe gui "/path/to/spt" --host 0.0.0.0 --port 37194 --no-browser
+
+# Linux / macOS
+./CheckModsExtended-linux-x64 gui /path/to/spt --host 0.0.0.0 --port 37194 --no-browser
 ```
+
+The Web Manager server accepts the following CLI flags and corresponding environment variables:
+
+| Option | Environment Variable | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `[SptPath]` | — | Current directory | Path to the SPT installation directory |
+| `--host <IP>` | `CHECKMODS_HOST` | `127.0.0.1` | Network interface to bind (`0.0.0.0` binds all interfaces) |
+| `-p`, `--port <PORT>` | `CHECKMODS_PORT` | `37194` | Port number to listen on |
+| `--no-browser` | `CHECKMODS_NO_BROWSER` | `false` | Disables automatic browser launch upon startup |
 
 From the Web Manager GUI, you can:
 - Switch and validate the active SPT installation path at runtime without restarting the server
@@ -126,7 +199,7 @@ CheckModsExtended provides subcommands for automated checking, updating, rollbac
 
 CheckModsExtended downloads, verifies, backs up, and installs mod updates while preserving existing user configurations:
 
-- **Archive Extraction**: `.zip` and `.tar.gz`/`.tgz` archives are extracted natively. Extraction of `.7z` and `.rar` archives uses the system `tar` (`bsdtar`) command on `PATH` (included with Windows 10/11 and standard Linux/macOS installs).
+- **Archive Extraction**: `.zip` archives are extracted natively via .NET APIs. Extraction of `.7z` and `.rar` archives uses system `tar` (`bsdtar` on Windows 10/11 and macOS) or `bsdtar` (`libarchive-tools`) / `7z` (`7zip`) on Linux.
 - **Configuration Preservation**: Existing configuration files (`BepInEx/config/**`, `user/mods/<Mod>/config/**`, `*.cfg`, `config*.json*`, `settings*.json*`) are never overwritten. If an updated mod archive includes a modified default configuration file, your existing file is kept and the incoming default is written alongside it as `<filename>.new` with any newly added keys listed in the summary.
 - **Rollback Backups**: Up to 3 backup archives are retained per mod in `<AppData>/backups`. You can create a manual backup snapshot without rolling back using `rollback -c|--create [<MOD>]`, list backups using `rollback -l|--list`, or restore a previous version using `rollback -m|--mod <ID_OR_NAME>` or `--file <PATH>`.
 
@@ -240,7 +313,14 @@ LoggingOptions__MinimumLogLevel=Debug ./CheckModsExtended-linux-x64
 ## Configuration
 
 ### Local Storage
-CheckModsExtended keeps its data under `%APPDATA%\SptCheckModsExtended` (Windows) or `~/.config/SptCheckModsExtended` (Linux):
+CheckModsExtended stores state, cache, logs, and backups in a platform-specific application directory:
+
+- **Windows**: `%APPDATA%\SptCheckModsExtended`
+- **Linux**: `~/.config/SptCheckModsExtended`
+- **macOS**: `~/Library/Application Support/SptCheckModsExtended`
+- **Docker / Container**: `/config` (configured via `AppPaths__AppDataDirectory=/config` or volume mount)
+
+Within this directory:
 
 - **Logs**: `logs\checkmod.log` (within the app data directory)
 - **Ignored updates**: `ignored-updates.json` (within the app data directory)

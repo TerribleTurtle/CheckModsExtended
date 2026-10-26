@@ -491,47 +491,95 @@ public sealed class ModInstallerService(
             Path.GetFullPath(destinationDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
 
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = "tar",
-            Arguments = $"-xf \"{archivePath}\" -C \"{destinationDirectory}\"",
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
+        var tarArgs = $"-xf \"{archivePath}\" -C \"{destinationDirectory}\"";
+        var sevenZipArgs = $"x \"{archivePath}\" -o\"{destinationDirectory}\" -y";
 
-        using var process = processRunner.Start(startInfo);
-        if (process is null)
-        {
-            return (false, "Could not start tar extraction process.");
-        }
-
-        try
-        {
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
-            await Task.WhenAll(process.WaitForExitAsync(cancellationToken), stdoutTask, stderrTask);
-
-            if (process.ExitCode != 0)
+        var candidates = OperatingSystem.IsLinux()
+            ? new (string FileName, string Arguments)[]
             {
-                var err = await stderrTask;
-                return (false, $"tar extraction exited with code {process.ExitCode}: {err}");
+                ("bsdtar", tarArgs),
+                ("7z", sevenZipArgs),
+                ("7zz", sevenZipArgs),
+                ("tar", tarArgs),
             }
-        }
-        catch (OperationCanceledException)
+            : new (string FileName, string Arguments)[]
+            {
+                ("tar", tarArgs),
+                ("bsdtar", tarArgs),
+                ("7z", sevenZipArgs),
+                ("7zz", sevenZipArgs),
+            };
+
+        var extracted = false;
+        string? lastError = null;
+
+        foreach (var candidate in candidates)
         {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = candidate.FileName,
+                Arguments = candidate.Arguments,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            Process? process;
             try
             {
-                if (!process.HasExited)
+                process = processRunner.Start(startInfo);
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                continue;
+            }
+
+            if (process is null)
+            {
+                continue;
+            }
+
+            using (process)
+            {
+                try
                 {
-                    process.Kill(entireProcessTree: true);
+                    var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+                    var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+
+                    await Task.WhenAll(process.WaitForExitAsync(cancellationToken), stdoutTask, stderrTask);
+
+                    if (process.ExitCode == 0)
+                    {
+                        extracted = true;
+                        break;
+                    }
+
+                    var err = await stderrTask;
+                    lastError = $"{candidate.FileName} extraction exited with code {process.ExitCode}: {err}";
+                }
+                catch (OperationCanceledException)
+                {
+                    try
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+                    }
+                    catch { }
+
+                    throw;
                 }
             }
-            catch { }
+        }
 
-            throw;
+        if (!extracted)
+        {
+            var hint = OperatingSystem.IsLinux()
+                ? " On Linux, install 'libarchive-tools' (bsdtar) or '7zip' (7z) to extract .7z and .rar archives."
+                : string.Empty;
+            return (false, (lastError ?? "Could not start archive extraction process (tar/bsdtar/7z).") + hint);
         }
 
         var files = Directory.GetFiles(destinationDirectory, "*", SearchOption.AllDirectories);

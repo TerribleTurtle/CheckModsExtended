@@ -85,7 +85,7 @@ public sealed class Program
     ///   -f, --format <TYPE>     Sets the output format (table, json, csv). Defaults to table.
     ///
     /// Execution Modes:
-    ///   gui [args]              Launches the local web UI dashboard. If specified, this must be the first argument.
+    ///   gui [SptPath] [options] Launches the local web UI dashboard (--host, --port, --no-browser).
     ///   cli [args]              Explicitly runs the application in CLI mode.
     ///
     /// Commands:

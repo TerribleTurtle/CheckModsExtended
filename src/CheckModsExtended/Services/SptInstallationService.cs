@@ -29,7 +29,10 @@ public sealed class SptInstallationService(
         {
             Path.Combine(sptPath, "SPT.Server.exe"),
             Path.Combine(sptPath, "SPTarkov.Server.Core.dll"),
+            Path.Combine(sptPath, "SPT.Server.Linux"),
+            Path.Combine(sptPath, "SPT.Server"),
             Path.Combine(sptPath, "Aki.Server.exe"),
+            Path.Combine(sptPath, "Aki.Server"),
         };
         string? foundCorePath = null;
         try

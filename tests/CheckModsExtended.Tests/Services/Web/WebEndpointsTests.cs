@@ -90,6 +90,47 @@ public class WebEndpointsTests
     }
 
     [Fact]
+    public async Task Get_cache_when_spt_version_mismatches_active_returns_not_found()
+    {
+        var cacheService = new FakeScanCacheService();
+        var cacheRecord = new ScanCacheRecord(
+            System.TimeProvider.System.GetUtcNow(),
+            "C:\\SPT",
+            new ScanResponse(new List<ModDto>(), null, "3.8.0")
+        );
+        await cacheService.SaveCacheAsync(cacheRecord);
+
+        var sptInstall = new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(3, 9, 0) };
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = "C:\\SPT" };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+        var response = await client.GetAsync($"{url}/api/cache");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
     public async Task Post_SystemOpen_WithInvalidTarget_ReturnsBadRequest()
     {
         var launcher = new TestBrowserLauncher();
@@ -750,5 +791,76 @@ public class WebEndpointsTests
             await runTask;
         }
         catch (System.OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task BuildApp_WithHostAny_AllowsNonLoopbackHostWithMatchingOrigin_AndRejectsCrossOrigin()
+    {
+        var cacheService = new FakeScanCacheService();
+        var app = WebManagerHost.BuildApp(
+            ["/spt", "--host", "0.0.0.0", "--port", "0"],
+            services =>
+            {
+                services.AddSingleton<IScanCacheService>(cacheService);
+            }
+        );
+
+        var cmdArgs = app.Services.GetRequiredService<CommandLineArgs>();
+        Assert.Single(cmdArgs.Args);
+        Assert.Equal("/spt", cmdArgs.Args[0]);
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var addresses = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses;
+            var rawAddress = addresses.First();
+            var boundUri = new System.Uri(rawAddress.Replace("0.0.0.0", "127.0.0.1"));
+
+            using var client = new HttpClient { BaseAddress = boundUri };
+
+            // Simulate a container/LAN request with non-loopback Host header and matching Origin
+            var validReq = new HttpRequestMessage(HttpMethod.Get, "/api/cache");
+            validReq.Headers.Host = $"spt-container.local:{boundUri.Port}";
+            validReq.Headers.Add("Origin", $"http://spt-container.local:{boundUri.Port}");
+            var validResp = await client.SendAsync(validReq);
+            Assert.Equal(HttpStatusCode.NotFound, validResp.StatusCode);
+
+            // Simulate a cross-origin attack from an external site
+            var crossOriginReq = new HttpRequestMessage(HttpMethod.Get, "/api/cache");
+            crossOriginReq.Headers.Host = $"spt-container.local:{boundUri.Port}";
+            crossOriginReq.Headers.Add("Origin", "https://evil.example.com");
+            var crossOriginResp = await client.SendAsync(crossOriginReq);
+            Assert.Equal(HttpStatusCode.Forbidden, crossOriginResp.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_WithNoBrowserFlag_SkipsBrowserLaunch()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource(System.TimeSpan.FromMilliseconds(600));
+
+        try
+        {
+            await WebManagerHost.RunAsync(
+                ["--port", "0", "--no-browser"],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                }
+            );
+        }
+        catch (System.OperationCanceledException) { }
+
+        Assert.False(launcher.WaitForUrlAsync().IsCompleted);
     }
 }

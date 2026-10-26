@@ -8,6 +8,11 @@ This is an independently maintained project. Issues and pull requests are review
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - CSharpier CLI tool (`dotnet tool install -g csharpier`)
+- System archive extraction utilities:
+  - Windows: Built-in `tar` (`bsdtar`) on Windows 10/11
+  - Linux: `libarchive-tools` (`bsdtar`) or `7zip` (`7z`/`7zz`) for `.7z` and `.rar` archive tests
+  - macOS: Built-in `bsdtar`
+- Docker (optional) for container packaging and multi-platform build testing (`docker build .` or `docker compose up`)
 
 ## Build & Verification
 
@@ -23,6 +28,20 @@ dotnet csharpier check .
 To format code with CSharpier:
 ```powershell
 dotnet csharpier format .
+```
+
+## Cross-Platform & Container Verification
+
+The application compiles to standalone Native AOT binaries across four runtime identifiers: `win-x64`, `linux-x64`, `linux-arm64`, and `osx-arm64`.
+
+To publish a standalone binary locally:
+```powershell
+dotnet publish src/CheckModsExtended/CheckModsExtended.csproj -c Release -r <RID> -o ./publish/<RID>
+```
+
+To build and test the multi-stage Docker container locally:
+```bash
+docker build -t checkmodsextended:local .
 ```
 
 ## Core Code Conventions

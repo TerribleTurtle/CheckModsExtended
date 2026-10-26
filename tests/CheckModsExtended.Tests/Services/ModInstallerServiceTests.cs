@@ -843,6 +843,35 @@ public sealed class ModInstallerServiceTests : IDisposable
         Assert.Equal(1, backupService.RestoreBackupCallCount);
     }
 
+    [Fact]
+    public async Task InstallModUpdateAsync_SevenZipArchive_TriesFallbackExtractorsAndReportsClearErrorWhenUnavailable()
+    {
+        var sevenZipFile = Path.Combine(_testRoot, "mod.7z");
+        await File.WriteAllBytesAsync(sevenZipFile, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04]);
+
+        var mod = CreateTestMod("SevenZipMod", "1.0.0", "2.0.0");
+        var downloader = new FakeSevenZipArchiveDownloader(sevenZipFile);
+        var backupService = new FakeModBackupService();
+        var scannerService = new FakeModScannerService();
+        var trackingRunner = new TrackingNullProcessRunner();
+
+        var service = new ModInstallerService(
+            downloader,
+            new ArchiveLayoutAnalyzer(),
+            backupService,
+            scannerService,
+            trackingRunner,
+            Options.Create(new AppPaths { AppDataDirectory = _appDataDir })
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(DryRun: true));
+
+        Assert.False(result.Success);
+        Assert.True(trackingRunner.AttemptedFileNames.Count >= 2);
+        Assert.Contains("bsdtar", trackingRunner.AttemptedFileNames);
+        Assert.Contains("7z", trackingRunner.AttemptedFileNames);
+    }
+
     #region Hand-crafted Test Fakes
 
     private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null) : IModArchiveDownloader
@@ -965,6 +994,34 @@ public sealed class ModInstallerServiceTests : IDisposable
         public Process? Start(ProcessStartInfo startInfo)
         {
             return null;
+        }
+    }
+
+    private sealed class TrackingNullProcessRunner : IProcessRunner
+    {
+        public List<string> AttemptedFileNames { get; } = [];
+
+        public Process? Start(ProcessStartInfo startInfo)
+        {
+            AttemptedFileNames.Add(startInfo.FileName);
+            return null;
+        }
+    }
+
+    private sealed class FakeSevenZipArchiveDownloader(string sourceArchiveToCopy) : IModArchiveDownloader
+    {
+        public Task<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>> DownloadArchiveAsync(
+            string downloadUrl,
+            string destinationDirectory,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var destFile = Path.Combine(destinationDirectory, Path.GetFileName(sourceArchiveToCopy));
+            File.Copy(sourceArchiveToCopy, destFile, overwrite: true);
+            var archive = new DownloadedArchive(destFile, ArchiveFormat.SevenZip, new FileInfo(destFile).Length);
+            return Task.FromResult<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>>(
+                archive
+            );
         }
     }
 

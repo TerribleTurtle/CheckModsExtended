@@ -53,7 +53,7 @@ public static class WebManagerHost
             builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         }
 
-        var positionalArgs = args.Where(a => !a.StartsWith('-')).ToArray();
+        var (positionalArgs, hostOption, portOption, _) = ParseWebArguments(args);
 
         // Inject the identical services the CLI uses
         builder.Services.AddCheckModsExtendedServices(configuration, runtimeConfig);
@@ -68,12 +68,13 @@ public static class WebManagerHost
             options.SerializerOptions.TypeInfoResolverChain.Insert(0, CheckModsExtendedJsonSerializerContext.Default);
         });
 
-        // Find a free port in our fallback range
-        int port = FindAvailablePort(BasePort, MaxPort);
+        var listenAddress = ResolveListenAddress(hostOption);
+        var isLoopbackBinding = IPAddress.IsLoopback(listenAddress);
+        var port = ResolveListenPort(portOption);
 
         builder.WebHost.UseKestrel(options =>
         {
-            options.Listen(IPAddress.Loopback, port);
+            options.Listen(listenAddress, port);
         });
 
         var app = builder.Build();
@@ -82,7 +83,7 @@ public static class WebManagerHost
             async (context, next) =>
             {
                 var host = context.Request.Host.Host;
-                if (string.IsNullOrEmpty(host) || !IsLoopbackHost(host))
+                if (string.IsNullOrEmpty(host) || (isLoopbackBinding && !IsLoopbackHost(host)))
                 {
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     return;
@@ -94,7 +95,10 @@ public static class WebManagerHost
                 )
                 {
                     var origin = originValues.ToString();
-                    if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri) || !originUri.IsLoopback)
+                    if (
+                        !Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
+                        || !IsAllowedOrigin(originUri, context.Request.Host, isLoopbackBinding)
+                    )
                     {
                         context.Response.StatusCode = StatusCodes.Status403Forbidden;
                         return;
@@ -137,13 +141,15 @@ public static class WebManagerHost
 
         AnsiConsole.MarkupLine("[grey]Starting CheckModsExtended Web Manager...[/]");
 
+        var (_, _, _, noBrowser) = ParseWebArguments(args);
+
         // Hook into the start event to launch the browser
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
             var serverAddresses =
                 server.Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>();
-            string actualUrl = serverAddresses?.Addresses.FirstOrDefault() ?? $"http://127.0.0.1:{BasePort}";
+            var actualUrl = serverAddresses?.Addresses.FirstOrDefault() ?? $"http://127.0.0.1:{BasePort}";
 
             if (args.Contains("--from-cli"))
             {
@@ -154,11 +160,137 @@ public static class WebManagerHost
             AnsiConsole.MarkupLine($"[green]Web Manager is running at: {actualUrl}[/]");
             AnsiConsole.MarkupLine("[grey]Press Ctrl+C to shut down.[/]");
 
-            var browserLauncher = app.Services.GetRequiredService<IBrowserLauncher>();
-            var _ = browserLauncher.TryOpenUrl(actualUrl);
+            if (!noBrowser)
+            {
+                var browserLauncher = app.Services.GetRequiredService<IBrowserLauncher>();
+                var _ = browserLauncher.TryOpenUrl(actualUrl);
+            }
         });
 
         await app.RunAsync(cancellationToken);
+    }
+
+    private static (string[] PositionalArgs, string? HostOption, string? PortOption, bool NoBrowser) ParseWebArguments(
+        string[] args
+    )
+    {
+        var positional = new List<string>();
+        string? hostOption = Environment.GetEnvironmentVariable("CHECKMODS_HOST");
+        string? portOption = Environment.GetEnvironmentVariable("CHECKMODS_PORT");
+        var envNoBrowser = Environment.GetEnvironmentVariable("CHECKMODS_NO_BROWSER");
+        var noBrowser =
+            string.Equals(envNoBrowser, "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(envNoBrowser, "1", StringComparison.OrdinalIgnoreCase);
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (string.Equals(arg, "--host", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 < args.Length)
+                {
+                    hostOption = args[++i];
+                }
+            }
+            else if (arg.StartsWith("--host=", StringComparison.OrdinalIgnoreCase))
+            {
+                hostOption = arg.Substring("--host=".Length);
+            }
+            else if (
+                string.Equals(arg, "--port", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(arg, "-p", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                if (i + 1 < args.Length)
+                {
+                    portOption = args[++i];
+                }
+            }
+            else if (arg.StartsWith("--port=", StringComparison.OrdinalIgnoreCase))
+            {
+                portOption = arg.Substring("--port=".Length);
+            }
+            else if (string.Equals(arg, "--no-browser", StringComparison.OrdinalIgnoreCase))
+            {
+                noBrowser = true;
+            }
+            else if (!arg.StartsWith('-'))
+            {
+                positional.Add(arg);
+            }
+        }
+
+        return (positional.ToArray(), hostOption, portOption, noBrowser);
+    }
+
+    private static IPAddress ResolveListenAddress(string? hostOption)
+    {
+        if (string.IsNullOrWhiteSpace(hostOption))
+        {
+            return IPAddress.Loopback;
+        }
+
+        var trimmed = hostOption.Trim();
+        if (
+            string.Equals(trimmed, "0.0.0.0", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "*", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "+", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return IPAddress.Any;
+        }
+
+        if (
+            string.Equals(trimmed, "::", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "[::]", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return IPAddress.IPv6Any;
+        }
+
+        if (string.Equals(trimmed, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return IPAddress.Loopback;
+        }
+
+        var cleanHost = trimmed.Trim('[', ']');
+        if (IPAddress.TryParse(cleanHost, out var parsedIp))
+        {
+            return parsedIp;
+        }
+
+        return IPAddress.Loopback;
+    }
+
+    private static int ResolveListenPort(string? portOption)
+    {
+        if (
+            !string.IsNullOrWhiteSpace(portOption)
+            && int.TryParse(portOption.Trim(), out var parsedPort)
+            && parsedPort >= 0
+            && parsedPort <= 65535
+        )
+        {
+            return parsedPort;
+        }
+
+        return FindAvailablePort(BasePort, MaxPort);
+    }
+
+    private static bool IsAllowedOrigin(Uri originUri, HostString requestHost, bool isLoopbackBinding)
+    {
+        if (originUri.IsLoopback)
+        {
+            return true;
+        }
+
+        if (isLoopbackBinding)
+        {
+            return false;
+        }
+
+        return string.Equals(originUri.Authority, requestHost.Value, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(originUri.Host, requestHost.Host, StringComparison.OrdinalIgnoreCase);
     }
 
     private static int FindAvailablePort(int startingPort, int maxPort)

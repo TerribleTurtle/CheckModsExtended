@@ -100,6 +100,22 @@ public sealed class SptInstallationServiceTests : IDisposable
         Assert.Contains(_reporter.Errors, e => e.Contains("Could not access SPT core files"));
     }
 
+    [Fact]
+    public async Task GetAndValidateSptVersionAsync_WithLinuxServerBinary_ReturnsParsedVersion()
+    {
+        var linuxBinPath = Path.Combine(_sptPath, "SPT.Server.Linux");
+        _fixture.FileSystem.CreateDirectory(Path.GetDirectoryName(linuxBinPath)!);
+        await _fixture.FileSystem.WriteAllTextAsync(linuxBinPath, "elf-binary");
+
+        _scannerService.SptVersionToReturn = "4.1.6";
+        _forgeApiService.OnValidateSptVersion = _ => true;
+
+        var result = await _service.GetAndValidateSptVersionAsync(_sptPath);
+
+        Assert.NotNull(result);
+        Assert.Equal("4.1.6", result.ToString());
+    }
+
     public void Dispose()
     {
         _fixture.Dispose();

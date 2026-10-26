@@ -142,4 +142,21 @@ public sealed class InitializationServiceTests
         Assert.Empty(_reporter.Warnings);
         Assert.Empty(_reporter.Errors);
     }
+
+    [Fact]
+    public void Resolve_spt_path_resolves_nested_directory_with_linux_server_binary()
+    {
+        // Arrange
+        var baseDirectory = Path.GetFullPath("SplitLinuxSptRoot");
+        var nestedDirectory = Path.Combine(baseDirectory, "SPT_Runtime");
+        _fileSystem.CreateDirectory(baseDirectory);
+        _fileSystem.CreateDirectory(nestedDirectory);
+        _fileSystem.Files[Path.Combine(nestedDirectory, "SPT.Server.Linux")] = [];
+
+        // Act
+        var result = _sut.ResolveSptPath([baseDirectory]);
+
+        // Assert
+        Assert.Equal(nestedDirectory, result);
+    }
 }
