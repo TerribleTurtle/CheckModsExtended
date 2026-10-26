@@ -152,6 +152,7 @@ From the Web Manager GUI, you can:
 - Monitor live scan progress with phase indicators, item counters, active mod names, and Forge API rate-limit cooldown timers
 - Filter mods by status (`All`, `Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Unknown`, `Ignored`) and scope (`All`, `Server`, `Client`, `Paired`)
 - Inspect mod metadata (`Forge ID`, `GUID`, target SPT version, load warnings, duplicate alerts, fallback GitHub source links), dependency chains, conflict badges, blocking constraints, and fuzzy Forge API match candidates in the docked side inspector
+- Confirm or unlink fuzzy Forge API mod matches (from the `CONFIRM?` modal, the Inspector `Unlink Match` button, `SETTINGS` → `Manually Linked Mods`, or the 6-second `Undo` notification toast)
 - Run dry-run update previews (planned file changes, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates
 - Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in the `BACKUPS` modal) and restore any backup from the Backups tab
 - Manage ignored mod updates with `All` / `User` / `Community` source filtering and search in the `IGNORED` modal
@@ -324,7 +325,7 @@ Within this directory:
 
 - **Logs**: `logs\checkmod.log` (within the app data directory)
 - **Ignored updates**: `ignored-updates.json` (within the app data directory)
-- **Confirmed matches**: `confirmed-matches.json` (within the app data directory)
+- **Confirmed matches**: `confirmed_matches.json` (within the app data directory)
 - **Scan cache**: `scan_cache.json` (within the app data directory)
 - **Mod backups**: `backups\` (within the app data directory; retains up to 3 `.zip` backup archives per mod)
 - **User configuration**: `appsettings.user.json` (within the app data directory)
