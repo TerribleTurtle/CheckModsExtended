@@ -13,6 +13,7 @@ namespace CheckModsExtended.Tests.Commands;
 /// <summary>
 /// Unit tests for <see cref="DiagCommand"/>.
 /// </summary>
+[Collection("Sequential")]
 public class DiagCommandTests
 {
     private sealed class FakeDiagnosticService : IDiagnosticService

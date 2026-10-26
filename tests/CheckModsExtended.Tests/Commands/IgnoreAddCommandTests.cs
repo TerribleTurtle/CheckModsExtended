@@ -11,6 +11,7 @@ using Xunit;
 
 namespace CheckModsExtended.Tests.Commands;
 
+[Collection("Sequential")]
 public class IgnoreAddCommandTests
 {
     private sealed class FakeIgnoreService : IIgnoreService

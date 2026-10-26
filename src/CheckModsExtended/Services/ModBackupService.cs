@@ -68,10 +68,14 @@ public sealed class ModBackupService(
                 continue;
             }
 
-            var fullPath = Path.Combine(sptPath, relPath);
+            var normalizedRelPath = relPath
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+
+            var fullPath = Path.Combine(sptPath, normalizedRelPath);
             if (fileSystem.FileExists(fullPath))
             {
-                backedUpPaths.Add(relPath);
+                backedUpPaths.Add(normalizedRelPath);
             }
         }
 
@@ -222,7 +226,9 @@ public sealed class ModBackupService(
                     continue;
                 }
 
-                var entryPath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                var entryPath = entry
+                    .FullName.Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
                 var targetPath = Path.Combine(fullSptPath, entryPath);
                 var fullTargetPath = Path.GetFullPath(targetPath);
 
@@ -382,9 +388,13 @@ public sealed class ModBackupService(
                 return;
             }
 
-            var fullPath = Path.IsPathRooted(rawPath)
-                ? Path.GetFullPath(rawPath)
-                : Path.GetFullPath(Path.Combine(fullSptPath, rawPath));
+            var normalizedRawPath = rawPath
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+
+            var fullPath = Path.IsPathRooted(normalizedRawPath)
+                ? Path.GetFullPath(normalizedRawPath)
+                : Path.GetFullPath(Path.Combine(fullSptPath, normalizedRawPath));
 
             if (fs.FileExists(fullPath))
             {
@@ -553,7 +563,11 @@ public sealed class ModBackupService(
                 continue;
             }
 
-            var fullBackedUpPath = Path.GetFullPath(Path.Combine(fullSptPath, relPath));
+            var normalizedRelPath = relPath
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+
+            var fullBackedUpPath = Path.GetFullPath(Path.Combine(fullSptPath, normalizedRelPath));
 
             if (fullBackedUpPath.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase))
             {
@@ -607,7 +621,11 @@ public sealed class ModBackupService(
 
         var backedUpFiles = backup
             .BackedUpRelativePaths.Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => Path.GetFullPath(Path.Combine(fullSptPath, p)))
+            .Select(p =>
+            {
+                var normalized = p.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+                return Path.GetFullPath(Path.Combine(fullSptPath, normalized));
+            })
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var dir in dedicatedDirs)

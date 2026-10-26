@@ -14,6 +14,7 @@ using Xunit;
 
 namespace CheckModsExtended.Tests.Commands;
 
+[Collection("Sequential")]
 public class CheckModsCommandTests
 {
     private Task<int> RunExecuteAsync(

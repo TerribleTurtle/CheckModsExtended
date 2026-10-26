@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -25,10 +26,10 @@ jobs:
             rid: osx-arm64
     runs-on: ${{ matrix.os }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     
     - name: Setup .NET
-      uses: actions/setup-dotnet@v5
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: '10.0.x'
     
@@ -64,7 +65,7 @@ jobs:
 
 
     - name: Upload Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: CheckModsExtended-${{ matrix.rid }}
         path: ./publish/${{ matrix.rid }}/*.zip
@@ -74,10 +75,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     
     - name: Download Artifacts
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         path: ./publish/artifacts
         pattern: CheckModsExtended-*
@@ -89,7 +90,7 @@ jobs:
         sha256sum *.zip > checksums.txt
         
     - name: Generate artifact attestation
-      uses: actions/attest-build-provenance@v2
+      uses: actions/attest-build-provenance@v4
       with:
         subject-path: './publish/artifacts/*.zip'
 
@@ -117,7 +118,7 @@ jobs:
 
     - name: VirusTotal Scan
       id: vt
-      uses: crazy-max/ghaction-virustotal@v4
+      uses: crazy-max/ghaction-virustotal@v5
       with:
         vt_api_key: ${{ secrets.VT_API_KEY }}
         request_rate: 4

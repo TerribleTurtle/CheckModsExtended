@@ -98,10 +98,11 @@ public class SecurityHelperTests
     [Fact]
     public void is_valid_system_open_target_accepts_existing_directory()
     {
+        var dir = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "SPT", "user", "mods"));
         var fileSystem = new FakeFileSystem();
-        fileSystem.CreateDirectory(@"C:\SPT\user\mods");
+        fileSystem.CreateDirectory(dir);
 
-        var result = SecurityHelper.IsValidSystemOpenTarget(@"C:\SPT\user\mods", fileSystem: fileSystem);
+        var result = SecurityHelper.IsValidSystemOpenTarget(dir, fileSystem: fileSystem);
 
         Assert.True(result);
     }
@@ -109,10 +110,11 @@ public class SecurityHelperTests
     [Fact]
     public void is_valid_system_open_target_rejects_file_or_executable()
     {
+        var filePath = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "SPT", "malicious.exe"));
         var fileSystem = new FakeFileSystem();
-        fileSystem.Files[@"C:\SPT\malicious.exe"] = [0x4D, 0x5A];
+        fileSystem.Files[filePath] = [0x4D, 0x5A];
 
-        var result = SecurityHelper.IsValidSystemOpenTarget(@"C:\SPT\malicious.exe", fileSystem: fileSystem);
+        var result = SecurityHelper.IsValidSystemOpenTarget(filePath, fileSystem: fileSystem);
 
         Assert.False(result);
     }
@@ -128,13 +130,17 @@ public class SecurityHelperTests
     [Fact]
     public void is_valid_system_open_target_rejects_traversal_outside_base()
     {
+        var baseDir = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "SPT", "user", "mods"));
+        var sysDir = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "Windows", "System32"));
+        var traversalTarget = Path.Combine(baseDir, "..", "..", "..", "Windows", "System32");
+
         var fileSystem = new FakeFileSystem();
-        fileSystem.CreateDirectory(@"C:\SPT\user\mods");
-        fileSystem.CreateDirectory(@"C:\Windows\System32");
+        fileSystem.CreateDirectory(baseDir);
+        fileSystem.CreateDirectory(sysDir);
 
         var result = SecurityHelper.IsValidSystemOpenTarget(
-            @"C:\SPT\user\mods\..\..\..\Windows\System32",
-            allowedBaseDirectory: @"C:\SPT\user\mods",
+            traversalTarget,
+            allowedBaseDirectory: baseDir,
             fileSystem: fileSystem
         );
 

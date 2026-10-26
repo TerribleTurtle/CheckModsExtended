@@ -11,6 +11,7 @@ namespace CheckModsExtended.Tests.Commands;
 /// <summary>
 /// Unit tests for <see cref="CleanCommand"/>.
 /// </summary>
+[Collection("Sequential")]
 public class CleanCommandTests
 {
     private sealed class FakeMaintenanceService : IMaintenanceService

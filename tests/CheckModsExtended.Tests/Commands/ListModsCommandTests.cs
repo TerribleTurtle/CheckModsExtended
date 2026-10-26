@@ -13,6 +13,7 @@ using Xunit;
 
 namespace CheckModsExtended.Tests.Commands;
 
+[Collection("Sequential")]
 public class ListModsCommandTests
 {
     [Fact]

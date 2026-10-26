@@ -16,6 +16,7 @@ namespace CheckModsExtended.Tests.Commands;
 /// <summary>
 /// Unit tests for <see cref="IgnoreListCommand"/>.
 /// </summary>
+[Collection("Sequential")]
 public class IgnoreListCommandTests
 {
     /// <summary>

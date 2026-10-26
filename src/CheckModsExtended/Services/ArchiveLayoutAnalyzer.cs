@@ -410,9 +410,12 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
     {
         if (!string.IsNullOrWhiteSpace(mod.Local.FilePath))
         {
-            var fp = Path.IsPathRooted(mod.Local.FilePath)
-                ? Path.GetFullPath(mod.Local.FilePath)
-                : Path.GetFullPath(Path.Combine(sptPath, mod.Local.FilePath));
+            var normalized = mod
+                .Local.FilePath.Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+            var fp = Path.IsPathRooted(normalized)
+                ? Path.GetFullPath(normalized)
+                : Path.GetFullPath(Path.Combine(sptPath, normalized));
             var dir = Path.GetDirectoryName(fp);
             if (!string.IsNullOrEmpty(dir) && IsServerModsSubdirectory(dir, sptPath))
             {
@@ -422,9 +425,12 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
         if (!string.IsNullOrWhiteSpace(mod.Local.PairedComponentPath))
         {
-            var pcp = Path.IsPathRooted(mod.Local.PairedComponentPath)
-                ? Path.GetFullPath(mod.Local.PairedComponentPath)
-                : Path.GetFullPath(Path.Combine(sptPath, mod.Local.PairedComponentPath));
+            var normalized = mod
+                .Local.PairedComponentPath.Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+            var pcp = Path.IsPathRooted(normalized)
+                ? Path.GetFullPath(normalized)
+                : Path.GetFullPath(Path.Combine(sptPath, normalized));
             var dir = Path.GetDirectoryName(pcp);
             if (!string.IsNullOrEmpty(dir) && IsServerModsSubdirectory(dir, sptPath))
             {
@@ -472,9 +478,12 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
     {
         if (!string.IsNullOrWhiteSpace(mod.Local.FilePath))
         {
-            var fp = Path.IsPathRooted(mod.Local.FilePath)
-                ? Path.GetFullPath(mod.Local.FilePath)
-                : Path.GetFullPath(Path.Combine(clientRoot, mod.Local.FilePath));
+            var normalized = mod
+                .Local.FilePath.Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+            var fp = Path.IsPathRooted(normalized)
+                ? Path.GetFullPath(normalized)
+                : Path.GetFullPath(Path.Combine(clientRoot, normalized));
             var dir = Path.GetDirectoryName(fp);
             if (!string.IsNullOrEmpty(dir) && IsBepInExSubdirectory(dir, clientRoot))
             {
@@ -484,9 +493,12 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
         if (!string.IsNullOrWhiteSpace(mod.Local.PairedComponentPath))
         {
-            var pcp = Path.IsPathRooted(mod.Local.PairedComponentPath)
-                ? Path.GetFullPath(mod.Local.PairedComponentPath)
-                : Path.GetFullPath(Path.Combine(clientRoot, mod.Local.PairedComponentPath));
+            var normalized = mod
+                .Local.PairedComponentPath.Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+            var pcp = Path.IsPathRooted(normalized)
+                ? Path.GetFullPath(normalized)
+                : Path.GetFullPath(Path.Combine(clientRoot, normalized));
             var dir = Path.GetDirectoryName(pcp);
             if (!string.IsNullOrEmpty(dir) && IsBepInExSubdirectory(dir, clientRoot))
             {
@@ -616,9 +628,11 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                     continue;
                 }
 
-                var fp = Path.IsPathRooted(path)
-                    ? Path.GetFullPath(path)
-                    : Path.GetFullPath(Path.Combine(sptPath, path));
+                var normalized = path.Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
+                var fp = Path.IsPathRooted(normalized)
+                    ? Path.GetFullPath(normalized)
+                    : Path.GetFullPath(Path.Combine(sptPath, normalized));
                 if (fp.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase))
                 {
                     var rel = fp.Substring(serverModsRoot.Length);
@@ -650,9 +664,11 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                     continue;
                 }
 
-                var fp = Path.IsPathRooted(path)
-                    ? Path.GetFullPath(path)
-                    : Path.GetFullPath(Path.Combine(clientRoot, path));
+                var normalized = path.Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
+                var fp = Path.IsPathRooted(normalized)
+                    ? Path.GetFullPath(normalized)
+                    : Path.GetFullPath(Path.Combine(clientRoot, normalized));
                 if (fp.StartsWith(pluginsRoot, StringComparison.OrdinalIgnoreCase))
                 {
                     var rel = fp.Substring(pluginsRoot.Length);

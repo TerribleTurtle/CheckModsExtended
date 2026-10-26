@@ -615,9 +615,13 @@ public sealed class ModInstallerService(
             return;
         }
 
-        var fullPath = Path.IsPathRooted(rawPath)
-            ? Path.GetFullPath(rawPath)
-            : Path.GetFullPath(Path.Combine(sptPath, rawPath));
+        var normalizedRawPath = rawPath
+            .Replace('\\', Path.DirectorySeparatorChar)
+            .Replace('/', Path.DirectorySeparatorChar);
+
+        var fullPath = Path.IsPathRooted(normalizedRawPath)
+            ? Path.GetFullPath(normalizedRawPath)
+            : Path.GetFullPath(Path.Combine(sptPath, normalizedRawPath));
 
         if (File.Exists(fullPath))
         {
@@ -704,9 +708,13 @@ public sealed class ModInstallerService(
                 continue;
             }
 
-            var fullPath = Path.IsPathRooted(rawPath)
-                ? Path.GetFullPath(rawPath)
-                : Path.GetFullPath(Path.Combine(sptPath, rawPath));
+            var normalizedRawPath = rawPath
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+
+            var fullPath = Path.IsPathRooted(normalizedRawPath)
+                ? Path.GetFullPath(normalizedRawPath)
+                : Path.GetFullPath(Path.Combine(sptPath, normalizedRawPath));
 
             if (!File.Exists(fullPath) || plannedTargets.Contains(fullPath))
             {
@@ -1038,13 +1046,18 @@ public sealed class ModInstallerService(
                 continue;
             }
 
-            if (candidate.Local.FilePath.Equals(tp, StringComparison.OrdinalIgnoreCase))
+            var normTp = tp.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+            var normCandidatePath = candidate
+                .Local.FilePath.Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+
+            if (normCandidatePath.Equals(normTp, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
 
-            var targetDir = Path.GetDirectoryName(tp);
-            var candidateDir = Path.GetDirectoryName(candidate.Local.FilePath);
+            var targetDir = Path.GetDirectoryName(normTp);
+            var candidateDir = Path.GetDirectoryName(normCandidatePath);
             if (
                 !string.IsNullOrEmpty(targetDir)
                 && !string.IsNullOrEmpty(candidateDir)
