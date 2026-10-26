@@ -87,6 +87,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IIgnoreService, IgnoreService>();
         services.AddTransient<IMaintenanceService, MaintenanceService>();
         services.AddTransient<IDiagnosticService, DiagnosticService>();
+        services.AddTransient<IFolderPickerService, FolderPickerService>();
         services.AddTransient<IMisplacedModAnalyzerService, MisplacedModAnalyzerService>();
         services.AddTransient<IModLinkResolverService, ModLinkResolverService>();
         services.AddTransient<IModBackupService, ModBackupService>();

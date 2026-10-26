@@ -154,38 +154,37 @@ public static class WebEndpoints
         CancellationToken token = default
     )
     {
-        ScanCacheRecord? cache = await cacheService.LoadCacheAsync(token);
+        var activePath = initService != null && cmdArgs != null ? initService.ResolveSptPath(cmdArgs.Args) : null;
+        ScanCacheRecord? cache = !string.IsNullOrWhiteSpace(activePath)
+            ? await cacheService.LoadCacheForPathAsync(activePath, token)
+            : await cacheService.LoadCacheAsync(token);
         if (cache != null)
         {
-            if (initService != null && cmdArgs != null)
+            if (!string.IsNullOrWhiteSpace(activePath))
             {
-                var activePath = initService.ResolveSptPath(cmdArgs.Args);
-                if (!string.IsNullOrWhiteSpace(activePath))
+                if (
+                    !string.IsNullOrWhiteSpace(cache.SptPath)
+                    && !string.Equals(
+                        activePath.TrimEnd('/', '\\'),
+                        cache.SptPath.TrimEnd('/', '\\'),
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
                 {
+                    return Results.NotFound(new ErrorResponse("No cache available"));
+                }
+
+                if (sptInstall != null && !string.IsNullOrWhiteSpace(cache.Response?.SptVersion))
+                {
+                    var activeSptVer =
+                        pendingScanState?.SptVersion
+                        ?? await sptInstall.GetAndValidateSptVersionAsync(activePath, token);
                     if (
-                        !string.IsNullOrWhiteSpace(cache.SptPath)
-                        && !string.Equals(
-                            activePath.TrimEnd('/', '\\'),
-                            cache.SptPath.TrimEnd('/', '\\'),
-                            StringComparison.OrdinalIgnoreCase
-                        )
+                        activeSptVer != null
+                        && !SemVer.AreVersionsEquivalent(activeSptVer.ToString(), cache.Response.SptVersion)
                     )
                     {
                         return Results.NotFound(new ErrorResponse("No cache available"));
-                    }
-
-                    if (sptInstall != null && !string.IsNullOrWhiteSpace(cache.Response?.SptVersion))
-                    {
-                        var activeSptVer =
-                            pendingScanState?.SptVersion
-                            ?? await sptInstall.GetAndValidateSptVersionAsync(activePath, token);
-                        if (
-                            activeSptVer != null
-                            && !SemVer.AreVersionsEquivalent(activeSptVer.ToString(), cache.Response.SptVersion)
-                        )
-                        {
-                            return Results.NotFound(new ErrorResponse("No cache available"));
-                        }
                     }
                 }
             }

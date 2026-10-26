@@ -465,11 +465,23 @@ public sealed class GuiFrontendEndToEndTests
                     );
                 }
 
-                // Verify SPT Path Switcher popover opens and closes cleanly
+                // Verify SPT Path Switcher popover opens, renders Browse button and saved folders list, and closes cleanly
                 var pathSwitcherBtn = page.Locator(".path-switcher-btn");
                 await pathSwitcherBtn.ClickAsync();
                 var pathPopover = page.Locator(".path-switcher-popover");
                 await pathPopover.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                var browseFolderBtn = pathPopover.Locator("button", new LocatorLocatorOptions { HasText = "Browse" });
+                await browseFolderBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var savedPathsList = pathPopover.Locator(".saved-paths-list");
+                await savedPathsList.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var activeSavedRow = pathPopover.Locator(
+                    ".saved-path-item.active",
+                    new LocatorLocatorOptions { HasText = "SPT" }
+                );
+                await activeSavedRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(0, await pathPopover.Locator(".folder-browser-panel").CountAsync());
+
                 await pathSwitcherBtn.ClickAsync();
                 await pathPopover.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
 

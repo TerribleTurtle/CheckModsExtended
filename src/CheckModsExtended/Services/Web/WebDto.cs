@@ -257,3 +257,41 @@ public sealed record DiagExportRequest(string? OutputDirectory = null);
 /// <param name="ArchivePath">The path to the exported diagnostic zip archive.</param>
 /// <param name="Message">Status message describing the exported archive.</param>
 public sealed record DiagExportResponse(string ArchivePath, string Message);
+
+/// <summary>
+/// Represents a single subdirectory entry returned when browsing local folders.
+/// </summary>
+/// <param name="Name">The folder display name.</param>
+/// <param name="Path">The full absolute path to the folder.</param>
+/// <param name="IsSptRoot">Whether this folder appears to contain an SPT installation.</param>
+public sealed record DirectoryEntryDto(string Name, string Path, bool IsSptRoot);
+
+/// <summary>
+/// Response returned from the directory browsing API endpoint.
+/// </summary>
+/// <param name="CurrentPath">The normalized absolute path currently being browsed.</param>
+/// <param name="ParentPath">The parent directory path, or null if at the filesystem root.</param>
+/// <param name="IsCurrentSptRoot">Whether the current directory appears to contain an SPT installation.</param>
+/// <param name="Drives">Available local drive roots on the host system.</param>
+/// <param name="Directories">Immediate subdirectories within the current directory.</param>
+public sealed record DirectoryBrowseResponse(
+    string CurrentPath,
+    string? ParentPath,
+    bool IsCurrentSptRoot,
+    IReadOnlyList<string> Drives,
+    IReadOnlyList<DirectoryEntryDto> Directories
+);
+
+/// <summary>
+/// Request payload for opening the native OS folder picker dialog.
+/// </summary>
+/// <param name="InitialPath">Optional starting directory path for the dialog.</param>
+public sealed record PickFolderRequest(string? InitialPath = null);
+
+/// <summary>
+/// Response returned from the native OS folder picker endpoint.
+/// </summary>
+/// <param name="Path">The selected directory path, or null if cancelled.</param>
+/// <param name="Cancelled">Whether the dialog was cancelled or closed without selecting a folder.</param>
+/// <param name="Supported">Whether native OS folder dialogs are supported in the current environment.</param>
+public sealed record PickFolderResponse(string? Path, bool Cancelled, bool Supported = true);

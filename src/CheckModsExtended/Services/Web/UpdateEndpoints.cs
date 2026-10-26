@@ -113,16 +113,12 @@ public static class UpdateEndpoints
                         string.Equals(name, m.DisplayName, StringComparison.OrdinalIgnoreCase)
                         || string.Equals(name, m.Local.LocalName, StringComparison.OrdinalIgnoreCase)
                     );
-                return (idMatch || nameMatch)
-                    && m.Update.UpdateStatus == UpdateStatus.UpdateAvailable
-                    && !m.Update.UpdateSuppressed;
+                return (idMatch || nameMatch) && IsModEligibleForUpdate(m);
             });
         }
         else
         {
-            candidateMods = mods.Where(m =>
-                m.Update.UpdateStatus == UpdateStatus.UpdateAvailable && !m.Update.UpdateSuppressed
-            );
+            candidateMods = mods.Where(IsModEligibleForUpdate);
         }
 
         var seenApiIds = new HashSet<int>();
@@ -188,7 +184,12 @@ public static class UpdateEndpoints
                     var updatedMod = mod with
                     {
                         Local = mod.Local with { LocalVersion = result.NewVersion },
-                        Update = mod.Update with { UpdateStatus = UpdateStatus.UpToDate },
+                        Update = mod.Update with
+                        {
+                            UpdateStatus = UpdateStatus.UpToDate,
+                            IsLocalSptIncompatible = false,
+                            IncompatibilityReason = null,
+                        },
                     };
                     pendingScanState.UpdateMod(updatedMod);
                 }
@@ -209,5 +210,22 @@ public static class UpdateEndpoints
         {
             _updateLock.Release();
         }
+    }
+
+    private static bool IsModEligibleForUpdate(Mod m)
+    {
+        if (m.Update.UpdateSuppressed)
+        {
+            return false;
+        }
+
+        if (m.Update.UpdateStatus == UpdateStatus.UpdateAvailable)
+        {
+            return true;
+        }
+
+        return m.Update.UpdateStatus == UpdateStatus.Incompatible
+            && !string.IsNullOrWhiteSpace(m.Update.CompatibleVersionString)
+            && !string.IsNullOrWhiteSpace(m.Update.DownloadLink);
     }
 }

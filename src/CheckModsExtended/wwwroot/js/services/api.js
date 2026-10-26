@@ -288,6 +288,27 @@ export async function setSptPath(path) {
 }
 
 /**
+ * Opens the native OS folder selection dialog on the host machine.
+ * @param {string|null} [initialPath=null] - Optional starting directory path.
+ * @returns {Promise<Object>} Pick folder response with { path, cancelled, supported }.
+ */
+export async function pickFolder(initialPath = null) {
+    const body = initialPath && initialPath.trim()
+        ? JSON.stringify({ initialPath: initialPath.trim() })
+        : undefined;
+    const res = await fetch('/api/system/pick-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || err.Error || `Failed to open folder picker (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
  * Exports application diagnostic zip bundle.
  * @param {string|null} [outputDirectory] - Optional destination directory or .zip file path.
  * @returns {Promise<Object>} Diagnostic export response.
@@ -342,6 +363,7 @@ export const ApiService = {
     restoreBackup,
     createBackup,
     setSptPath,
+    pickFolder,
     exportDiagnostics,
     cleanAppData
 };

@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,6 +18,7 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
 {
     private readonly IFileSystem _fileSystem;
     private readonly ILogger<ScanCacheService> _logger;
+    private readonly string _appDataDirectory;
     private readonly string _resolvedFilePath;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -23,7 +26,8 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
     {
         _fileSystem = fileSystem;
         _logger = logger;
-        _resolvedFilePath = Path.Combine(appPaths.Value.AppDataDirectory, "scan_cache.json");
+        _appDataDirectory = appPaths.Value.AppDataDirectory;
+        _resolvedFilePath = Path.Combine(_appDataDirectory, "scan_cache.json");
     }
 
     public async Task SaveCacheAsync(ScanCacheRecord record, CancellationToken cancellationToken = default)
@@ -45,6 +49,20 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
             var tempPath = _resolvedFilePath + ".tmp";
             await _fileSystem.WriteAllTextAsync(tempPath, json, cancellationToken);
             _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
+
+            if (!string.IsNullOrWhiteSpace(record.SptPath))
+            {
+                var perPathFile = GetPerPathCacheFilePath(record.SptPath);
+                var perPathDir = Path.GetDirectoryName(perPathFile);
+                if (!string.IsNullOrEmpty(perPathDir))
+                {
+                    _fileSystem.CreateDirectory(perPathDir);
+                }
+
+                var perPathTemp = perPathFile + ".tmp";
+                await _fileSystem.WriteAllTextAsync(perPathTemp, json, cancellationToken);
+                _fileSystem.MoveFile(perPathTemp, perPathFile, true);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -58,15 +76,50 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
 
     public async Task<ScanCacheRecord?> LoadCacheAsync(CancellationToken cancellationToken = default)
     {
+        return await LoadFromFileAsync(_resolvedFilePath, cancellationToken);
+    }
+
+    public async Task<ScanCacheRecord?> LoadCacheForPathAsync(
+        string? sptPath,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var primary = await LoadFromFileAsync(_resolvedFilePath, cancellationToken);
+        if (string.IsNullOrWhiteSpace(sptPath))
+        {
+            return primary;
+        }
+
+        if (
+            primary != null
+            && (
+                string.IsNullOrWhiteSpace(primary.SptPath)
+                || string.Equals(
+                    NormalizePathKey(primary.SptPath),
+                    NormalizePathKey(sptPath),
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+        )
+        {
+            return primary;
+        }
+
+        var perPathFile = GetPerPathCacheFilePath(sptPath);
+        return await LoadFromFileAsync(perPathFile, cancellationToken);
+    }
+
+    private async Task<ScanCacheRecord?> LoadFromFileAsync(string filePath, CancellationToken cancellationToken)
+    {
         await _lock.WaitAsync(cancellationToken);
         try
         {
-            if (!_fileSystem.FileExists(_resolvedFilePath))
+            if (!_fileSystem.FileExists(filePath))
             {
                 return null;
             }
 
-            var json = await _fileSystem.ReadAllTextAsync(_resolvedFilePath, cancellationToken);
+            var json = await _fileSystem.ReadAllTextAsync(filePath, cancellationToken);
             return JsonSerializer.Deserialize(
                 json,
                 CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ScanCacheRecord
@@ -74,13 +127,26 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            _logger.LogWarning(ex, "Could not read scan cache file at {Path}; treating as empty", _resolvedFilePath);
+            _logger.LogWarning(ex, "Could not read scan cache file at {Path}; treating as empty", filePath);
             return null;
         }
         finally
         {
             _lock.Release();
         }
+    }
+
+    private string GetPerPathCacheFilePath(string sptPath)
+    {
+        var normalized = NormalizePathKey(sptPath).ToUpperInvariant();
+        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+        var hashHex = Convert.ToHexStringLower(hashBytes)[..16];
+        return Path.Combine(_appDataDirectory, "scan_caches", $"scan_cache_{hashHex}.json");
+    }
+
+    private static string NormalizePathKey(string path)
+    {
+        return path.Trim().TrimEnd('/', '\\');
     }
 
     public void Dispose()

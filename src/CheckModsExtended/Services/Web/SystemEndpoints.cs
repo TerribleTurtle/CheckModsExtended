@@ -25,9 +25,98 @@ public static class SystemEndpoints
     public static void MapSystemEndpoints(RouteGroupBuilder api)
     {
         api.MapPost("/system/path", SetSptPathAsync);
+        api.MapGet("/system/browse", BrowseDirectory);
+        api.MapPost("/system/pick-folder", PickFolderAsync);
         api.MapPost("/system/diag", ExportDiagnosticsAsync);
         api.MapGet("/system/diag/download", DownloadDiagnosticsAsync);
         api.MapPost("/system/clean", CleanAppDataAsync);
+    }
+
+    private static IResult BrowseDirectory(
+        [FromQuery] string? path,
+        [FromServices] IFolderPickerService folderPicker,
+        [FromServices] IInitializationService initService,
+        [FromServices] CommandLineArgs cmdArgs,
+        [FromServices] IFileSystem fileSystem
+    )
+    {
+        string? targetPath;
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            if (path.Contains("..", StringComparison.Ordinal))
+            {
+                return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
+            }
+
+            targetPath = SecurityHelper.GetSafePath(path);
+            if (targetPath == null || !fileSystem.DirectoryExists(targetPath))
+            {
+                return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
+            }
+        }
+        else
+        {
+            targetPath =
+                initService.ResolveSptPath(cmdArgs.Args)
+                ?? (cmdArgs.Args.Length > 0 ? SecurityHelper.GetSafePath(cmdArgs.Args[0]) : null);
+
+            if (string.IsNullOrWhiteSpace(targetPath) || !fileSystem.DirectoryExists(targetPath))
+            {
+                targetPath = fileSystem.GetCurrentDirectory();
+            }
+        }
+
+        return Results.Ok(folderPicker.BrowseDirectory(targetPath));
+    }
+
+    private static async Task<IResult> PickFolderAsync(
+        HttpRequest httpRequest,
+        [FromServices] IFolderPickerService folderPicker,
+        [FromServices] IInitializationService initService,
+        [FromServices] CommandLineArgs cmdArgs,
+        CancellationToken token
+    )
+    {
+        PickFolderRequest? req = null;
+        if (httpRequest.ContentLength is > 0 || httpRequest.HasJsonContentType())
+        {
+            try
+            {
+                req = await httpRequest.ReadFromJsonAsync(
+                    CheckModsExtendedJsonSerializerContext.Default.PickFolderRequest,
+                    token
+                );
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // Ignore empty/malformed optional body
+            }
+        }
+
+        if (!folderPicker.IsNativeDialogSupported)
+        {
+            return Results.Ok(new PickFolderResponse(null, true, false));
+        }
+
+        var initialPath = req?.InitialPath?.Trim();
+        if (string.IsNullOrWhiteSpace(initialPath))
+        {
+            initialPath =
+                initService.ResolveSptPath(cmdArgs.Args)
+                ?? (cmdArgs.Args.Length > 0 ? SecurityHelper.GetSafePath(cmdArgs.Args[0]) : null);
+        }
+
+        var selected = await folderPicker.PickFolderAsync(initialPath, token);
+        if (string.IsNullOrWhiteSpace(selected))
+        {
+            return Results.Ok(new PickFolderResponse(null, true, true));
+        }
+
+        return Results.Ok(new PickFolderResponse(selected, false, true));
     }
 
     private static async Task<IResult> SetSptPathAsync(
@@ -36,6 +125,7 @@ public static class SystemEndpoints
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IPendingScanState pendingScanState,
         [FromServices] IPluginScanCache pluginScanCache,
+        [FromServices] IInitializationService? initService = null,
         [FromServices] ICacheManager? cacheManager = null,
         [FromServices] IScanCacheService? scanCacheService = null,
         CancellationToken token = default
@@ -56,18 +146,19 @@ public static class SystemEndpoints
             return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
         }
 
-        var sptVer = await sptInstall.GetAndValidateSptVersionAsync(safePath, token);
+        var resolvedPath = initService?.ResolveSptPath([safePath]) ?? safePath;
+        var sptVer = await sptInstall.GetAndValidateSptVersionAsync(resolvedPath, token);
         if (sptVer == null)
         {
             return Results.BadRequest(new ErrorResponse("The specified directory is not a valid SPT installation."));
         }
 
-        cmdArgs.SetSptPath(safePath);
+        cmdArgs.SetSptPath(resolvedPath);
         cacheManager?.Clear();
         pluginScanCache.Clear();
         pendingScanState.UpdateState([], []);
 
-        return Results.Ok(new SetSptPathResponse(safePath, sptVer.ToString(), true));
+        return Results.Ok(new SetSptPathResponse(resolvedPath, sptVer.ToString(), true));
     }
 
     private static async Task<IResult> ExportDiagnosticsAsync(

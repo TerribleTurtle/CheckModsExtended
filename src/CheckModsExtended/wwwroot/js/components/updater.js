@@ -85,9 +85,10 @@ export const updaterMethods = {
                         (m.name === result.modName || m.localName === result.modName)
                     );
                     if (mod) {
-                        mod.localVersion = result.newVersion || mod.latestVersion || mod.localVersion;
-                        if (mod.latestVersion && mod.localVersion === mod.latestVersion) {
+                        mod.localVersion = result.newVersion || mod.compatibleVersion || mod.latestVersion || mod.localVersion;
+                        if ((mod.latestVersion && mod.localVersion === mod.latestVersion) || (mod.compatibleVersion && mod.localVersion === mod.compatibleVersion)) {
                             mod.status = 'UpToDate';
+                            mod.incompatibilityReason = null;
                         }
                     }
                 }
@@ -162,7 +163,7 @@ export const updaterMethods = {
     },
 
     async previewSelectedUpdates() {
-        const mods = (this.selectedMods || []).filter(m => m.status === 'UpdateAvailable' && !m.isIgnored);
+        const mods = (this.selectedMods || []).filter(m => !m.isIgnored && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl)));
         if (mods.length === 0) {
             this.showToast('No selected mods have available updates.', 'warning');
             return null;
@@ -178,7 +179,7 @@ export const updaterMethods = {
     },
 
     async applySelectedUpdates() {
-        const mods = (this.selectedMods || []).filter(m => m.status === 'UpdateAvailable' && !m.isIgnored);
+        const mods = (this.selectedMods || []).filter(m => !m.isIgnored && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl)));
         if (mods.length === 0) {
             this.showToast('No selected mods have available updates.', 'warning');
             return null;

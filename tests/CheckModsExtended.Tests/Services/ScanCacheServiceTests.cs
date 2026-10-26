@@ -65,6 +65,38 @@ public class ScanCacheServiceTests
     }
 
     [Fact]
+    public async Task LoadCacheForPathAsync_IsolatesCachesPerSptFolder()
+    {
+        var pathA = Path.Combine(Path.GetTempPath(), "Games", "SPT_40");
+        var pathB = Path.Combine(Path.GetTempPath(), "Games", "SPT_41");
+        var pathUnscanned = Path.Combine(Path.GetTempPath(), "Games", "SPT_Unscanned");
+
+        var recordA = new ScanCacheRecord(
+            TimeProvider.System.GetUtcNow(),
+            pathA,
+            new ScanResponse(new List<ModDto>(), null, "4.0.13")
+        );
+        var recordB = new ScanCacheRecord(
+            TimeProvider.System.GetUtcNow(),
+            pathB,
+            new ScanResponse(new List<ModDto>(), null, "4.1.6")
+        );
+
+        await _service.SaveCacheAsync(recordA);
+        await _service.SaveCacheAsync(recordB);
+
+        var loadedA = await _service.LoadCacheForPathAsync(pathA);
+        var loadedB = await _service.LoadCacheForPathAsync(pathB);
+        var loadedUnscanned = await _service.LoadCacheForPathAsync(pathUnscanned);
+
+        Assert.NotNull(loadedA);
+        Assert.Equal("4.0.13", loadedA.Response.SptVersion);
+        Assert.NotNull(loadedB);
+        Assert.Equal("4.1.6", loadedB.Response.SptVersion);
+        Assert.Null(loadedUnscanned);
+    }
+
+    [Fact]
     public async Task SaveCacheAsync_SwallowsExceptions_AndLogsWarning()
     {
         _fileSystem.UnauthorizedPaths.Add(Path.Combine(_appDataDir, "scan_cache.json.tmp"));

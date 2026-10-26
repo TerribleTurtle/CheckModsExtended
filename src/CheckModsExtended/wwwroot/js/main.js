@@ -36,11 +36,18 @@ export function createModManager() {
             if (savedSortCol) this.sort.column = savedSortCol;
             if (savedSortDir) this.sort.direction = savedSortDir;
 
+            if (typeof this.loadSavedSptPaths === 'function') {
+                this.loadSavedSptPaths();
+            }
+
             ApiService.fetchStatus().then(data => {
                 if (data && data.version) this.meta.appVersion = data.version;
                 if (data && data.sptVersion) this.meta.sptVersion = data.sptVersion;
                 if (data && (data.sptPath || data.SptPath)) this.meta.sptPath = data.sptPath || data.SptPath;
                 if (data && data.appUpdateAvailable !== undefined) this.meta.appUpdateAvailable = data.appUpdateAvailable;
+                if (this.meta.sptPath && typeof this.rememberSptPath === 'function') {
+                    this.rememberSptPath(this.meta.sptPath, this.meta.sptVersion);
+                }
             }).finally(async () => {
                 try {
                     const loadedSettings = await ApiService.fetchSettings();

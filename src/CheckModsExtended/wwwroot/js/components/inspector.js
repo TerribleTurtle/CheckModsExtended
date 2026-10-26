@@ -322,6 +322,13 @@ export const inspectorMethods = {
         });
     },
 
+    canUpdateMod(mod) {
+        if (!mod || mod.isIgnored) return false;
+        if (mod.status === 'UpdateAvailable') return true;
+        if (mod.status === 'Incompatible' && Boolean(mod.compatibleVersion && mod.downloadUrl)) return true;
+        return false;
+    },
+
     getStatusClass(mod) {
         if (!mod) return 'status-unknown';
         if (mod.needsConfirmation) return 'status-update';
@@ -352,7 +359,9 @@ export const inspectorMethods = {
         if (mod.status === 'NewerInstalled') return 'NEWER';
         if (mod.status === 'UpdateAvailable') return 'UPDATE';
         if (mod.status === 'UpdateBlocked') return 'BLOCKED';
-        if (mod.status === 'Incompatible') return 'INCOMPATIBLE';
+        if (mod.status === 'Incompatible') {
+            return (mod.compatibleVersion && mod.downloadUrl) ? 'INCOMPATIBLE · UPDATE' : 'INCOMPATIBLE';
+        }
         return 'UNKNOWN';
     },
 

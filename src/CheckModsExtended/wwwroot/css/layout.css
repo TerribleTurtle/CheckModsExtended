@@ -92,14 +92,48 @@
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
-    width: 380px;
-    max-width: 90vw;
+    width: 440px;
+    max-width: 92vw;
     background: var(--bg-surface);
     border: 1px solid var(--border-default);
     border-radius: var(--radius-md);
     padding: var(--space-md);
     box-shadow: var(--shadow-lg);
     z-index: 100;
+}
+
+.saved-paths-list {
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-base);
+    padding: var(--space-xs);
+}
+
+.saved-path-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-xs);
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.saved-path-item:hover {
+    background: var(--bg-elevated);
+    border-color: var(--border-default);
+}
+
+.saved-path-item.active {
+    background: rgba(16, 185, 129, 0.08);
+    border-color: rgba(16, 185, 129, 0.3);
 }
 
 /* ───── Structured Scan Ticker Bar ───── */

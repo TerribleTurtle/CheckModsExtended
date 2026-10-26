@@ -39,18 +39,50 @@
 
                 <!-- Active SPT Path Switcher -->
                 <div class="path-switcher-container">
-                    <button type="button" class="path-switcher-btn" @click="ui.showPathSwitcher = !ui.showPathSwitcher" :title="meta.sptPath || 'Switch SPT Installation Path'">
+                    <button type="button" class="path-switcher-btn" @click="togglePathSwitcher()" :title="meta.sptPath || 'Switch SPT Installation Path'">
                         <span>📁</span>
                         <span x-text="meta.sptPath ? (meta.sptPath.split(/[\\/]/).filter(Boolean).pop() || meta.sptPath) : 'SPT Root'"></span>
                         <span class="version-tag ml-1" x-text="'SPT v' + (meta.sptVersion || '?')" x-show="meta.sptVersion"></span>
                         <span style="font-size: 8px; opacity: 0.7;">▼</span>
                     </button>
                     <div class="path-switcher-popover" x-show="ui.showPathSwitcher" @click.outside="ui.showPathSwitcher = false" style="display: none;">
-                        <div class="font-semibold text-xs mb-2 text-primary">Switch Active SPT Installation Path</div>
-                        <div class="text-2xs text-muted mb-2">Current: <code class="font-mono" x-text="meta.sptPath || 'Not configured'"></code></div>
+                        <div class="flex items-center justify-between gap-xs mb-2">
+                            <div class="font-semibold text-xs text-primary">SPT Installations</div>
+                            <button type="button" class="btn-primary text-2xs" @click="pickSptFolder()" :disabled="ui.pickingFolder" title="Add or switch SPT folder via Windows Explorer">
+                                <span x-text="ui.pickingFolder ? 'Opening…' : '📂 Browse…'"></span>
+                            </button>
+                        </div>
+
+                        <!-- Saved SPT Folders List -->
+                        <div class="saved-paths-list mb-2" role="listbox" aria-label="Saved SPT folders">
+                            <template x-if="!ui.savedSptPaths || ui.savedSptPaths.length === 0">
+                                <div class="text-2xs text-muted p-2">No saved SPT folders yet. Click Browse to add one.</div>
+                            </template>
+                            <template x-for="saved in ui.savedSptPaths" :key="saved.path">
+                                <div class="saved-path-item" :class="{'active': isCurrentSptPath(saved.path)}" @click="setSptPath(saved.path); ui.showPathSwitcher = false;">
+                                    <div class="flex flex-col overflow-hidden flex-1">
+                                        <div class="flex items-center gap-xs">
+                                            <span x-text="isCurrentSptPath(saved.path) ? '⚡' : '📁'"></span>
+                                            <span class="font-semibold text-xs text-primary truncate" x-text="saved.name"></span>
+                                            <template x-if="saved.sptVersion">
+                                                <span class="version-tag text-2xs" x-text="'SPT v' + saved.sptVersion"></span>
+                                            </template>
+                                            <template x-if="isCurrentSptPath(saved.path)">
+                                                <span class="badge badge-success text-2xs">Active</span>
+                                            </template>
+                                        </div>
+                                        <div class="font-mono text-2xs text-muted truncate mt-05" x-text="saved.path" :title="saved.path"></div>
+                                    </div>
+                                    <template x-if="!isCurrentSptPath(saved.path)">
+                                        <button type="button" class="btn-icon-action text-2xs" title="Remove from saved folders" @click.stop="removeSavedSptPath(saved.path)">✕</button>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+
                         <div class="flex gap-xs">
-                            <input type="text" x-model="ui.pathInput" placeholder="C:\Games\SPT" class="form-input flex-1 text-xs" @keydown.enter="setSptPath(ui.pathInput); ui.showPathSwitcher = false;">
-                            <button class="btn-primary text-xs" @click="setSptPath(ui.pathInput); ui.showPathSwitcher = false;">Apply</button>
+                            <input type="text" x-model="ui.pathInput" placeholder="Or paste folder path (e.g. B:\Game Storage\SPT)" aria-label="SPT installation folder path" class="form-input flex-1 text-xs font-mono" @keydown.enter="setSptPath(ui.pathInput); ui.showPathSwitcher = false;">
+                            <button type="button" class="btn-secondary text-xs" @click="setSptPath(ui.pathInput); ui.showPathSwitcher = false;">Add</button>
                         </div>
                     </div>
                 </div>
@@ -316,17 +348,17 @@
                                         <!-- 7. Latest Version + SemVer Diff Badge -->
                                         <td class="col-latest">
                                             <div class="flex items-center gap-xs">
-                                                <span class="col-version font-semibold" :class="mod.status === 'UpdateAvailable' ? 'text-warning' : 'text-primary'" x-text="mod.latestVersion && mod.latestVersion !== 'Unknown' ? 'v' + mod.latestVersion : '—'"></span>
-                                                <template x-if="mod.status === 'UpdateAvailable' && getSemverDiffBadge(mod.localVersion, mod.latestVersion)">
-                                                    <span class="badge semver-badge" :class="'semver-' + getSemverDiffBadge(mod.localVersion, mod.latestVersion)" x-text="getSemverDiffBadge(mod.localVersion, mod.latestVersion).toUpperCase()"></span>
+                                                <span class="col-version font-semibold" :class="canUpdateMod(mod) ? 'text-warning' : 'text-primary'" x-text="(mod.compatibleVersion || mod.latestVersion) && (mod.compatibleVersion || mod.latestVersion) !== 'Unknown' ? 'v' + (mod.compatibleVersion || mod.latestVersion) : '—'"></span>
+                                                <template x-if="canUpdateMod(mod) && getSemverDiffBadge(mod.localVersion, mod.compatibleVersion || mod.latestVersion)">
+                                                    <span class="badge semver-badge" :class="'semver-' + getSemverDiffBadge(mod.localVersion, mod.compatibleVersion || mod.latestVersion)" x-text="getSemverDiffBadge(mod.localVersion, mod.compatibleVersion || mod.latestVersion).toUpperCase()"></span>
                                                 </template>
                                             </div>
                                         </td>
                                         <!-- 8. Quick Actions -->
                                         <td class="col-actions" @click.stop>
                                             <div class="flex items-center justify-end gap-2xs">
-                                                <button class="btn-icon-action btn-action-update" x-show="mod.status === 'UpdateAvailable' && !mod.isIgnored" @click="applyUpdate(mod)" title="Update this mod">⚡</button>
-                                                <button class="btn-icon-action btn-action-preview" x-show="mod.status === 'UpdateAvailable' && !mod.isIgnored" @click="previewUpdate(mod)" title="Preview update dry-run">👁️</button>
+                                                <button class="btn-icon-action btn-action-update" x-show="canUpdateMod(mod)" @click="applyUpdate(mod)" title="Update this mod">⚡</button>
+                                                <button class="btn-icon-action btn-action-preview" x-show="canUpdateMod(mod)" @click="previewUpdate(mod)" title="Preview update dry-run">👁️</button>
                                                 <button class="btn-icon-action" x-show="mod.localDirectory" @click="openLocalFolder(mod)" title="Open local folder">📂</button>
                                                 <button class="btn-icon-action" x-show="mod.modUrl || mod.downloadUrl" @click="openForgeUrl(mod)" title="Open Forge page">🌐</button>
                                                 <button class="btn-icon-action" x-show="mod.sourceCodeUrl && !mod.modUrl && !mod.downloadUrl" @click="openSourceUrl(mod)" title="Open source repository">💻</button>
@@ -432,7 +464,7 @@
                                     <h3 class="text-error">Incompatible with Current SPT</h3>
                                     <p class="text-xs" x-text="selectedMod.incompatibilityReason || 'Not compatible with this SPT version.'"></p>
                                     <template x-if="selectedMod.compatibleVersion">
-                                        <div class="text-xs mt-1">Latest compatible: <strong x-text="selectedMod.compatibleVersion"></strong></div>
+                                        <div class="text-xs mt-1 text-success">✓ Compatible update available for SPT <span x-text="meta.sptVersion || 'current'"></span>: <strong x-text="'v' + selectedMod.compatibleVersion"></strong></div>
                                     </template>
                                     <template x-if="!selectedMod.compatibleVersion">
                                         <div class="text-xs mt-1 text-error">No compatible version available for SPT <span x-text="meta.sptVersion || 'current'"></span>.</div>
@@ -495,10 +527,10 @@
 
                             <!-- Actions Row -->
                             <div class="flex gap-xs flex-wrap mt-2">
-                                <template x-if="selectedMod?.status === 'UpdateAvailable' && !selectedMod?.isIgnored">
+                                <template x-if="canUpdateMod(selectedMod)">
                                     <button class="btn-primary text-xs" @click="applyUpdate(selectedMod)" :disabled="updater.installing">Install Update</button>
                                 </template>
-                                <template x-if="selectedMod?.status === 'UpdateAvailable' && !selectedMod?.isIgnored">
+                                <template x-if="canUpdateMod(selectedMod)">
                                     <button class="btn-secondary text-xs" @click="previewUpdate(selectedMod)" :disabled="updater.planning">Dry Run Preview</button>
                                 </template>
                                 <button class="btn-secondary text-xs" x-show="selectedMod?.localDirectory" @click="openLocalFolder(selectedMod)">Open Folder</button>
@@ -977,8 +1009,11 @@
                 </p>
                 <div class="settings-group mb-3">
                     <label class="form-label" for="diag-output-path">Destination Folder or .zip Path</label>
-                    <input id="diag-output-path" type="text" x-model="ui.diagOutputPath" class="form-input w-full font-mono text-xs" placeholder="Leave blank for current working directory, or enter a folder path...">
-                    <span class="form-hint">You can enter a directory (e.g. <code>D:\SPT</code>) or a full file path ending in <code>.zip</code>.</span>
+                    <div class="flex gap-xs">
+                        <input id="diag-output-path" type="text" x-model="ui.diagOutputPath" class="form-input flex-1 font-mono text-xs" placeholder="Leave blank for current working directory, or enter a folder path...">
+                        <button type="button" class="btn-secondary text-xs" @click="pickFolderForInput('diag')" :disabled="ui.pickingFolder" title="Browse for destination folder">📂 Browse…</button>
+                    </div>
+                    <span class="form-hint">You can select a folder (e.g. <code>D:\SPT</code>) or enter a full file path ending in <code>.zip</code>.</span>
                 </div>
                 <template x-if="ui.lastDiagArchivePath">
                     <div class="alert-box alert-success mb-2">
@@ -1121,7 +1156,10 @@
                             <h3>App Paths</h3>
                             <label class="form-label" for="setting-appdata">App Data Directory</label>
                             <div class="text-muted text-2xs mb-2">Default: <code>%APPDATA%\SptCheckModsExtended</code></div>
-                            <input type="text" id="setting-appdata" name="appDataDirectory" x-model="settings.AppPaths.AppDataDirectory" class="form-input w-full" placeholder="Leave empty for default">
+                            <div class="flex gap-xs">
+                                <input type="text" id="setting-appdata" name="appDataDirectory" x-model="settings.AppPaths.AppDataDirectory" class="form-input flex-1" placeholder="Leave empty for default">
+                                <button type="button" class="btn-secondary text-xs" @click="pickFolderForInput('appdata')" :disabled="ui.pickingFolder" title="Browse for App Data folder">📂 Browse…</button>
+                            </div>
                         </div>
                         <div class="settings-group">
                             <h3>Ignored Updates</h3>

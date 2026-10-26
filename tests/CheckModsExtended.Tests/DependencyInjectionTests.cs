@@ -77,6 +77,9 @@ public sealed class DependencyInjectionTests
         var forgeApiClient = serviceProvider.GetRequiredService<IForgeApiClient>();
         Assert.NotNull(forgeApiClient);
 
+        var folderPicker = serviceProvider.GetRequiredService<IFolderPickerService>();
+        Assert.NotNull(folderPicker);
+
         var fileSystem = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IFileSystem>();
         Assert.NotNull(fileSystem);
         var fileSystem2 = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IFileSystem>();

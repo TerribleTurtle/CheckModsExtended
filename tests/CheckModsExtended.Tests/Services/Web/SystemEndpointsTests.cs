@@ -555,6 +555,206 @@ public sealed class SystemEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task Browse_directory_endpoint_with_valid_path_returns_subdirectories_and_spt_flags()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("spt-browse-endpoint-");
+        try
+        {
+            var sptSub = Path.Combine(tempDir.FullName, "MySptInstall");
+            var otherSub = Path.Combine(tempDir.FullName, "OtherFolder");
+            Directory.CreateDirectory(sptSub);
+            Directory.CreateDirectory(otherSub);
+            await File.WriteAllTextAsync(Path.Combine(sptSub, "SPT.Server.exe"), string.Empty);
+
+            var launcher = new TestBrowserLauncher();
+            using var cts = new CancellationTokenSource();
+
+            var runTask = WebManagerHost.RunAsync(
+                [tempDir.FullName],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                }
+            );
+
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var encoded = Uri.EscapeDataString(tempDir.FullName);
+            var response = await client.GetAsync($"{url}/api/system/browse?path={encoded}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var result = await response.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.DirectoryBrowseResponse
+            );
+
+            Assert.NotNull(result);
+            Assert.Equal(Path.GetFullPath(tempDir.FullName), result.CurrentPath);
+            Assert.Equal(2, result.Directories.Count);
+            Assert.Equal("MySptInstall", result.Directories[0].Name);
+            Assert.True(result.Directories[0].IsSptRoot);
+            Assert.Equal("OtherFolder", result.Directories[1].Name);
+            Assert.False(result.Directories[1].IsSptRoot);
+
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir.FullName))
+            {
+                Directory.Delete(tempDir.FullName, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Browse_directory_endpoint_with_traversal_path_returns_bad_request()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var encoded = Uri.EscapeDataString(@"C:\games\..\secret");
+        var response = await client.GetAsync($"{url}/api/system/browse?path={encoded}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Pick_folder_endpoint_when_folder_selected_returns_selected_path()
+    {
+        var fakePicker = new FakeFolderPickerService { SelectedPath = @"D:\Games\SPT", Supported = true };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IFolderPickerService>(fakePicker);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var response = await client.PostAsJsonAsync(
+            $"{url}/api/system/pick-folder",
+            new PickFolderRequest(@"C:\Games"),
+            CheckModsExtendedJsonSerializerContext.Default.PickFolderRequest
+        );
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.PickFolderResponse
+        );
+
+        Assert.NotNull(result);
+        Assert.False(result.Cancelled);
+        Assert.True(result.Supported);
+        Assert.Equal(@"D:\Games\SPT", result.Path);
+        Assert.Equal(@"C:\Games", fakePicker.LastInitialDirectory);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Pick_folder_endpoint_when_cancelled_returns_cancelled_true()
+    {
+        var fakePicker = new FakeFolderPickerService { SelectedPath = null, Supported = true };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IFolderPickerService>(fakePicker);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var response = await client.PostAsync($"{url}/api/system/pick-folder", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.PickFolderResponse
+        );
+
+        Assert.NotNull(result);
+        Assert.True(result.Cancelled);
+        Assert.True(result.Supported);
+        Assert.Null(result.Path);
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private sealed class FakeFolderPickerService : IFolderPickerService
+    {
+        public string? SelectedPath { get; set; }
+        public bool Supported { get; set; } = true;
+        public string? LastInitialDirectory { get; private set; }
+
+        public bool IsNativeDialogSupported
+        {
+            get { return Supported; }
+        }
+
+        public DirectoryBrowseResponse BrowseDirectory(string path)
+        {
+            return new DirectoryBrowseResponse(path, null, false, [], []);
+        }
+
+        public Task<string?> PickFolderAsync(
+            string? initialDirectory = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            LastInitialDirectory = initialDirectory;
+            return Task.FromResult(SelectedPath);
+        }
+    }
+
     private sealed class FakeDiagnosticService : IDiagnosticService
     {
         public string? ArchivePath { get; set; }

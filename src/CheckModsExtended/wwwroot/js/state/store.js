@@ -52,6 +52,8 @@ export function createInitialState() {
             rateLimitRetrySeconds: null,
             inspectorTab: 'overview',
             pathInput: '',
+            pickingFolder: false,
+            savedSptPaths: [],
             backupsModalOpen: false,
             updateModalOpen: false,
             showPathSwitcher: false,

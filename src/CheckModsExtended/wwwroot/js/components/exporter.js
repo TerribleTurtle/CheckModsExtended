@@ -5,6 +5,16 @@
  */
 import { ApiService } from '../services/api.js';
 
+function normalizePathKey(p) {
+    return (p || '').trim().replace(/[\\/]+$/, '').toLowerCase();
+}
+
+function getFolderDisplayName(p) {
+    if (!p) return 'SPT Root';
+    const parts = p.split(/[\\/]/).filter(Boolean);
+    return parts.length > 0 ? parts[parts.length - 1] : p;
+}
+
 export const exporterMethods = {
     copyModsList(e) {
         const list = this.mods.map(m => `- ${m.name || m.localName} (v${m.localVersion || 'Unknown'}) - ${m.status}`).join('\n');
@@ -101,7 +111,8 @@ export const exporterMethods = {
         if (incompatibleCount > 0) {
             for (const m of this.incompatibleMods) {
                 const reason = m.incompatibilityReason || 'Not compatible with current SPT';
-                problemLines.push(`- [Incompatible] **${m.name || m.localName}** (v${m.localVersion || '?'}) — ${reason}`);
+                const updateNote = m.compatibleVersion ? ` (v${m.compatibleVersion} available for SPT ${sptVer})` : '';
+                problemLines.push(`- [Incompatible] **${m.name || m.localName}** (v${m.localVersion || '?'}) — ${reason}${updateNote}`);
             }
         }
         if (blockedCount > 0) {
@@ -212,6 +223,133 @@ export const exporterMethods = {
         return await this.cleanAppData();
     },
 
+    loadSavedSptPaths() {
+        try {
+            if (typeof localStorage === 'undefined') return;
+            const raw = localStorage.getItem('cme-saved-spt-paths');
+            if (!raw) {
+                this.ui.savedSptPaths = [];
+                return;
+            }
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                this.ui.savedSptPaths = parsed
+                    .filter(item => item && typeof item.path === 'string' && item.path.trim())
+                    .map(item => ({
+                        path: item.path.trim(),
+                        name: item.name || getFolderDisplayName(item.path),
+                        sptVersion: item.sptVersion || null
+                    }));
+            }
+        } catch (err) {
+            this.ui.savedSptPaths = [];
+        }
+    },
+
+    rememberSptPath(path, sptVersion = null) {
+        if (!path || !path.trim()) return;
+        const cleanPath = path.trim();
+        const key = normalizePathKey(cleanPath);
+        const existing = Array.isArray(this.ui.savedSptPaths) ? [...this.ui.savedSptPaths] : [];
+        const idx = existing.findIndex(item => normalizePathKey(item.path) === key);
+        const entry = {
+            path: cleanPath,
+            name: getFolderDisplayName(cleanPath),
+            sptVersion: sptVersion || (idx >= 0 ? existing[idx].sptVersion : null)
+        };
+        if (idx >= 0) {
+            existing.splice(idx, 1, entry);
+        } else {
+            existing.unshift(entry);
+        }
+        this.ui.savedSptPaths = existing;
+        try {
+            if (typeof localStorage !== 'undefined') {
+                localStorage.setItem('cme-saved-spt-paths', JSON.stringify(this.ui.savedSptPaths));
+            }
+        } catch (err) {
+            // Ignore storage quota errors
+        }
+    },
+
+    removeSavedSptPath(path) {
+        const key = normalizePathKey(path);
+        this.ui.savedSptPaths = (this.ui.savedSptPaths || []).filter(item => normalizePathKey(item.path) !== key);
+        try {
+            if (typeof localStorage !== 'undefined') {
+                localStorage.setItem('cme-saved-spt-paths', JSON.stringify(this.ui.savedSptPaths));
+            }
+        } catch (err) {
+            // Ignore storage errors
+        }
+    },
+
+    isCurrentSptPath(path) {
+        if (!path || !this.meta.sptPath) return false;
+        return normalizePathKey(path) === normalizePathKey(this.meta.sptPath);
+    },
+
+    togglePathSwitcher() {
+        this.ui.showPathSwitcher = !this.ui.showPathSwitcher;
+        if (this.ui.showPathSwitcher && this.meta.sptPath) {
+            this.rememberSptPath(this.meta.sptPath, this.meta.sptVersion);
+        }
+    },
+
+    async pickSptFolder() {
+        this.ui.pickingFolder = true;
+        try {
+            const res = await ApiService.pickFolder(this.ui.pathInput || this.meta.sptPath || null);
+            const supported = res.supported ?? res.Supported ?? true;
+            const cancelled = res.cancelled ?? res.Cancelled ?? false;
+            const pickedPath = res.path || res.Path || null;
+
+            if (!supported) {
+                this.showToast('Native folder picker is only available on Windows. Enter the path manually.', 'info');
+                return null;
+            }
+
+            if (cancelled || !pickedPath) {
+                return null;
+            }
+
+            this.ui.pathInput = '';
+            const applied = await this.setSptPath(pickedPath);
+            this.ui.showPathSwitcher = false;
+            return applied;
+        } catch (err) {
+            this.showToast(`Folder picker failed: ${err.message}`, 'error');
+            return null;
+        } finally {
+            this.ui.pickingFolder = false;
+        }
+    },
+
+    async pickFolderForInput(targetType) {
+        this.ui.pickingFolder = true;
+        try {
+            const initial = targetType === 'diag'
+                ? (this.ui.diagOutputPath || this.meta.sptPath || null)
+                : (this.settings?.AppPaths?.AppDataDirectory || this.meta.sptPath || null);
+            const res = await ApiService.pickFolder(initial);
+            const pickedPath = res.path || res.Path || null;
+            const cancelled = res.cancelled ?? res.Cancelled ?? false;
+            if (!cancelled && pickedPath) {
+                if (targetType === 'diag') {
+                    this.ui.diagOutputPath = pickedPath;
+                } else if (targetType === 'appdata' && this.settings?.AppPaths) {
+                    this.settings.AppPaths.AppDataDirectory = pickedPath;
+                }
+            }
+            return pickedPath;
+        } catch (err) {
+            this.showToast(`Folder picker failed: ${err.message}`, 'error');
+            return null;
+        } finally {
+            this.ui.pickingFolder = false;
+        }
+    },
+
     async setSptPath(newPath = null) {
         const targetPath = newPath || this.ui.pathInput;
         if (!targetPath || !targetPath.trim()) {
@@ -219,13 +357,48 @@ export const exporterMethods = {
             return null;
         }
 
+        // Immediately clear previous folder's display state so old mods never remain visible
+        if (this.ui.localScanController) {
+            this.ui.localScanController.abort();
+        }
+        this.mods = [];
+        this.misplacedMods = [];
+        this.selectedMod = null;
+        this.selectedModIds = [];
+        if (this.ui.selectedIds) {
+            this.ui.selectedIds.clear();
+        }
+        this.meta.lastScan = null;
+        this.ui.driftDetected = false;
+        if (typeof this.updateFilteredMods === 'function') {
+            this.updateFilteredMods();
+        }
+
         try {
             const res = await ApiService.setSptPath(targetPath.trim());
             this.meta.sptPath = res.sptPath || res.SptPath;
             this.meta.sptVersion = res.sptVersion || res.SptVersion;
             this.ui.pathInput = '';
-            this.showToast(`SPT path switched to: ${this.meta.sptPath}`, 'success');
-            await this.handleScan();
+            this.rememberSptPath(this.meta.sptPath, this.meta.sptVersion);
+
+            // Check if we already have a cached scan for this specific SPT folder
+            const cacheData = await ApiService.fetchCache();
+            const responseData = cacheData?.response || cacheData?.Response;
+            const cachedAt = cacheData?.cachedAtUtc || cacheData?.CachedAtUtc;
+            const cachedSptVer = responseData?.sptVersion || responseData?.SptVersion;
+
+            if (cacheData && responseData && (!this.meta.sptVersion || !cachedSptVer || cachedSptVer === this.meta.sptVersion)) {
+                this.mods = responseData.mods || responseData.Mods || [];
+                const cachedMisplaced = responseData.misplacedMods || responseData.MisplacedMods || cacheData?.lastScanResult?.misplacedMods || cacheData?.misplacedMods;
+                this.misplacedMods = this.normalizeMisplacedMods(cachedMisplaced);
+                this.meta.lastScan = cachedAt ? new Date(cachedAt).getTime() : Date.now();
+                this.showToast(`Switched to ${this.meta.sptPath} (loaded ${this.mods.length} cached mods).`, 'success');
+                setTimeout(() => this.checkDrift(), 500);
+            } else {
+                this.showToast(`SPT path switched to: ${this.meta.sptPath}`, 'success');
+                await this.handleScan();
+            }
+
             return res;
         } catch (err) {
             this.showToast(`Failed to switch SPT path: ${err.message}`, 'error');

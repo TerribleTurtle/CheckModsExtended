@@ -69,4 +69,9 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.SetSptPathResponse))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.DiagExportRequest))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.DiagExportResponse))]
+[JsonSerializable(typeof(CheckModsExtended.Services.Web.DirectoryEntryDto))]
+[JsonSerializable(typeof(IReadOnlyList<CheckModsExtended.Services.Web.DirectoryEntryDto>))]
+[JsonSerializable(typeof(CheckModsExtended.Services.Web.DirectoryBrowseResponse))]
+[JsonSerializable(typeof(CheckModsExtended.Services.Web.PickFolderRequest))]
+[JsonSerializable(typeof(CheckModsExtended.Services.Web.PickFolderResponse))]
 internal sealed partial class CheckModsExtendedJsonSerializerContext : JsonSerializerContext { }
