@@ -459,4 +459,113 @@ public sealed class ConfirmEndpointTests
         }
         catch (System.OperationCanceledException) { }
     }
+
+    [Fact]
+    public async Task Confirm_accept_when_version_constraint_incompatible_returns_incompatible_status()
+    {
+        var guid = "test-incompatible-guid";
+        var apiModId = 555;
+        var pendingState = new PendingScanState();
+        var conf = CreateTestConfirmation(guid, apiModId);
+        var sptVersion = new SemanticVersioning.Version(4, 1, 0);
+        pendingState.UpdateState([conf.OriginalMod], [conf], sptVersion: sptVersion);
+
+        var confirmedStore = new FakeConfirmedMatchStore();
+        var cacheService = new FakeScanCacheService();
+        var launcher = new TestBrowserLauncher();
+        var enrichmentService = new FakeModEnrichmentService
+        {
+            EnrichedModsToReturn =
+            [
+                new Mod
+                {
+                    Local = conf.OriginalMod.Local with { LocalVersion = "1.0.0" },
+                    Api = new ForgeApiMetadata
+                    {
+                        ApiModId = apiModId,
+                        ApiName = "Incompatible API Mod",
+                        ApiVersions =
+                        [
+                            new ModVersion(
+                                1,
+                                null,
+                                "1.0.0",
+                                null,
+                                "https://download/1.0.0",
+                                "~4.0.0",
+                                null,
+                                0,
+                                null,
+                                null,
+                                null
+                            ),
+                        ],
+                    },
+                    Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, LatestVersion = "1.0.0" },
+                    Status = ModStatus.Verified,
+                },
+            ],
+        };
+        var updateOrchService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService { ValidatedVersion = sptVersion };
+        var spyCompatibilityService = new SpyCompatibilityValidationService(new CompatibilityValidationService());
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            new string[0],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
+                services.AddSingleton<ICompatibilityValidationService>(spyCompatibilityService);
+            }
+        );
+
+        var url = await launcher.WaitForUrlAsync();
+        using var client = new HttpClient();
+
+        var request = new ConfirmMatchRequest(guid, true);
+        var response = await client.PostAsJsonAsync($"{url}/api/confirm", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var returnedModDto = await response.Content.ReadFromJsonAsync<ModDto>(
+            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModDto
+        );
+
+        Assert.NotNull(returnedModDto);
+        Assert.True(spyCompatibilityService.Called);
+        Assert.Equal("Incompatible", returnedModDto.Status);
+        Assert.False(string.IsNullOrWhiteSpace(returnedModDto.IncompatibilityReason));
+
+        cts.Cancel();
+        try
+        {
+            await runTask;
+        }
+        catch (System.OperationCanceledException) { }
+    }
+
+    private sealed class SpyCompatibilityValidationService(ICompatibilityValidationService inner)
+        : ICompatibilityValidationService
+    {
+        public bool Called { get; private set; }
+
+        public (IReadOnlyList<Mod> UpdatedMods, IReadOnlyList<string> ValidationEvents) CheckModVersionCompatibility(
+            IEnumerable<Mod> mods,
+            SemanticVersioning.Version sptVersion
+        )
+        {
+            Called = true;
+            return inner.CheckModVersionCompatibility(mods, sptVersion);
+        }
+    }
 }

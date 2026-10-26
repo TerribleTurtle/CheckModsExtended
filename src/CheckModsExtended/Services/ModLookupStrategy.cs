@@ -90,6 +90,29 @@ public sealed class ModLookupStrategy(IModSearchClient forgeApiService) : IModLo
             return (incompatibleMatch, 100);
         }
 
+        // Fall back to unfiltered name search across all SPT versions
+        foreach (var searchTerm in searchTerms)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var searchResult = mod.Local.IsServerMod
+                ? await forgeApiService.SearchModsAsync(searchTerm, null, cancellationToken)
+                : await forgeApiService.SearchClientModsAsync(searchTerm, null, cancellationToken);
+
+            var searchResults = searchResult.Match(results => results, _ => []);
+
+            if (searchResults.Count == 0)
+            {
+                continue;
+            }
+
+            var bestMatch = FindBestMatch(mod, searchResults);
+            if (bestMatch is not null)
+            {
+                return bestMatch;
+            }
+        }
+
         return null;
     }
 

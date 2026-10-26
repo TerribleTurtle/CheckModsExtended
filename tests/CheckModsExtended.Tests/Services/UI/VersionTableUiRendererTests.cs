@@ -156,4 +156,42 @@ public sealed class VersionTableUiRendererTests : IDisposable
         Assert.Contains("New Dep", output);
         Assert.Contains("Old Dep no longer required", output);
     }
+
+    [Fact]
+    public void Format_version_display_returns_incompatible_when_incompatible_without_compatible_version()
+    {
+        var modWithStatus = ModFixture.CreateClientMod("test.mod", "Incompatible Mod") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.Incompatible, CompatibleVersionString = null },
+        };
+        var modWithFlag = ModFixture.CreateClientMod("test.mod2", "Incompatible Mod 2") with
+        {
+            Update = new ModUpdateState { IsLocalSptIncompatible = true, CompatibleVersionString = null },
+        };
+
+        var resultStatus = VersionTableUiRenderer.FormatVersionDisplay(modWithStatus);
+        var resultFlag = VersionTableUiRenderer.FormatVersionDisplay(modWithFlag);
+
+        Assert.Equal("[red]Incompatible[/]", resultStatus);
+        Assert.Equal("[red]Incompatible[/]", resultFlag);
+    }
+
+    [Fact]
+    public void Format_version_display_returns_version_with_incompatible_when_compatible_version_present()
+    {
+        var modWithStatus = ModFixture.CreateClientMod("test.mod", "Incompatible Mod") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.Incompatible, CompatibleVersionString = "1.3.0" },
+        };
+        var modWithFlag = ModFixture.CreateClientMod("test.mod2", "Incompatible Mod 2") with
+        {
+            Update = new ModUpdateState { IsLocalSptIncompatible = true, CompatibleVersionString = "1.3.0" },
+        };
+
+        var resultStatus = VersionTableUiRenderer.FormatVersionDisplay(modWithStatus);
+        var resultFlag = VersionTableUiRenderer.FormatVersionDisplay(modWithFlag);
+
+        Assert.Equal("[red]1.3.0 (Incompatible)[/]", resultStatus);
+        Assert.Equal("[red]1.3.0 (Incompatible)[/]", resultFlag);
+    }
 }

@@ -41,7 +41,7 @@ public sealed partial class ModSearchClient(
     /// <inheritdoc />
     public async Task<OneOf<List<ModSearchResult>, ApiError>> SearchModsAsync(
         string modName,
-        SemanticVersioning.Version sptVersion,
+        SemanticVersioning.Version? sptVersion,
         CancellationToken cancellationToken = default
     )
     {
@@ -53,7 +53,7 @@ public sealed partial class ModSearchClient(
     /// <inheritdoc />
     public async Task<OneOf<List<ModSearchResult>, ApiError>> SearchClientModsAsync(
         string modName,
-        SemanticVersioning.Version sptVersion,
+        SemanticVersioning.Version? sptVersion,
         CancellationToken cancellationToken = default
     )
     {
@@ -248,12 +248,16 @@ public sealed partial class ModSearchClient(
 
     private async Task<OneOf<List<ModSearchResult>, ApiError>> SearchModsInternalAsync(
         string searchQuery,
-        SemanticVersioning.Version sptVersion,
+        SemanticVersioning.Version? sptVersion,
         CancellationToken cancellationToken = default
     )
     {
+        var filterParam = sptVersion is not null
+            ? $"&filter[spt_version]={Uri.EscapeDataString(sptVersion.ToString())}"
+            : string.Empty;
+
         var url =
-            $"{_options.BaseUrl}mods?query={Uri.EscapeDataString(searchQuery)}&filter[spt_version]={Uri.EscapeDataString(sptVersion.ToString())}&include=versions,source_code_links&per_page=50";
+            $"{_options.BaseUrl}mods?query={Uri.EscapeDataString(searchQuery)}{filterParam}&include=versions,source_code_links&per_page=50";
 
         var res = await apiClient.GetFromJsonAsync(
             url,

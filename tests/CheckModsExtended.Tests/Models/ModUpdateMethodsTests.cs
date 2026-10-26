@@ -292,4 +292,75 @@ public sealed class ModUpdateMethodsTests
         mod = mod with { LoadWarnings = ["alt"] };
         Assert.True(mod.HasWarnings);
     }
+
+    [Fact]
+    public void Withsafetoupdate_treats_equivalent_versions_as_up_to_date()
+    {
+        var mod = NewMod(version: "1.2.0.0");
+        var update = new SafeToUpdateMod(
+            CurrentVersion: UpdateVersion("1.2.0.0"),
+            RecommendedVersion: UpdateVersion("1.2.0", "https://download/1.2.0"),
+            UpdateReason: "newer_version_available"
+        );
+
+        mod = mod.WithSafeToUpdate(update);
+
+        Assert.Equal(UpdateStatus.UpToDate, mod.Update.UpdateStatus);
+        Assert.Equal("1.2.0", mod.Update.LatestVersion);
+    }
+
+    [Fact]
+    public void Withsafetoupdate_sets_newer_installed_when_local_version_is_greater()
+    {
+        var mod = NewMod(version: "2.0.0");
+        var update = new SafeToUpdateMod(
+            CurrentVersion: UpdateVersion("2.0.0"),
+            RecommendedVersion: UpdateVersion("1.5.0", "https://download/1.5.0"),
+            UpdateReason: "downgrade_recommended"
+        );
+
+        mod = mod.WithSafeToUpdate(update);
+
+        Assert.Equal(UpdateStatus.NewerInstalled, mod.Update.UpdateStatus);
+        Assert.Equal("1.5.0", mod.Update.LatestVersion);
+    }
+
+    [Fact]
+    public void Withincompatible_sets_incompatible_status_flags_and_compatible_version()
+    {
+        var mod = NewMod();
+        var incompatible = new IncompatibleMod(
+            Id: null,
+            ModId: 2471,
+            Guid: "com.author.coolmod",
+            Name: "Cool Mod",
+            Version: "1.0.0",
+            Reason: "no_version_for_spt",
+            LatestCompatibleVersion: UpdateVersion("1.1.0")
+        );
+
+        mod = mod.WithIncompatible(incompatible, "https://download/1.1.0");
+
+        Assert.Equal(UpdateStatus.Incompatible, mod.Update.UpdateStatus);
+        Assert.True(mod.Update.IsLocalSptIncompatible);
+        Assert.Equal("1.1.0", mod.Update.CompatibleVersionString);
+        Assert.Equal("1.1.0", mod.Update.LatestVersion);
+        Assert.Equal("https://download/1.1.0", mod.Update.DownloadLink);
+        Assert.Equal("no_version_for_spt", mod.Update.IncompatibilityReason);
+    }
+
+    [Fact]
+    public void Withlocalsptincompatible_sets_all_status_fields_and_overrides()
+    {
+        var mod = NewMod();
+
+        mod = mod.WithLocalSptIncompatible("Version 1.0.0 requires SPT ~3.8.0", "1.2.0", "https://download/1.2.0");
+
+        Assert.True(mod.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.Incompatible, mod.Update.UpdateStatus);
+        Assert.Equal("Version 1.0.0 requires SPT ~3.8.0", mod.Update.IncompatibilityReason);
+        Assert.Equal("1.2.0", mod.Update.CompatibleVersionString);
+        Assert.Equal("1.2.0", mod.Update.LatestVersion);
+        Assert.Equal("https://download/1.2.0", mod.Update.DownloadLink);
+    }
 }

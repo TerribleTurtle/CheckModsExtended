@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using SemanticVersioning;
 
@@ -115,6 +116,119 @@ public sealed class ModEnrichmentService(
             i => i.ModId,
             (m, i) => m.WithIncompatible(i, linkResolver.ResolveIncompatibleLink(m, i))
         );
+
+        // Fallback evaluation for matched mods omitted from all updates lists
+        for (var i = 0; i < modList.Count; i++)
+        {
+            var mod = modList[i];
+            if (
+                !mod.IsMatched
+                || mod.Update.UpdateStatus != UpdateStatus.Unknown
+                || mod.Api.ApiVersions is not { Count: > 0 }
+            )
+            {
+                continue;
+            }
+
+            var compatibleApiVersions = mod
+                .Api.ApiVersions.Where(v => SemVer.SatisfiesRange(v.SptVersionConstraint, sptVersion))
+                .OrderByDescending(v => v.Version.ParseOrDefault())
+                .ToList();
+
+            var installedApiVersion = mod.Api.ApiVersions.FirstOrDefault(v =>
+                SemVer.AreVersionsEquivalent(v.Version, mod.Local.LocalVersion)
+            );
+
+            if (compatibleApiVersions.Count == 0)
+            {
+                var constraint =
+                    installedApiVersion?.SptVersionConstraint ?? mod.Api.ApiVersions[0].SptVersionConstraint;
+                var reason = !string.IsNullOrWhiteSpace(constraint)
+                    ? $"Version {mod.Local.LocalVersion} requires SPT {constraint}"
+                    : $"No version compatible with SPT {sptVersion}";
+
+                modList[i] = mod.WithLocalSptIncompatible(reason);
+            }
+            else
+            {
+                var latestCompatible = compatibleApiVersions[0];
+                var latestCompatibleVersion = latestCompatible.Version;
+                var latestCompatibleLink = latestCompatible.Link;
+
+                var isInstalledCompatible = true;
+                string? incompatibleReason = null;
+
+                if (installedApiVersion != null)
+                {
+                    if (
+                        !string.IsNullOrWhiteSpace(installedApiVersion.SptVersionConstraint)
+                        && !SemVer.SatisfiesRange(installedApiVersion.SptVersionConstraint, sptVersion)
+                    )
+                    {
+                        isInstalledCompatible = false;
+                        incompatibleReason =
+                            $"Version {mod.Local.LocalVersion} requires SPT {installedApiVersion.SptVersionConstraint}";
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(mod.Local.LocalSptVersion))
+                {
+                    if (
+                        SemanticVersioning.Range.TryParse(mod.Local.LocalSptVersion, out var localRange)
+                        && !SemVer.SatisfiesRange(localRange, sptVersion)
+                    )
+                    {
+                        isInstalledCompatible = false;
+                        incompatibleReason =
+                            $"Version {mod.Local.LocalVersion} requires SPT {mod.Local.LocalSptVersion}";
+                    }
+                }
+
+                if (!isInstalledCompatible)
+                {
+                    modList[i] = mod.WithLocalSptIncompatible(
+                        incompatibleReason!,
+                        latestCompatibleVersion,
+                        latestCompatibleLink
+                    );
+                }
+                else if (SemVer.AreVersionsEquivalent(mod.Local.LocalVersion, latestCompatibleVersion))
+                {
+                    modList[i] = mod with
+                    {
+                        Update = mod.Update with
+                        {
+                            UpdateStatus = UpdateStatus.UpToDate,
+                            LatestVersion = latestCompatibleVersion,
+                            DownloadLink = latestCompatibleLink ?? mod.Update.DownloadLink,
+                        },
+                    };
+                }
+                else if (mod.Local.LocalVersion.ParseOrDefault() > latestCompatibleVersion.ParseOrDefault())
+                {
+                    modList[i] = mod with
+                    {
+                        Update = mod.Update with
+                        {
+                            UpdateStatus = UpdateStatus.NewerInstalled,
+                            LatestVersion = latestCompatibleVersion,
+                            DownloadLink = latestCompatibleLink ?? mod.Update.DownloadLink,
+                        },
+                    };
+                }
+                else
+                {
+                    modList[i] = mod with
+                    {
+                        Update = mod.Update with
+                        {
+                            UpdateStatus = UpdateStatus.UpdateAvailable,
+                            LatestVersion = latestCompatibleVersion,
+                            DownloadLink = latestCompatibleLink ?? mod.Update.DownloadLink,
+                        },
+                    };
+                }
+            }
+        }
 
         // GitHub API Fallback for missing download links
         for (var i = 0; i < modList.Count; i++)

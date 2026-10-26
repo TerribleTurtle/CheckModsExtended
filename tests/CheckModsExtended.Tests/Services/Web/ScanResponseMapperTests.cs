@@ -269,4 +269,77 @@ public class ScanResponseMapperTests
         Assert.Null(mappedMod.CandidateApiAuthor);
         Assert.Null(mappedMod.CandidateApiSlug);
     }
+
+    [Fact]
+    public void To_dto_maps_status_to_incompatible_when_is_local_spt_incompatible()
+    {
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "test-guid",
+                LocalName = "IncompatibleMod",
+                FilePath = "package.json",
+                IsServerMod = true,
+                LocalAuthor = "author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata(),
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                IsLocalSptIncompatible = true,
+                CompatibleVersionString = "1.3.0",
+                IncompatibilityReason = "Incompatible with SPT 3.9.0",
+            },
+        };
+
+        var dto = mod.ToDto();
+
+        Assert.Equal("Incompatible", dto.Status);
+    }
+
+    [Fact]
+    public void To_domain_sets_is_local_spt_incompatible_when_dto_status_is_incompatible()
+    {
+        var dto = new ModDto(
+            Id: 123,
+            Name: "IncompatibleMod",
+            LocalName: "IncompatibleMod",
+            Author: "Author",
+            LocalVersion: "1.0.0",
+            LatestVersion: "1.3.0",
+            Status: "Incompatible",
+            IsServerMod: true,
+            ModUrl: null,
+            DownloadUrl: null,
+            IncompatibilityReason: "Requires newer SPT",
+            CompatibleVersion: "1.3.0",
+            BlockReason: null,
+            BlockingMods: null,
+            AddedDependencies: null,
+            RemovedDependencies: null,
+            SourceCodeUrl: null,
+            LocalSptVersion: "3.8.0",
+            HasWarnings: false,
+            IsDuplicate: false,
+            LoadWarnings: null,
+            IsIgnored: false,
+            IsPaired: false,
+            LocalDirectory: null,
+            IgnoreSource: null,
+            NeedsConfirmation: false,
+            ConfidenceScore: null,
+            CandidateApiModId: null,
+            CandidateApiName: null,
+            CandidateApiAuthor: null,
+            CandidateApiSlug: null,
+            LocalGuid: "guid-123"
+        );
+
+        var domain = dto.ToDomain();
+
+        Assert.True(domain.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.Incompatible, domain.Update.UpdateStatus);
+    }
 }

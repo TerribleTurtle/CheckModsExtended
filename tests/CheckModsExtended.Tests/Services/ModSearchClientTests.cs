@@ -26,6 +26,20 @@ public sealed class ModSearchClientTests
         }
     }
 
+    private sealed class RecordingHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        public HttpRequestMessage? LastRequest { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            LastRequest = request;
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+        }
+    }
+
     private static ModSearchClient CreateClient(HttpStatusCode status, string body)
     {
         var options = Options.Create(new ForgeApiOptions { BaseUrl = "https://example.test/" });
@@ -46,6 +60,24 @@ public sealed class ModSearchClientTests
         Assert.True(result.IsT0);
         Assert.Single(result.AsT0);
         Assert.Equal("test-slug", result.AsT0[0].Slug);
+    }
+
+    [Fact]
+    public async Task SearchModsAsync_WithoutSptVersion_OmitsSptVersionFilterFromUrl()
+    {
+        var handler = new RecordingHandler(HttpStatusCode.OK, @"{""success"":true,""data"":[]}");
+        var options = Options.Create(new ForgeApiOptions { BaseUrl = "https://example.test/" });
+        var httpClient = new HttpClient(handler);
+        var apiClient = new ForgeApiClient(httpClient, NullLogger<ForgeApiClient>.Instance);
+        var client = new ModSearchClient(apiClient, options, NullLogger<ModSearchClient>.Instance);
+
+        var result = await client.SearchModsAsync("TestMod", null);
+
+        Assert.True(result.IsT0);
+        Assert.NotNull(handler.LastRequest);
+        var url = handler.LastRequest!.RequestUri!.ToString();
+        Assert.Contains("query=Test Mod", url);
+        Assert.DoesNotContain("filter[spt_version]", url);
     }
 
     [Fact]

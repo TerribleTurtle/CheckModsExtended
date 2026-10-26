@@ -1,3 +1,5 @@
+using CheckModsExtended.Utils;
+
 namespace CheckModsExtended.Models;
 
 /// <summary>
@@ -48,11 +50,23 @@ public static class ModExtensions
     /// <returns>A new <see cref="Mod"/> instance with the available update details.</returns>
     public static Mod WithSafeToUpdate(this Mod mod, SafeToUpdateMod update)
     {
-        var isActuallyUpToDate = string.Equals(
-            mod.Local.LocalVersion,
-            update.RecommendedVersion?.Version,
-            StringComparison.OrdinalIgnoreCase
-        );
+        var recommendedVersion = update.RecommendedVersion?.Version;
+        UpdateStatus status;
+        if (SemVer.AreVersionsEquivalent(mod.Local.LocalVersion, recommendedVersion))
+        {
+            status = UpdateStatus.UpToDate;
+        }
+        else if (
+            !string.IsNullOrWhiteSpace(recommendedVersion)
+            && mod.Local.LocalVersion.ParseOrDefault() > recommendedVersion.ParseOrDefault()
+        )
+        {
+            status = UpdateStatus.NewerInstalled;
+        }
+        else
+        {
+            status = UpdateStatus.UpdateAvailable;
+        }
 
         return mod with
         {
@@ -60,7 +74,7 @@ public static class ModExtensions
             {
                 LatestVersion = update.RecommendedVersion?.Version,
                 DownloadLink = update.RecommendedVersion?.Link,
-                UpdateStatus = isActuallyUpToDate ? UpdateStatus.UpToDate : UpdateStatus.UpdateAvailable,
+                UpdateStatus = status,
             },
         };
     }
@@ -122,6 +136,9 @@ public static class ModExtensions
                 IncompatibilityReason = incompatible.Reason,
                 DownloadLink = downloadLink,
                 UpdateStatus = UpdateStatus.Incompatible,
+                IsLocalSptIncompatible = true,
+                CompatibleVersionString = incompatible.LatestCompatibleVersion?.Version,
+                LatestVersion = incompatible.LatestCompatibleVersion?.Version ?? mod.Update.LatestVersion,
             },
         };
     }
@@ -133,15 +150,23 @@ public static class ModExtensions
     /// <param name="reason">The reason for incompatibility.</param>
     /// <param name="compatibleVersion">The specific version that would be compatible, if known.</param>
     /// <returns>A new <see cref="Mod"/> instance marked as locally SPT incompatible.</returns>
-    public static Mod WithLocalSptIncompatible(this Mod mod, string reason, string? compatibleVersion = null)
+    public static Mod WithLocalSptIncompatible(
+        this Mod mod,
+        string reason,
+        string? compatibleVersion = null,
+        string? downloadLink = null
+    )
     {
         return mod with
         {
             Update = mod.Update with
             {
                 IsLocalSptIncompatible = true,
+                UpdateStatus = UpdateStatus.Incompatible,
                 IncompatibilityReason = reason,
                 CompatibleVersionString = compatibleVersion,
+                LatestVersion = compatibleVersion ?? mod.Update.LatestVersion,
+                DownloadLink = downloadLink ?? mod.Update.DownloadLink,
             },
         };
     }

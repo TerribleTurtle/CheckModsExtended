@@ -87,9 +87,27 @@ public sealed class SemVerTests
     }
 
     [Fact]
+    public void Satisfiesrange_evaluates_prerelease_version_against_release_constraint()
+    {
+        var prerelease = new SemanticVersioning.Version("4.1.0-rc1");
+        Assert.True(SemVer.SatisfiesRange("~4.1.0", prerelease));
+        Assert.False(SemVer.SatisfiesRange("~4.0.0", prerelease));
+    }
+
+    [Fact]
+    public void Satisfiesrange_with_parsed_range_evaluates_prerelease_version()
+    {
+        var prerelease = new SemanticVersioning.Version("4.1.0-rc1");
+        var matchingRange = SemanticVersioning.Range.Parse("~4.1.0");
+        var nonMatchingRange = SemanticVersioning.Range.Parse("~4.0.0");
+        Assert.True(SemVer.SatisfiesRange(matchingRange, prerelease));
+        Assert.False(SemVer.SatisfiesRange(nonMatchingRange, prerelease));
+    }
+
+    [Fact]
     public void Satisfiesrange_returns_false_for_missing_constraint_null()
     {
-        Assert.False(SemVer.SatisfiesRange(null, new SemanticVersioning.Version("1.0.0")));
+        Assert.False(SemVer.SatisfiesRange((string?)null, new SemanticVersioning.Version("1.0.0")));
     }
 
     [Fact]

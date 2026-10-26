@@ -73,7 +73,9 @@ public static class ScanResponseMapper
             Author: m.DisplayAuthor,
             LocalVersion: m.Local.LocalVersion,
             LatestVersion: m.Update.LatestVersion ?? "Unknown",
-            Status: m.Update.UpdateStatus.ToString(),
+            Status: m.Update.IsLocalSptIncompatible
+                ? UpdateStatus.Incompatible.ToString()
+                : m.Update.UpdateStatus.ToString(),
             IsServerMod: m.Local.IsServerMod,
             ModUrl: m.Api.ApiUrl,
             DownloadUrl: m.Update.DownloadLink,
@@ -158,6 +160,8 @@ public static class ScanResponseMapper
                 IncompatibilityReason = dto.IncompatibilityReason,
                 CompatibleVersionString = dto.CompatibleVersion,
                 BlockReason = dto.BlockReason,
+                IsLocalSptIncompatible =
+                    status == UpdateStatus.Incompatible || !string.IsNullOrWhiteSpace(dto.IncompatibilityReason),
                 UpdateSuppressed = dto.IsIgnored,
                 UpdateSuppressedSource = Enum.TryParse<CheckModsExtended.Models.IgnoreSource>(
                     dto.IgnoreSource,

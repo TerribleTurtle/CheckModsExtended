@@ -13,15 +13,25 @@ internal sealed class FakeModSearchClient : IModSearchClient
 {
     public Func<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>? OnGetModByGuid { get; set; }
     public Func<string, OneOf<List<ModSearchResult>, ApiError>>? OnSearch { get; set; }
+    public Func<
+        string,
+        SemanticVersioning.Version?,
+        OneOf<List<ModSearchResult>, ApiError>
+    >? OnSearchWithVersion { get; set; }
     public Func<int, OneOf<ModSearchResult, NotFound, InvalidInput, ApiError>>? OnGetModById { get; set; }
 
     public Task<OneOf<List<ModSearchResult>, ApiError>> SearchModsAsync(
         string modName,
-        SemanticVersioning.Version sptVersion,
+        SemanticVersioning.Version? sptVersion,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (OnSearchWithVersion is not null)
+        {
+            return Task.FromResult(OnSearchWithVersion(modName, sptVersion));
+        }
+
         OneOf<List<ModSearchResult>, ApiError> result = OnSearch is not null
             ? OnSearch(modName)
             : new List<ModSearchResult>();
@@ -30,7 +40,7 @@ internal sealed class FakeModSearchClient : IModSearchClient
 
     public Task<OneOf<List<ModSearchResult>, ApiError>> SearchClientModsAsync(
         string modName,
-        SemanticVersioning.Version sptVersion,
+        SemanticVersioning.Version? sptVersion,
         CancellationToken cancellationToken = default
     )
     {

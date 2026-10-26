@@ -146,12 +146,46 @@ public static class WebEndpoints
     private static async Task<IResult> GetCacheAsync(
         [FromServices] IScanCacheService cacheService,
         [FromServices] IPendingScanState? pendingScanState = null,
+        [FromServices] IInitializationService? initService = null,
+        [FromServices] ISptInstallationService? sptInstall = null,
+        [FromServices] CommandLineArgs? cmdArgs = null,
         CancellationToken token = default
     )
     {
         ScanCacheRecord? cache = await cacheService.LoadCacheAsync(token);
         if (cache != null)
         {
+            if (initService != null && cmdArgs != null)
+            {
+                var activePath = initService.ResolveSptPath(cmdArgs.Args);
+                if (!string.IsNullOrWhiteSpace(activePath))
+                {
+                    if (
+                        !string.IsNullOrWhiteSpace(cache.SptPath)
+                        && !string.Equals(
+                            activePath.TrimEnd('/', '\\'),
+                            cache.SptPath.TrimEnd('/', '\\'),
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        return Results.NotFound(new ErrorResponse("No cache available"));
+                    }
+
+                    if (sptInstall != null && !string.IsNullOrWhiteSpace(cache.Response?.SptVersion))
+                    {
+                        var activeSptVer = await sptInstall.GetAndValidateSptVersionAsync(activePath, token);
+                        if (
+                            activeSptVer != null
+                            && !SemVer.AreVersionsEquivalent(activeSptVer.ToString(), cache.Response.SptVersion)
+                        )
+                        {
+                            return Results.NotFound(new ErrorResponse("No cache available"));
+                        }
+                    }
+                }
+            }
+
             if (pendingScanState != null && pendingScanState.Mods.Count == 0 && cache.Response?.Mods is { Count: > 0 })
             {
                 SemanticVersioning.Version? sptVersion = null;
@@ -178,6 +212,8 @@ public static class WebEndpoints
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IPendingScanState? pendingScanState = null,
         [FromServices] IScanCacheService? cacheService = null,
+        [FromServices] ISptInstallationService? sptInstall = null,
+        [FromServices] ICompatibilityValidationService? compatibilityService = null,
         CancellationToken token = default
     )
     {
@@ -200,12 +236,43 @@ public static class WebEndpoints
 
         var result = reconciliationService.ReconcileMods(serverMods, clientMods);
 
-        if (pendingScanState != null && pendingScanState.Mods.Count == 0 && result.Mods.Count > 0)
+        var activeSptVer = sptInstall != null ? await sptInstall.GetAndValidateSptVersionAsync(sptPath, token) : null;
+
+        var mods = result.Mods;
+        if (compatibilityService != null && activeSptVer != null)
+        {
+            var (compatibleMods, _) = compatibilityService.CheckModVersionCompatibility(mods, activeSptVer);
+            mods = compatibleMods;
+        }
+
+        if (pendingScanState != null && pendingScanState.Mods.Count == 0 && mods.Count > 0)
         {
             var cached = cacheService != null ? await cacheService.LoadCacheAsync(token) : null;
-            var cachedDtos = cached?.Response?.Mods;
-            var hydrated = result
-                .Mods.Select(m =>
+            var cacheMatches = cached != null;
+            if (cacheMatches && !string.IsNullOrWhiteSpace(cached!.SptPath))
+            {
+                if (
+                    !string.Equals(
+                        sptPath.TrimEnd('/', '\\'),
+                        cached.SptPath.TrimEnd('/', '\\'),
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                {
+                    cacheMatches = false;
+                }
+            }
+
+            if (cacheMatches && activeSptVer != null && !string.IsNullOrWhiteSpace(cached!.Response?.SptVersion))
+            {
+                if (!SemVer.AreVersionsEquivalent(activeSptVer.ToString(), cached.Response.SptVersion))
+                {
+                    cacheMatches = false;
+                }
+            }
+
+            var cachedDtos = cacheMatches ? cached?.Response?.Mods : null;
+            var hydrated = mods.Select(m =>
                 {
                     var dto = cachedDtos?.FirstOrDefault(c =>
                         (
@@ -235,18 +302,36 @@ public static class WebEndpoints
                         Update = m.Update with
                         {
                             LatestVersion = dto.LatestVersion,
-                            DownloadLink = dto.DownloadUrl,
-                            UpdateStatus = parsedStatus,
+                            DownloadLink =
+                                m.Update.UpdateStatus == UpdateStatus.Incompatible
+                                && !string.IsNullOrWhiteSpace(m.Update.DownloadLink)
+                                    ? m.Update.DownloadLink
+                                    : dto.DownloadUrl,
+                            UpdateStatus =
+                                m.Update.UpdateStatus == UpdateStatus.Incompatible
+                                    ? UpdateStatus.Incompatible
+                                    : parsedStatus,
                             UpdateSuppressed = dto.IsIgnored,
                         },
                     };
                 })
                 .ToList();
 
-            pendingScanState.UpdateState(hydrated, [], misplacedReport: misplacedReport);
+            SemanticVersioning.Version? sptVersionForState = activeSptVer;
+            if (sptVersionForState == null && cacheMatches && !string.IsNullOrWhiteSpace(cached?.Response?.SptVersion))
+            {
+                _ = SemanticVersioning.Version.TryParse(cached.Response.SptVersion, out sptVersionForState);
+            }
+
+            pendingScanState.UpdateState(
+                hydrated,
+                [],
+                sptVersion: sptVersionForState,
+                misplacedReport: misplacedReport
+            );
         }
 
-        return Results.Ok(new LocalScanResponse(result.Mods.Select(m => m.ToDto()).ToList()));
+        return Results.Ok(new LocalScanResponse(mods.Select(m => m.ToDto()).ToList()));
     }
 
     private static async Task<IResult> PostScanAsync(
@@ -366,6 +451,7 @@ public static class WebEndpoints
         [FromServices] IUpdateOrchestrationService updateOrchestrationService,
         [FromServices] IModDependencyService dependencyService,
         [FromServices] ISptInstallationService sptInstall,
+        [FromServices] ICompatibilityValidationService compatibilityService,
         CancellationToken token
     )
     {
@@ -417,6 +503,7 @@ public static class WebEndpoints
                     enrichmentService,
                     updateOrchestrationService,
                     dependencyService,
+                    compatibilityService,
                     token
                 );
             }
@@ -452,12 +539,15 @@ public static class WebEndpoints
         IModEnrichmentService enrichmentService,
         IUpdateOrchestrationService updateOrchestrationService,
         IModDependencyService dependencyService,
+        ICompatibilityValidationService compatibilityService,
         CancellationToken token
     )
     {
         var enriched = await enrichmentService.EnrichAllWithVersionDataAsync([mod], sptVersion, token);
         var ignored = await updateOrchestrationService.ApplyIgnoredUpdatesAsync(enriched, token);
         mod = ignored.Count > 0 ? ignored[0] : mod;
+        var (compatibleMods, _) = compatibilityService.CheckModVersionCompatibility([mod], sptVersion);
+        mod = compatibleMods.Count > 0 ? compatibleMods[0] : mod;
         pendingState.UpdateMod(mod);
 
         var installedGuids = pendingState

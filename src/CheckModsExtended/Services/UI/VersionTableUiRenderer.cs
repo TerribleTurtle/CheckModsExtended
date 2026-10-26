@@ -14,7 +14,10 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
     /// <inheritdoc />
     public void VersionCompatibilityResults(List<Mod> mods, SemanticVersioning.Version sptVersion)
     {
-        var incompatibleMods = mods.Where(m => m.Update.IsLocalSptIncompatible).ToList();
+        var incompatibleMods = mods.Where(m =>
+                m.Update.IsLocalSptIncompatible || m.Update.UpdateStatus == UpdateStatus.Incompatible
+            )
+            .ToList();
 
         if (incompatibleMods.Count == 0)
         {
@@ -212,21 +215,35 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
     internal static string FormatVersionDisplay(Mod mod)
     {
+        if (mod.Update.UpdateSuppressed)
+        {
+            var latest = mod.Update.LatestVersion;
+
+            if (latest == null)
+            {
+                return "[grey]Unknown[/]";
+            }
+
+            return mod.Update.UpdateSuppressedSource switch
+            {
+                IgnoreSource.User => $"[grey]{latest.EscapeMarkup()} (Ignored by You)[/]",
+                IgnoreSource.Remote => $"[grey]{latest.EscapeMarkup()} (Ignored by Community)[/]",
+                _ => $"[grey]{latest.EscapeMarkup()} (ignored)[/]",
+            };
+        }
+
+        if (mod.Update.UpdateStatus == UpdateStatus.Incompatible || mod.Update.IsLocalSptIncompatible)
+        {
+            return !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
+                ? $"[red]{mod.Update.CompatibleVersionString.EscapeMarkup()} (Incompatible)[/]"
+                : "[red]Incompatible[/]";
+        }
+
         var latestVersion = mod.Update.LatestVersion;
 
         if (latestVersion == null)
         {
             return "[grey]Unknown[/]";
-        }
-
-        if (mod.Update.UpdateSuppressed)
-        {
-            return mod.Update.UpdateSuppressedSource switch
-            {
-                IgnoreSource.User => $"[grey]{latestVersion.EscapeMarkup()} (Ignored by You)[/]",
-                IgnoreSource.Remote => $"[grey]{latestVersion.EscapeMarkup()} (Ignored by Community)[/]",
-                _ => $"[grey]{latestVersion.EscapeMarkup()} (ignored)[/]",
-            };
         }
 
         return mod.Update.UpdateStatus switch
@@ -311,10 +328,11 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
         {
             UpdateStatus.UpdateAvailable => 0,
             UpdateStatus.UpdateBlocked => 1,
-            UpdateStatus.NewerInstalled => 2,
-            UpdateStatus.UpToDate => 3,
-            UpdateStatus.NoVersionsFound => 4,
-            UpdateStatus.Unknown => 5,
+            UpdateStatus.Incompatible => 2,
+            UpdateStatus.NewerInstalled => 3,
+            UpdateStatus.UpToDate => 4,
+            UpdateStatus.NoVersionsFound => 5,
+            UpdateStatus.Unknown => 6,
             _ => 9,
         };
     }

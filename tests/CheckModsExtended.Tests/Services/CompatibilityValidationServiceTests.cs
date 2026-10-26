@@ -197,4 +197,131 @@ public sealed class CompatibilityValidationServiceTests
         Assert.True(mod.Update.IsLocalSptIncompatible);
         Assert.Equal("2.0.0", mod.Update.CompatibleVersionString);
     }
+
+    [Fact]
+    public void Checkmodversioncompatibility_when_installed_incompatible_sets_incompatible_status_compatible_version_and_download_link()
+    {
+        // Arrange
+        var sptVersion = new Version("3.9.0");
+        var mod = ModFixture.CreateServerMod("test", "TestMod");
+
+        var apiResult = new ModSearchResult(
+            1,
+            null,
+            "Test Mod",
+            "test-mod",
+            null,
+            null,
+            0,
+            null,
+            "url",
+            new ModAuthor(1, "Author", null),
+            [
+                new ModVersion(1, null, "1.0.0", null, "https://download/1.0.0", "~3.8.0", null, 0, null, null, null),
+                new ModVersion(2, null, "2.0.0", null, "https://download/2.0.0", "~3.9.0", null, 0, null, null, null),
+            ]
+        );
+        mod = mod.WithApiMatch(apiResult);
+
+        // Act
+        var result = _sut.CheckModVersionCompatibility([mod], sptVersion);
+        mod = result.UpdatedMods[0];
+
+        // Assert
+        Assert.True(mod.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.Incompatible, mod.Update.UpdateStatus);
+        Assert.Equal("2.0.0", mod.Update.CompatibleVersionString);
+        Assert.Equal("2.0.0", mod.Update.LatestVersion);
+        Assert.Equal("https://download/2.0.0", mod.Update.DownloadLink);
+        Assert.Contains("requires SPT ~3.8.0", mod.Update.IncompatibilityReason);
+    }
+
+    [Fact]
+    public void Checkmodversioncompatibility_when_installed_version_not_in_api_falls_back_to_local_spt_version_in_package_json()
+    {
+        // Arrange
+        var sptVersion = new Version("3.9.0");
+        var mod = ModFixture.CreateServerMod("test", "TestMod");
+        mod = mod with { Local = mod.Local with { LocalVersion = "1.0.0", LocalSptVersion = "~3.8.0" } };
+
+        var apiResult = new ModSearchResult(
+            1,
+            null,
+            "Test Mod",
+            "test-mod",
+            null,
+            null,
+            0,
+            null,
+            "url",
+            new ModAuthor(1, "Author", null),
+            [new ModVersion(2, null, "2.0.0", null, "https://download/2.0.0", "~3.9.0", null, 0, null, null, null)]
+        );
+        mod = mod.WithApiMatch(apiResult);
+
+        // Act
+        var result = _sut.CheckModVersionCompatibility([mod], sptVersion);
+        mod = result.UpdatedMods[0];
+
+        // Assert
+        Assert.True(mod.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.Incompatible, mod.Update.UpdateStatus);
+        Assert.Equal("Version 1.0.0 requires SPT ~3.8.0", mod.Update.IncompatibilityReason);
+        Assert.Equal("2.0.0", mod.Update.CompatibleVersionString);
+        Assert.Equal("2.0.0", mod.Update.LatestVersion);
+        Assert.Equal("https://download/2.0.0", mod.Update.DownloadLink);
+    }
+
+    [Fact]
+    public void Checkmodversioncompatibility_when_unmatched_mod_has_incompatible_local_spt_version_flags_incompatible()
+    {
+        // Arrange
+        var sptVersion = new Version("3.9.0");
+        var mod = ModFixture.CreateServerMod("test", "TestMod");
+        mod = mod with { Local = mod.Local with { LocalVersion = "1.0.0", LocalSptVersion = "~3.8.0" } };
+
+        // Act
+        var result = _sut.CheckModVersionCompatibility([mod], sptVersion);
+        mod = result.UpdatedMods[0];
+
+        // Assert
+        Assert.True(mod.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.Incompatible, mod.Update.UpdateStatus);
+        Assert.Equal("Version 1.0.0 requires SPT ~3.8.0", mod.Update.IncompatibilityReason);
+        Assert.Null(mod.Update.CompatibleVersionString);
+    }
+
+    [Fact]
+    public void Checkmodversioncompatibility_when_matched_and_installed_version_not_in_api_and_zero_api_versions_satisfy_spt_flags_incompatible()
+    {
+        // Arrange
+        var sptVersion = new Version("3.9.0");
+        var mod = ModFixture.CreateServerMod("test", "TestMod");
+        mod = mod with { Local = mod.Local with { LocalVersion = "1.0.0", LocalSptVersion = null } };
+
+        var apiResult = new ModSearchResult(
+            1,
+            null,
+            "Test Mod",
+            "test-mod",
+            null,
+            null,
+            0,
+            null,
+            "url",
+            new ModAuthor(1, "Author", null),
+            [new ModVersion(1, null, "0.9.0", null, "https://download/0.9.0", "~3.8.0", null, 0, null, null, null)]
+        );
+        mod = mod.WithApiMatch(apiResult);
+
+        // Act
+        var result = _sut.CheckModVersionCompatibility([mod], sptVersion);
+        mod = result.UpdatedMods[0];
+
+        // Assert
+        Assert.True(mod.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.Incompatible, mod.Update.UpdateStatus);
+        Assert.Equal("Version 1.0.0 requires SPT ~3.8.0", mod.Update.IncompatibilityReason);
+        Assert.Null(mod.Update.CompatibleVersionString);
+    }
 }

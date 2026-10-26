@@ -16,7 +16,7 @@ public interface IModSearchClient
     /// Searches for mods on the Forge API by name, optionally filtered by compatible SPT version.
     /// </summary>
     /// <param name="modName">The name or partial name of the mod to search for.</param>
-    /// <param name="sptVersion">The SPT version to check compatibility against.</param>
+    /// <param name="sptVersion">The SPT version to check compatibility against, or <see langword="null"/> to perform an unfiltered search.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     /// Returns a <see cref="OneOf{T0, T1}"/> where:
@@ -34,7 +34,7 @@ public interface IModSearchClient
     /// </example>
     Task<OneOf<List<ModSearchResult>, ApiError>> SearchModsAsync(
         string modName,
-        SemanticVersioning.Version sptVersion,
+        SemanticVersioning.Version? sptVersion,
         CancellationToken cancellationToken = default
     );
 
@@ -42,7 +42,7 @@ public interface IModSearchClient
     /// Searches specifically for client-side mods matching the given name and SPT version.
     /// </summary>
     /// <param name="modName">The name or partial name of the mod to search for.</param>
-    /// <param name="sptVersion">The SPT version to check compatibility against.</param>
+    /// <param name="sptVersion">The SPT version to check compatibility against, or <see langword="null"/> to perform an unfiltered search.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     /// Returns a <see cref="OneOf{T0, T1}"/> where:
@@ -60,7 +60,7 @@ public interface IModSearchClient
     /// </example>
     Task<OneOf<List<ModSearchResult>, ApiError>> SearchClientModsAsync(
         string modName,
-        SemanticVersioning.Version sptVersion,
+        SemanticVersioning.Version? sptVersion,
         CancellationToken cancellationToken = default
     );
 

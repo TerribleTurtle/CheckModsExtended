@@ -27,6 +27,7 @@ public static class SemVer
 
     /// <summary>
     /// Determines whether <paramref name="version"/> satisfies the given SPT version constraint (a semver range).
+    /// If the version is a pre-release and is not satisfied by the range directly, it is re-evaluated using its release version (major.minor.patch).
     /// Returns false when the constraint is missing or cannot be parsed.
     /// </summary>
     /// <param name="constraint">The semver range constraint (e.g. "~4.0.0").</param>
@@ -34,9 +35,40 @@ public static class SemVer
     /// <returns>True if the version satisfies the constraint; false if it does not or the constraint is invalid.</returns>
     public static bool SatisfiesRange(string? constraint, SemanticVersioning.Version version)
     {
-        return !string.IsNullOrWhiteSpace(constraint)
-            && SemanticVersioning.Range.TryParse(constraint, out var range)
-            && range.IsSatisfied(version);
+        if (string.IsNullOrWhiteSpace(constraint) || !SemanticVersioning.Range.TryParse(constraint, out var range))
+        {
+            return false;
+        }
+
+        return SatisfiesRange(range, version);
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="version"/> satisfies the given SPT version constraint (a parsed semver range).
+    /// If the version is a pre-release and is not satisfied by the range directly, it is re-evaluated using its release version (major.minor.patch).
+    /// </summary>
+    /// <param name="range">The semver range to test against.</param>
+    /// <param name="version">The version to test against the range.</param>
+    /// <returns>True if the version satisfies the range; otherwise false.</returns>
+    public static bool SatisfiesRange(SemanticVersioning.Range? range, SemanticVersioning.Version version)
+    {
+        if (range == null)
+        {
+            return false;
+        }
+
+        if (range.IsSatisfied(version))
+        {
+            return true;
+        }
+
+        if (version.IsPreRelease)
+        {
+            var releaseVersion = new SemanticVersioning.Version(version.Major, version.Minor, version.Patch);
+            return range.IsSatisfied(releaseVersion);
+        }
+
+        return false;
     }
 
     /// <summary>

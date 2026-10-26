@@ -427,6 +427,9 @@
                                     <template x-if="selectedMod.compatibleVersion">
                                         <div class="text-xs mt-1">Latest compatible: <strong x-text="selectedMod.compatibleVersion"></strong></div>
                                     </template>
+                                    <template x-if="!selectedMod.compatibleVersion">
+                                        <div class="text-xs mt-1 text-error">No compatible version available for SPT <span x-text="meta.sptVersion || 'current'"></span>.</div>
+                                    </template>
                                 </div>
                             </template>
 

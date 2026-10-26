@@ -58,7 +58,10 @@ export function createModManager() {
                 const cacheData = await ApiService.fetchCache();
                 const responseData = cacheData?.response || cacheData?.Response;
                 const cachedAt = cacheData?.cachedAtUtc || cacheData?.CachedAtUtc;
-                if (cacheData && responseData) {
+                if (responseData && !responseData.sptVersion && responseData.SptVersion) {
+                    responseData.sptVersion = responseData.SptVersion;
+                }
+                if (cacheData && responseData && (!this.meta.sptVersion || !responseData.sptVersion || responseData.sptVersion === this.meta.sptVersion)) {
                     this.mods = responseData.mods || responseData.Mods || [];
                     const cachedMisplaced = responseData.misplacedMods || responseData.MisplacedMods || cacheData?.lastScanResult?.misplacedMods || cacheData?.misplacedMods;
                     this.misplacedMods = this.normalizeMisplacedMods(cachedMisplaced);
@@ -173,9 +176,11 @@ export function createModManager() {
                     if (!prev || (!prev.id && (!prev.status || prev.status === 'Unknown'))) {
                         return diskMod;
                     }
-                    const nextStatus = (prev.status === 'UpdateAvailable' && diskMod.localVersion && prev.latestVersion && diskMod.localVersion === prev.latestVersion)
-                        ? 'UpToDate'
-                        : prev.status;
+                    const nextStatus = (diskMod.status === 'Incompatible')
+                        ? 'Incompatible'
+                        : (prev.status === 'UpdateAvailable' && diskMod.localVersion && prev.latestVersion && diskMod.localVersion === prev.latestVersion)
+                            ? 'UpToDate'
+                            : prev.status;
                     return {
                         ...prev,
                         localName: diskMod.localName || prev.localName,
@@ -190,7 +195,13 @@ export function createModManager() {
                         loadWarnings: diskMod.loadWarnings,
                         isDuplicate: diskMod.isDuplicate,
                         sourceCodeUrl: diskMod.sourceCodeUrl || prev.sourceCodeUrl,
-                        status: nextStatus
+                        status: nextStatus,
+                        incompatibilityReason: diskMod.status === 'Incompatible'
+                            ? (diskMod.incompatibilityReason || prev.incompatibilityReason)
+                            : prev.incompatibilityReason,
+                        compatibleVersion: diskMod.status === 'Incompatible'
+                            ? (diskMod.compatibleVersion || prev.compatibleVersion)
+                            : prev.compatibleVersion
                     };
                 });
                 this.misplacedMods = this.normalizeMisplacedMods(localData.misplacedMods || localData.MisplacedMods);
