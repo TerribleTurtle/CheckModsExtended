@@ -36,6 +36,7 @@ export function createInitialState() {
             showConfirmModal: false,
             isConfirming: false,
             confirmingAction: null,
+            isUnlinking: false,
             loadingIgnores: false,
             loadingSettings: false,
             isScrolledToBottom: false,
@@ -88,6 +89,7 @@ export function createInitialState() {
             items: []
         },
         ignores: [],
+        confirmedMatches: [],
         settings: null,
         selectedMod: null,
         confirmTarget: null,

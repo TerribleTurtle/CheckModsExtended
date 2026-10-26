@@ -7,7 +7,7 @@ namespace CheckModsExtended.Tests.Fakes;
 
 public class FakeConfirmedMatchStore : IConfirmedMatchStore
 {
-    public Dictionary<string, int> Matches { get; } = new();
+    public Dictionary<string, int> Matches { get; } = new(System.StringComparer.OrdinalIgnoreCase);
 
     public Task<IReadOnlyDictionary<string, int>> LoadAsync(CancellationToken cancellationToken = default)
     {
@@ -18,5 +18,10 @@ public class FakeConfirmedMatchStore : IConfirmedMatchStore
     {
         Matches[localGuid] = apiModId;
         return Task.CompletedTask;
+    }
+
+    public Task<bool> RemoveConfirmationAsync(string localGuid, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(Matches.Remove(localGuid));
     }
 }

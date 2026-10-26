@@ -482,7 +482,10 @@
                                     <span>Target SPT</span>
                                     <span x-text="selectedMod?.localSptVersion || meta.sptVersion || '—'"></span>
                                     <span>Forge ID</span>
-                                    <span class="font-mono text-2xs" x-text="selectedMod?.id ? '#' + selectedMod.id : 'Unlinked'"></span>
+                                    <span class="font-mono text-2xs flex items-center gap-xs">
+                                        <span x-text="selectedMod?.id ? '#' + selectedMod.id : 'Unlinked'"></span>
+                                        <span x-show="isModManuallyLinked(selectedMod)" class="badge badge-info text-2xs">Manually Linked</span>
+                                    </span>
                                     <span>GUID</span>
                                     <span class="font-mono text-2xs" x-text="selectedMod?.localGuid || '—'"></span>
                                     <span>Directory</span>
@@ -506,6 +509,9 @@
                                 </template>
                                 <template x-if="selectedMod?.isIgnored">
                                     <button class="btn-secondary text-xs" @click="unignoreMod(selectedMod.id, $event)">Un-Ignore</button>
+                                </template>
+                                <template x-if="isModManuallyLinked(selectedMod)">
+                                    <button class="btn-secondary text-xs text-warning" @click="unlinkConfirmedMatch(selectedMod.localGuid)" :disabled="ui.isUnlinking" x-text="ui.isUnlinking ? 'Unlinking...' : 'Unlink Match'">Unlink Match</button>
                                 </template>
                             </div>
                         </div>
@@ -1125,6 +1131,31 @@
                             <div class="text-muted text-2xs">Automatically filter out known false positive updates using a community-maintained list.</div>
                         </div>
                         <div class="settings-group">
+                            <h3>Manually Linked Mods</h3>
+                            <div class="text-muted text-2xs mb-2">Mods you manually confirmed as matching a Forge entry. Unlink any mod to remove its saved pairing.</div>
+                            <template x-if="!confirmedMatches || confirmedMatches.length === 0">
+                                <p class="text-muted text-xs m-0">No manually linked mods.</p>
+                            </template>
+                            <template x-if="confirmedMatches && confirmedMatches.length > 0">
+                                <ul class="flex flex-col gap-xs p-0 m-0" style="list-style: none;">
+                                    <template x-for="cm in confirmedMatches" :key="cm.localGuid">
+                                        <li class="backup-item-card">
+                                            <div class="flex flex-col">
+                                                <div class="flex items-center gap-xs flex-wrap">
+                                                    <strong class="text-xs" x-text="cm.localName"></strong>
+                                                    <span class="text-xs text-muted">&rarr;</span>
+                                                    <span class="text-xs text-primary font-semibold" x-text="cm.apiName"></span>
+                                                    <span class="badge badge-neutral text-2xs font-mono" x-text="`#${cm.apiModId}`"></span>
+                                                </div>
+                                                <div class="text-2xs text-muted font-mono" x-text="cm.localGuid"></div>
+                                            </div>
+                                            <button type="button" class="btn-secondary text-xs text-warning" @click="unlinkConfirmedMatch(cm.localGuid)" :disabled="ui.isUnlinking">Unlink</button>
+                                        </li>
+                                    </template>
+                                </ul>
+                            </template>
+                        </div>
+                        <div class="settings-group">
                             <h3>Logging Options</h3>
                             <label class="form-label flex items-center gap-xs" for="setting-enablelog">
                                 <input type="checkbox" id="setting-enablelog" name="enableLogging" x-model="settings.LoggingOptions.EnableFileLogging" class="row-checkbox"> Enable File Logging
@@ -1160,7 +1191,10 @@
     <!-- ───── Toast Notifications ───── -->
     <div id="toast-container" class="toast-container">
         <template x-for="toast in ui.toasts" :key="toast.id">
-            <div class="toast show" :class="'toast-' + toast.type" role="status" aria-live="polite" x-text="toast.message" x-init="setTimeout(() => { toast.show = false; setTimeout(() => ui.toasts = ui.toasts.filter(t => t.id !== toast.id), 300) }, 3000)"></div>
+            <div class="toast show" :class="'toast-' + toast.type" role="status" aria-live="polite" x-init="setTimeout(() => { toast.show = false; setTimeout(() => ui.toasts = ui.toasts.filter(t => t.id !== toast.id), 300) }, toast.duration || 3000)">
+                <span x-text="toast.message"></span>
+                <button type="button" x-show="toast.actionLabel" class="toast-action-btn" @click="handleToastAction(toast)" x-text="toast.actionLabel"></button>
+            </div>
         </template>
     </div>
 </body>

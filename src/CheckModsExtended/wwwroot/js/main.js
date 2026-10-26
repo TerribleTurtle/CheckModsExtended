@@ -55,6 +55,8 @@ export function createModManager() {
                     console.error("Failed to fetch settings on init:", e);
                 }
 
+                await this.loadConfirmedMatches();
+
                 const cacheData = await ApiService.fetchCache();
                 const responseData = cacheData?.response || cacheData?.Response;
                 const cachedAt = cacheData?.cachedAtUtc || cacheData?.CachedAtUtc;
@@ -238,9 +240,29 @@ export function createModManager() {
             return 'Just now';
         },
 
-        showToast(message, type = 'info') {
+        showToast(message, type = 'info', options = {}) {
             this.ui.toastIdCounter++;
-            this.ui.toasts.push({ id: this.ui.toastIdCounter, message, type, show: true });
+            const id = this.ui.toastIdCounter;
+            const duration = options.duration || (options.actionLabel ? 6000 : 3000);
+            this.ui.toasts.push({
+                id,
+                message,
+                type,
+                show: true,
+                duration,
+                actionLabel: options.actionLabel || null,
+                onAction: options.onAction || null
+            });
+        },
+
+        handleToastAction(toast) {
+            if (!toast) return;
+            const fn = toast.onAction;
+            toast.show = false;
+            this.ui.toasts = this.ui.toasts.filter(t => t.id !== toast.id);
+            if (typeof fn === 'function') {
+                fn();
+            }
         },
 
         normalizeMisplacedMods(raw) {
@@ -286,6 +308,7 @@ export function createModManager() {
                 if (!this.settings.AppPaths) this.settings.AppPaths = { AppDataDirectory: '' };
                 if (!this.settings.LoggingOptions) this.settings.LoggingOptions = { EnableFileLogging: true, MinimumLogLevel: 'Information', LogFilePath: 'checkmod.log', MaxFileSizeBytes: 10485760 };
                 if (!this.settings.IgnoredUpdateOptions) this.settings.IgnoredUpdateOptions = { UseCommunityList: null };
+                await this.loadConfirmedMatches();
             } catch (e) {
                 this.showToast(`Error loading settings: ${e.message}`, 'error');
                 this.settings = null;

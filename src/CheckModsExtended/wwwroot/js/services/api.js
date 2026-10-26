@@ -134,17 +134,50 @@ export async function saveSettings(settings) {
  * Confirms or rejects a candidate mod match.
  * @param {string} localGuid - Local GUID of the mod.
  * @param {boolean} accept - Whether to accept candidate match.
+ * @param {number|null} [apiModId=null] - Optional explicit Forge API mod ID when re-linking.
  * @returns {Promise<Object>}
  */
-export async function confirmModMatch(localGuid, accept) {
+export async function confirmModMatch(localGuid, accept, apiModId = null) {
+    const payload = { localGuid, accept };
+    if (apiModId !== null && apiModId !== undefined) {
+        payload.apiModId = apiModId;
+    }
     const res = await fetch('/api/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ localGuid, accept })
+        body: JSON.stringify(payload)
     });
     if (!res.ok) {
         const text = await res.text();
         throw new Error(`Confirm failed (${res.status}): ${text}`);
+    }
+    return res.json();
+}
+
+/**
+ * Fetches all manually confirmed mod matches.
+ * @returns {Promise<Array<Object>>}
+ */
+export async function fetchConfirmedMatches() {
+    const res = await fetch('/api/confirmed-matches');
+    if (!res.ok) throw new Error(`Failed to fetch confirmed matches (${res.status})`);
+    return res.json();
+}
+
+/**
+ * Unlinks a previously confirmed mod match.
+ * @param {string} localGuid - Local GUID of the mod to unlink.
+ * @returns {Promise<Object>}
+ */
+export async function unlinkConfirmedMatch(localGuid) {
+    const res = await fetch('/api/confirm/unlink', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ localGuid })
+    });
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Unlink failed (${res.status}): ${text}`);
     }
     return res.json();
 }
@@ -301,6 +334,8 @@ export const ApiService = {
     fetchSettings,
     saveSettings,
     confirmModMatch,
+    fetchConfirmedMatches,
+    unlinkConfirmedMatch,
     planUpdates,
     installUpdates,
     getBackups,

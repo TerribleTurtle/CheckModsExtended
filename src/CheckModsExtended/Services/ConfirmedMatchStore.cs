@@ -45,14 +45,19 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
 
             if (!_fileSystem.FileExists(_resolvedFilePath))
             {
-                _cachedConfirmedMatches = new Dictionary<string, int>();
+                _cachedConfirmedMatches = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 return _cachedConfirmedMatches;
             }
 
             var json = await _fileSystem.ReadAllTextAsync(_resolvedFilePath, cancellationToken);
+            var deserialized = JsonSerializer.Deserialize(
+                json,
+                CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32
+            );
             _cachedConfirmedMatches =
-                JsonSerializer.Deserialize(json, CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32)
-                ?? new Dictionary<string, int>();
+                deserialized != null
+                    ? new Dictionary<string, int>(deserialized, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
             return _cachedConfirmedMatches;
         }
@@ -63,7 +68,7 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
                 "Could not read confirmed matches file at {Path}; treating as empty",
                 _resolvedFilePath
             );
-            _cachedConfirmedMatches = new Dictionary<string, int>();
+            _cachedConfirmedMatches = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             return _cachedConfirmedMatches;
         }
         finally
@@ -82,60 +87,9 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
         await _lock.WaitAsync(cancellationToken);
         try
         {
-            var matches = new Dictionary<string, int>();
-
-            if (_cachedConfirmedMatches != null)
-            {
-                foreach (var kvp in _cachedConfirmedMatches)
-                {
-                    matches[kvp.Key] = kvp.Value;
-                }
-            }
-            else if (_fileSystem.FileExists(_resolvedFilePath))
-            {
-                try
-                {
-                    var json = await _fileSystem.ReadAllTextAsync(_resolvedFilePath, cancellationToken);
-                    var loadedMatches = JsonSerializer.Deserialize(
-                        json,
-                        CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32
-                    );
-                    if (loadedMatches != null)
-                    {
-                        foreach (var kvp in loadedMatches)
-                        {
-                            matches[kvp.Key] = kvp.Value;
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "Could not read confirmed matches file at {Path} before saving; overwriting",
-                        _resolvedFilePath
-                    );
-                }
-            }
-
+            var matches = await LoadMatchesInternalAsync(cancellationToken);
             matches[localGuid] = apiModId;
-
-            var directory = Path.GetDirectoryName(_resolvedFilePath);
-            if (!string.IsNullOrEmpty(directory))
-            {
-                _fileSystem.CreateDirectory(directory);
-            }
-
-            var outJson = JsonSerializer.Serialize(
-                matches,
-                CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32
-            );
-
-            var tempPath = _resolvedFilePath + ".tmp";
-            await _fileSystem.WriteAllTextAsync(tempPath, outJson, cancellationToken);
-            _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
-
-            _cachedConfirmedMatches = matches;
+            await PersistMatchesInternalAsync(matches, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -145,6 +99,98 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
         {
             _lock.Release();
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> RemoveConfirmationAsync(string localGuid, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(localGuid))
+        {
+            return false;
+        }
+
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            var matches = await LoadMatchesInternalAsync(cancellationToken);
+            if (!matches.Remove(localGuid))
+            {
+                return false;
+            }
+
+            await PersistMatchesInternalAsync(matches, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _logger.LogWarning(ex, "Could not update confirmed matches file at {Path}", _resolvedFilePath);
+            return false;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private async Task<Dictionary<string, int>> LoadMatchesInternalAsync(CancellationToken cancellationToken)
+    {
+        var matches = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        if (_cachedConfirmedMatches != null)
+        {
+            foreach (var kvp in _cachedConfirmedMatches)
+            {
+                matches[kvp.Key] = kvp.Value;
+            }
+        }
+        else if (_fileSystem.FileExists(_resolvedFilePath))
+        {
+            try
+            {
+                var json = await _fileSystem.ReadAllTextAsync(_resolvedFilePath, cancellationToken);
+                var loadedMatches = JsonSerializer.Deserialize(
+                    json,
+                    CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32
+                );
+                if (loadedMatches != null)
+                {
+                    foreach (var kvp in loadedMatches)
+                    {
+                        matches[kvp.Key] = kvp.Value;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Could not read confirmed matches file at {Path} before saving; overwriting",
+                    _resolvedFilePath
+                );
+            }
+        }
+
+        return matches;
+    }
+
+    private async Task PersistMatchesInternalAsync(Dictionary<string, int> matches, CancellationToken cancellationToken)
+    {
+        var directory = Path.GetDirectoryName(_resolvedFilePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            _fileSystem.CreateDirectory(directory);
+        }
+
+        var outJson = JsonSerializer.Serialize(
+            matches,
+            CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32
+        );
+
+        var tempPath = _resolvedFilePath + ".tmp";
+        await _fileSystem.WriteAllTextAsync(tempPath, outJson, cancellationToken);
+        _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
+
+        _cachedConfirmedMatches = matches;
     }
 
     public void Dispose()

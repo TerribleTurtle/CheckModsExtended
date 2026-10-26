@@ -135,7 +135,28 @@ public sealed record OpenSystemRequest(string Target);
 /// </summary>
 /// <param name="LocalGuid">The local GUID of the mod to confirm or reject.</param>
 /// <param name="Accept">True to confirm the match, false to reject it.</param>
-public sealed record ConfirmMatchRequest(string LocalGuid, bool Accept);
+/// <param name="ApiModId">Optional explicit Forge API mod ID when re-linking a previously unlinked mod.</param>
+public sealed record ConfirmMatchRequest(string LocalGuid, bool Accept, int? ApiModId = null);
+
+/// <summary>
+/// Request body for unlinking a previously confirmed mod match.
+/// </summary>
+/// <param name="LocalGuid">The local GUID of the mod to unlink.</param>
+public sealed record UnlinkMatchRequest(string LocalGuid);
+
+/// <summary>
+/// Represents a persisted user-confirmed match between a local mod and a Forge mod.
+/// </summary>
+/// <param name="LocalGuid">The local mod GUID.</param>
+/// <param name="ApiModId">The linked Forge API mod ID.</param>
+/// <param name="LocalName">Optional local mod display name.</param>
+/// <param name="ApiName">Optional Forge mod display name.</param>
+public sealed record ConfirmedMatchDto(
+    string LocalGuid,
+    int ApiModId,
+    string? LocalName = null,
+    string? ApiName = null
+);
 
 /// <summary>
 /// Request payload for planning or executing mod updates.

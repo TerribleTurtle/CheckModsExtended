@@ -24,4 +24,12 @@ public interface IConfirmedMatchStore
     /// <param name="apiModId">The Forge API mod ID.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     Task SaveConfirmationAsync(string localGuid, int apiModId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes a previously confirmed match for the specified local mod GUID.
+    /// </summary>
+    /// <param name="localGuid">The local mod GUID to unlink.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>True if a confirmed match was found and removed; otherwise false.</returns>
+    Task<bool> RemoveConfirmationAsync(string localGuid, CancellationToken cancellationToken = default);
 }

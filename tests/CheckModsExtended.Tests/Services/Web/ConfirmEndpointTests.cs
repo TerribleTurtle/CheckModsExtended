@@ -632,6 +632,42 @@ public sealed class ConfirmEndpointTests
         Assert.Equal(apiModId, returnedModDto.Id);
         Assert.Equal("UpToDate", returnedModDto.Status);
 
+        // Verify GET /api/confirmed-matches lists the confirmed link
+        var listResp = await client.GetAsync($"{url}/api/confirmed-matches");
+        Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+        var confirmedList = await listResp.Content.ReadFromJsonAsync(
+            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ListConfirmedMatchDto
+        );
+        Assert.NotNull(confirmedList);
+        Assert.Single(confirmedList);
+        Assert.Equal(guid, confirmedList[0].LocalGuid);
+        Assert.Equal(apiModId, confirmedList[0].ApiModId);
+
+        // Verify POST /api/confirm/unlink removes the link and marks the mod unmatched
+        var unlinkResp = await client.PostAsJsonAsync($"{url}/api/confirm/unlink", new UnlinkMatchRequest(guid));
+        Assert.Equal(HttpStatusCode.OK, unlinkResp.StatusCode);
+        var unlinkedDto = await unlinkResp.Content.ReadFromJsonAsync(
+            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModDto
+        );
+        Assert.NotNull(unlinkedDto);
+        Assert.Null(unlinkedDto.Id);
+        Assert.Equal("Unknown", unlinkedDto.Status);
+        Assert.Empty(confirmedStore.Matches);
+
+        // Verify Undo re-links the mod using explicit ApiModId even when not in PendingConfirmations
+        var relinkResp = await client.PostAsJsonAsync(
+            $"{url}/api/confirm",
+            new ConfirmMatchRequest(guid, true, apiModId)
+        );
+        Assert.Equal(HttpStatusCode.OK, relinkResp.StatusCode);
+        var relinkedDto = await relinkResp.Content.ReadFromJsonAsync(
+            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModDto
+        );
+        Assert.NotNull(relinkedDto);
+        Assert.Equal(apiModId, relinkedDto.Id);
+        Assert.Equal("UpToDate", relinkedDto.Status);
+        Assert.Equal(apiModId, confirmedStore.Matches[guid]);
+
         cts.Cancel();
         try
         {

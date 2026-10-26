@@ -52,11 +52,11 @@ export const inspectorMethods = {
         ApiService.systemOpen(target).catch(e => this.showToast(`Error opening target: ${e.message}`, 'error'));
     },
 
-    async confirmMatch(mod, accept) {
+    async confirmMatch(mod, accept, apiModId = null, skipUndo = false) {
         this.ui.isConfirming = true;
         this.ui.confirmingAction = accept ? 'accept' : 'reject';
         try {
-            const updatedDto = await ApiService.confirmModMatch(mod.localGuid, accept);
+            const updatedDto = await ApiService.confirmModMatch(mod.localGuid, accept, apiModId);
             const idx = this.mods.findIndex(m => m.localGuid ? m.localGuid === mod.localGuid : m.localName === mod.localName);
             if (idx >= 0) {
                 this.mods.splice(idx, 1, updatedDto);
@@ -64,7 +64,19 @@ export const inspectorMethods = {
             this.selectedMod = updatedDto;
             this.closeModals();
             this.updateFilteredMods();
-            this.showToast(accept ? `Confirmed: ${mod.name || mod.localName}` : `Rejected match for ${mod.localName}`, accept ? 'success' : 'info');
+            await this.loadConfirmedMatches();
+
+            const displayName = updatedDto.name || mod.name || mod.localName;
+            if (accept && !skipUndo && mod.localGuid) {
+                this.showToast(`Confirmed: ${displayName}`, 'success', {
+                    duration: 6000,
+                    actionLabel: 'Undo',
+                    onAction: () => this.unlinkConfirmedMatch(mod.localGuid, true)
+                });
+            } else {
+                this.showToast(accept ? `Confirmed: ${displayName}` : `Rejected match for ${mod.localName}`, accept ? 'success' : 'info');
+            }
+
             if (accept) {
                 const cached = await ApiService.fetchCache();
                 if (cached?.response?.mods) {
@@ -77,6 +89,69 @@ export const inspectorMethods = {
         } finally {
             this.ui.isConfirming = false;
             this.ui.confirmingAction = null;
+        }
+    },
+
+    async loadConfirmedMatches() {
+        try {
+            const list = await ApiService.fetchConfirmedMatches();
+            this.confirmedMatches = (list || []).map(item => {
+                const localGuid = item.localGuid || item.LocalGuid || '';
+                const apiModId = item.apiModId || item.ApiModId || 0;
+                const matchedMod = (this.mods || []).find(m => m.localGuid && m.localGuid.toLowerCase() === localGuid.toLowerCase());
+                return {
+                    localGuid,
+                    apiModId,
+                    localName: item.localName || item.LocalName || matchedMod?.localName || localGuid,
+                    apiName: item.apiName || item.ApiName || matchedMod?.name || `Forge #${apiModId}`
+                };
+            });
+        } catch (e) {
+            this.confirmedMatches = [];
+        }
+    },
+
+    isModManuallyLinked(mod) {
+        if (!mod || !mod.localGuid || !mod.id) return false;
+        const guid = mod.localGuid.toLowerCase();
+        return (this.confirmedMatches || []).some(cm => (cm.localGuid || '').toLowerCase() === guid);
+    },
+
+    async unlinkConfirmedMatch(localGuid, skipUndo = false) {
+        if (!localGuid || this.ui.isUnlinking) return;
+        this.ui.isUnlinking = true;
+        const prevEntry = (this.confirmedMatches || []).find(cm => (cm.localGuid || '').toLowerCase() === localGuid.toLowerCase());
+        const targetMod = (this.mods || []).find(m => m.localGuid && m.localGuid.toLowerCase() === localGuid.toLowerCase());
+        const prevApiModId = prevEntry?.apiModId || targetMod?.id || null;
+        const displayName = targetMod?.localName || prevEntry?.localName || localGuid;
+
+        try {
+            const result = await ApiService.unlinkConfirmedMatch(localGuid);
+            if (result && (result.localGuid || result.localName)) {
+                const idx = this.mods.findIndex(m => m.localGuid && m.localGuid.toLowerCase() === localGuid.toLowerCase());
+                if (idx >= 0) {
+                    this.mods.splice(idx, 1, result);
+                }
+                if (this.selectedMod && this.selectedMod.localGuid && this.selectedMod.localGuid.toLowerCase() === localGuid.toLowerCase()) {
+                    this.selectedMod = result;
+                }
+                this.updateFilteredMods();
+            }
+            await this.loadConfirmedMatches();
+
+            if (!skipUndo && prevApiModId) {
+                this.showToast(`Unlinked: ${displayName}`, 'info', {
+                    duration: 6000,
+                    actionLabel: 'Undo',
+                    onAction: () => this.confirmMatch({ localGuid, localName: displayName, name: prevEntry?.apiName }, true, prevApiModId, true)
+                });
+            } else {
+                this.showToast(`Unlinked: ${displayName}`, 'info');
+            }
+        } catch (err) {
+            this.showToast(`Failed to unlink mod: ${err.message}`, 'error');
+        } finally {
+            this.ui.isUnlinking = false;
         }
     },
 

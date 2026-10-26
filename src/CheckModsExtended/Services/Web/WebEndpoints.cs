@@ -73,6 +73,8 @@ public static class WebEndpoints
         api.MapGet("/ignores", GetIgnoresAsync);
         api.MapDelete("/ignore/{modId}", DeleteIgnoreAsync);
         api.MapPost("/confirm", PostConfirmAsync);
+        api.MapGet("/confirmed-matches", GetConfirmedMatchesAsync);
+        api.MapPost("/confirm/unlink", PostUnlinkConfirmAsync);
         SettingsEndpoints.MapSettingsEndpoints(api);
         UpdateEndpoints.MapUpdateEndpoints(api);
         BackupEndpoints.MapBackupEndpoints(api);
@@ -521,7 +523,7 @@ public static class WebEndpoints
             }
         }
 
-        if (confirmation == null)
+        if (confirmation == null && !(req.Accept && req.ApiModId is > 0))
         {
             return Results.NotFound(new ErrorResponse("Pending confirmation not found"));
         }
@@ -542,16 +544,33 @@ public static class WebEndpoints
 
         if (req.Accept)
         {
-            await confirmedStore.SaveConfirmationAsync(req.LocalGuid, confirmation.ApiMatch.Id, token);
-            var apiMatch = confirmation.ApiMatch;
-            if (apiMatch.Versions is null && modSearchClient is not null && apiMatch.Id > 0)
+            var targetApiModId = confirmation?.ApiMatch.Id ?? req.ApiModId!.Value;
+            await confirmedStore.SaveConfirmationAsync(req.LocalGuid, targetApiModId, token);
+
+            ModSearchResult? apiMatch = confirmation?.ApiMatch;
+            if ((apiMatch is null || apiMatch.Versions is null) && modSearchClient is not null && targetApiModId > 0)
             {
-                var fullMatchResult = await modSearchClient.GetModByIdAsync(apiMatch.Id, token);
+                var fullMatchResult = await modSearchClient.GetModByIdAsync(targetApiModId, token);
                 if (fullMatchResult.TryPickT0(out var fullMatch, out _))
                 {
                     apiMatch = fullMatch;
                 }
             }
+
+            apiMatch ??= new ModSearchResult(
+                Id: targetApiModId,
+                HubId: null,
+                Name: mod.DisplayName,
+                Slug: string.Empty,
+                Teaser: null,
+                Thumbnail: null,
+                Downloads: 0,
+                SourceCodeLinks: null,
+                DetailUrl: null,
+                Owner: mod.Api.ApiAuthor,
+                Versions: null,
+                Guid: mod.Local.Guid
+            );
 
             mod = mod.WithApiMatch(apiMatch);
             pendingState.RemoveConfirmation(req.LocalGuid);
@@ -587,6 +606,106 @@ public static class WebEndpoints
             PendingConfirmations = pendingState.PendingConfirmations.ToList(),
             SptPath = path,
             SptVersion = sptVer,
+            MisplacedReport = pendingState.MisplacedReport,
+        };
+
+        var scanResponse = ScanResponseMapper.Map(contextForMap);
+        await cacheService.SaveCacheAsync(new ScanCacheRecord(DateTimeOffset.UtcNow, path, scanResponse), token);
+
+        return Results.Ok(mod.ToDto(pendingState.PendingConfirmations));
+    }
+
+    private static async Task<IResult> GetConfirmedMatchesAsync(
+        [FromServices] IConfirmedMatchStore confirmedStore,
+        [FromServices] IPendingScanState pendingState,
+        [FromServices] IScanCacheService cacheService,
+        CancellationToken token
+    )
+    {
+        var matches = await confirmedStore.LoadAsync(token);
+        if (pendingState.Mods.Count == 0 && matches.Count > 0)
+        {
+            var cached = await cacheService.LoadCacheAsync(token);
+            if (cached?.Response?.Mods is { Count: > 0 })
+            {
+                HydratePendingStateFromCacheRecord(cached, pendingState);
+            }
+        }
+
+        var list = new List<ConfirmedMatchDto>(matches.Count);
+        foreach (var kvp in matches)
+        {
+            var mod = pendingState.Mods.FirstOrDefault(m =>
+                string.Equals(m.Local.Guid, kvp.Key, StringComparison.OrdinalIgnoreCase)
+            );
+            list.Add(
+                new ConfirmedMatchDto(
+                    LocalGuid: kvp.Key,
+                    ApiModId: kvp.Value,
+                    LocalName: mod?.Local.LocalName,
+                    ApiName: mod?.Api.ApiName
+                )
+            );
+        }
+
+        return Results.Ok(list);
+    }
+
+    private static async Task<IResult> PostUnlinkConfirmAsync(
+        HttpRequest request,
+        [FromServices] IPendingScanState pendingState,
+        [FromServices] IConfirmedMatchStore confirmedStore,
+        [FromServices] IScanCacheService cacheService,
+        [FromServices] CommandLineArgs cmdArgs,
+        [FromServices] IInitializationService initService,
+        CancellationToken token = default
+    )
+    {
+        var req =
+            await request.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.UnlinkMatchRequest,
+                cancellationToken: token
+            ) as UnlinkMatchRequest;
+
+        if (req == null || string.IsNullOrWhiteSpace(req.LocalGuid))
+        {
+            return Results.BadRequest(new ErrorResponse("Invalid request"));
+        }
+
+        await confirmedStore.RemoveConfirmationAsync(req.LocalGuid, token);
+
+        if (pendingState.Mods.Count == 0)
+        {
+            var cached = await cacheService.LoadCacheAsync(token);
+            if (cached?.Response?.Mods is { Count: > 0 })
+            {
+                HydratePendingStateFromCacheRecord(cached, pendingState);
+            }
+        }
+
+        var mod = pendingState.Mods.FirstOrDefault(m =>
+            string.Equals(m.Local.Guid, req.LocalGuid, StringComparison.OrdinalIgnoreCase)
+        );
+        if (mod == null)
+        {
+            return Results.Ok(new MessageResponse($"Unlinked {req.LocalGuid}"));
+        }
+
+        mod = mod.MarkUnmatched();
+        pendingState.RemoveConfirmation(req.LocalGuid);
+        pendingState.UpdateMod(mod);
+
+        var path =
+            initService.ResolveSptPath(cmdArgs.Args)
+            ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
+
+        var contextForMap = new UpdateWorkflowContext
+        {
+            Args = cmdArgs.Args,
+            Mods = pendingState.Mods.ToList(),
+            PendingConfirmations = pendingState.PendingConfirmations.ToList(),
+            SptPath = path,
+            SptVersion = pendingState.SptVersion,
             MisplacedReport = pendingState.MisplacedReport,
         };
 
