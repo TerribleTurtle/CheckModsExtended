@@ -90,4 +90,22 @@ public sealed class DependencyInjectionTests
         var processRunner2 = serviceProvider.GetRequiredService<CheckModsExtended.Utils.IProcessRunner>();
         Assert.Same(processRunner, processRunner2);
     }
+
+    [Fact]
+    public void Resolves_diag_command_and_diag_command_settings_from_di()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true };
+        var services = new ServiceCollection();
+        services.AddCheckModsExtendedServices(configuration, runtimeConfig);
+        services.AddLogging();
+
+        using var serviceProvider = services.BuildServiceProvider();
+
+        var diagCommand = serviceProvider.GetService<CheckModsExtended.Commands.DiagCommand>();
+        var diagSettings = serviceProvider.GetService<CheckModsExtended.Commands.DiagCommand.Settings>();
+
+        Assert.NotNull(diagCommand);
+        Assert.NotNull(diagSettings);
+    }
 }

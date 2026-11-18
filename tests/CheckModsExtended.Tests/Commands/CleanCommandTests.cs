@@ -73,4 +73,93 @@ public class CleanCommandTests
         Assert.Equal(0, result);
         Assert.True(fakeService.WasCleanCalled);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_interactive_when_declined_cancels_without_cleaning()
+    {
+        var fakeService = new FakeMaintenanceService();
+        var runtimeConfig = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false };
+        var promptCalls = 0;
+        var command = new CleanCommand(fakeService, runtimeConfig)
+        {
+            ConfirmPromptOverride = () =>
+            {
+                promptCalls++;
+                return false;
+            },
+        };
+
+        var result = await command.ExecuteInternalAsync(null!, new GlobalSettings(), CancellationToken.None);
+
+        Assert.Equal(0, result);
+        Assert.Equal(1, promptCalls);
+        Assert.False(fakeService.WasCleanCalled);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_interactive_when_no_prompt_flag_set_skips_prompt_and_cleans()
+    {
+        var fakeService = new FakeMaintenanceService();
+        var runtimeConfig = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false };
+        var promptCalls = 0;
+        var command = new CleanCommand(fakeService, runtimeConfig)
+        {
+            ConfirmPromptOverride = () =>
+            {
+                promptCalls++;
+                return false;
+            },
+        };
+
+        var result = await command.ExecuteInternalAsync(
+            null!,
+            new GlobalSettings { NoPrompt = true },
+            CancellationToken.None
+        );
+
+        Assert.Equal(0, result);
+        Assert.Equal(0, promptCalls);
+        Assert.True(fakeService.WasCleanCalled);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_with_json_and_csv_formats_outputs_structured_payloads()
+    {
+        var fakeService = new FakeMaintenanceService();
+        var command = new CleanCommand(fakeService, new CheckModsExtended.Configuration.RuntimeConfig());
+        var originalOut = System.Console.Out;
+        var sw = new StringWriter();
+        System.Console.SetOut(sw);
+
+        try
+        {
+            var jsonResult = await command.ExecuteInternalAsync(
+                null!,
+                new GlobalSettings { Format = "json" },
+                CancellationToken.None
+            );
+            Assert.Equal(0, jsonResult);
+
+            var jsonOutput = sw.ToString().Trim();
+            using var doc = System.Text.Json.JsonDocument.Parse(jsonOutput);
+            Assert.True(doc.RootElement.GetProperty("cleaned").GetBoolean());
+            Assert.False(doc.RootElement.GetProperty("cancelled").GetBoolean());
+
+            sw.GetStringBuilder().Clear();
+            var csvResult = await command.ExecuteInternalAsync(
+                null!,
+                new GlobalSettings { Format = "csv" },
+                CancellationToken.None
+            );
+            Assert.Equal(0, csvResult);
+
+            var lines = sw.ToString().Split(["\r\n", "\n"], System.StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal("Cleaned,Cancelled,Message", lines[0]);
+            Assert.StartsWith("true,false,", lines[1], System.StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            System.Console.SetOut(originalOut);
+        }
+    }
 }

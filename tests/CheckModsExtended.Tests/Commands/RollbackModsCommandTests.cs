@@ -485,6 +485,211 @@ public sealed class RollbackModsCommandTests
         Assert.Empty(backupService.RestoreCalls);
     }
 
+    [Fact]
+    public async Task Execute_async_create_prioritizes_exact_name_match_over_substring()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backupService = new FakeModBackupService();
+        var exactMod = CreateTestMod("SPT", 101, "com.author.spt");
+        var substringMod = CreateTestMod("SPT Realism", 202, "com.author.realism");
+        var scannerService = new FakeModScannerService { ServerModsToReturn = [substringMod, exactMod] };
+        var reconciliationService = new FakeModReconciliationService
+        {
+            ResultToReturn = CreateReconciliationResult(substringMod, exactMod),
+        };
+        var command = new RollbackModsCommand(initService, backupService, scannerService, reconciliationService);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings
+            {
+                SptPath = @"C:\Games\SPT",
+                Create = true,
+                ModFilter = "SPT",
+            },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Single(backupService.CreateBackupCalls);
+        Assert.Equal("SPT", backupService.CreateBackupCalls[0].Mod.DisplayName);
+    }
+
+    [Fact]
+    public async Task Execute_async_create_enriches_api_mod_id_from_scan_cache_and_excludes_misplaced_mods()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backupService = new FakeModBackupService();
+        var validMod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.author.validmod",
+                FilePath = @"user\mods\ValidMod\package.json",
+                IsServerMod = true,
+                LocalName = "ValidMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+        };
+        var misplacedMod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.author.misplaced",
+                FilePath = @"BepInEx\plugins\WrongDir\Misplaced.dll",
+                IsServerMod = false,
+                LocalName = "MisplacedMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+        };
+        var scannerService = new FakeModScannerService
+        {
+            ServerModsToReturn = [validMod],
+            ClientModsToReturn = [misplacedMod],
+            MisplacedModReportToReturn = new MisplacedModReport(
+                [
+                    new MisplacedMod(
+                        true,
+                        "com.author.misplaced",
+                        "MisplacedMod",
+                        "1.0.0",
+                        @"BepInEx\plugins\WrongDir\Misplaced.dll"
+                    ),
+                ],
+                []
+            ),
+        };
+        var reconciliationService = new FakeModReconciliationService
+        {
+            ResultToReturn = CreateReconciliationResult(validMod),
+        };
+        var misplacedAnalyzer = new StubMisplacedAnalyzer(misplacedMod);
+        var scanCache = new FakeScanCacheService();
+        var cachedDto = new CheckModsExtended.Services.Web.ModDto(
+            Id: 999,
+            Name: "ValidMod (Forge)",
+            LocalName: "ValidMod",
+            Author: "Author",
+            LocalVersion: "1.0.0",
+            LatestVersion: "1.0.0",
+            Status: "UpToDate",
+            IsServerMod: true,
+            ModUrl: null,
+            DownloadUrl: null,
+            LocalGuid: "com.author.validmod"
+        );
+        await scanCache.SaveCacheAsync(
+            new ScanCacheRecord(
+                DateTimeOffset.UtcNow,
+                @"C:\Games\SPT",
+                new CheckModsExtended.Services.Web.ScanResponse([cachedDto], null, "3.11.0")
+            )
+        );
+
+        var command = new RollbackModsCommand(
+            initService,
+            backupService,
+            scannerService,
+            reconciliationService,
+            null,
+            null,
+            scanCache,
+            misplacedAnalyzer
+        );
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings
+            {
+                SptPath = @"C:\Games\SPT",
+                Create = true,
+                ModFilter = "999",
+            },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Single(backupService.CreateBackupCalls);
+        Assert.Equal(999, backupService.CreateBackupCalls[0].Mod.Api.ApiModId);
+        Assert.Equal("ValidMod (Forge)", backupService.CreateBackupCalls[0].Mod.DisplayName);
+        Assert.True(misplacedAnalyzer.WasExcludeCalled);
+    }
+
+    [Fact]
+    public async Task Execute_async_list_and_restore_scope_backups_to_validated_spt_path()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\SPT_A" };
+        var backupA = CreateBackupEntry("ScopedMod", 123, "1.0.0", @"backups\a-1.0.0.zip") with
+        {
+            SptPath = @"C:\SPT_A",
+        };
+        var backupB = CreateBackupEntry("ScopedMod", 123, "2.0.0", @"backups\b-2.0.0.zip") with
+        {
+            SptPath = @"C:\SPT_B",
+        };
+        var backupService = new FakeModBackupService { Backups = [backupA, backupB] };
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true, Format = "json" };
+        var command = new RollbackModsCommand(initService, backupService, runtimeConfig);
+
+        var originalOut = Console.Out;
+        var sw = new StringWriter();
+        Console.SetOut(sw);
+        int listExitCode;
+        try
+        {
+            listExitCode = await command.ExecuteAsync(
+                null!,
+                new RollbackModsCommand.Settings
+                {
+                    SptPath = @"C:\SPT_A",
+                    ListOnly = true,
+                    Format = "json",
+                },
+                CancellationToken.None
+            );
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+
+        Assert.Equal(ExitCodes.Success, listExitCode);
+        using var doc = JsonDocument.Parse(sw.ToString().Trim());
+        Assert.Equal(1, doc.RootElement.GetArrayLength());
+        Assert.Equal(@"backups\a-1.0.0.zip", doc.RootElement[0].GetProperty("backupZipPath").GetString());
+
+        var restoreExitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\SPT_A", FilePath = @"backups\b-2.0.0.zip" },
+            CancellationToken.None
+        );
+        Assert.Equal(ExitCodes.Error, restoreExitCode);
+        Assert.Empty(backupService.RestoreCalls);
+    }
+
+    private sealed class StubMisplacedAnalyzer(Mod modToExclude) : IMisplacedModAnalyzerService
+    {
+        public bool WasExcludeCalled { get; private set; }
+
+        public IReadOnlyList<string> GetExcludedFilePaths(MisplacedModReport report)
+        {
+            return [];
+        }
+
+        public IReadOnlyList<string> GetExcludedDirectories(MisplacedModReport report)
+        {
+            return [];
+        }
+
+        public List<Mod> ExcludeMisplacedMods(IReadOnlyList<Mod> mods, MisplacedModReport report)
+        {
+            WasExcludeCalled = true;
+            return mods.Where(m => !ReferenceEquals(m, modToExclude)).ToList();
+        }
+    }
+
     private sealed class FakeModBackupService : IModBackupService
     {
         public List<ModBackupEntry> Backups { get; set; } = [];
@@ -512,7 +717,24 @@ public sealed class RollbackModsCommandTests
             CancellationToken cancellationToken = default
         )
         {
+            return GetBackupsAsync(modIdOrName, null, cancellationToken);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName,
+            string? sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
             var results = Backups.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(sptPath))
+            {
+                results = results.Where(b =>
+                    string.IsNullOrWhiteSpace(b.SptPath)
+                    || CheckModsExtended.Services.Utils.ModPathUtils.ArePathsEquivalent(b.SptPath, sptPath)
+                );
+            }
+
             if (!string.IsNullOrWhiteSpace(modIdOrName))
             {
                 var isId = int.TryParse(modIdOrName, out var id);

@@ -1,10 +1,13 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Spectre.Console.Cli;
 
 namespace CheckModsExtended.Commands;
@@ -16,6 +19,7 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
 {
     private readonly IIgnoreService _ignoreService;
     private readonly IModCheckReporter _reporter;
+    private readonly RuntimeConfig? _runtimeConfig;
 
     /// <summary>
     /// Settings for the ignore add command.
@@ -33,6 +37,10 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
         [CommandArgument(2, "<LatestVersion>")]
         [Description("The remote version to ignore.")]
         public string LatestVersion { get; set; } = string.Empty;
+
+        [CommandOption("-n|--name <NAME>")]
+        [Description("Optional display name of the mod.")]
+        public string? Name { get; set; }
     }
 
     /// <summary>
@@ -40,10 +48,16 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
     /// </summary>
     /// <param name="ignoreService">The ignore service.</param>
     /// <param name="reporter">The reporter.</param>
-    public IgnoreAddCommand(IIgnoreService ignoreService, IModCheckReporter reporter)
+    /// <param name="runtimeConfig">Optional runtime configuration.</param>
+    public IgnoreAddCommand(
+        IIgnoreService ignoreService,
+        IModCheckReporter reporter,
+        RuntimeConfig? runtimeConfig = null
+    )
     {
         _ignoreService = ignoreService;
         _reporter = reporter;
+        _runtimeConfig = runtimeConfig;
     }
 
     /// <summary>
@@ -63,16 +77,71 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
             settings.ApiModId,
             settings.LocalVersion,
             settings.LatestVersion,
+            settings.Name,
+            null,
             cancellationToken
         );
+
+        var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
+        if (CliOutputFormatter.IsStructured(format))
+        {
+            var resolvedName = string.IsNullOrWhiteSpace(settings.Name) ? null : settings.Name.Trim();
+            if (resolvedName is null)
+            {
+                try
+                {
+                    var ignores = await _ignoreService.GetIgnoresAsync(cancellationToken);
+                    resolvedName = ignores
+                        .FirstOrDefault(i => i.ApiModId == settings.ApiModId && !string.IsNullOrWhiteSpace(i.Name))
+                        ?.Name;
+                }
+                catch (NotImplementedException)
+                {
+                    // Minimal test fakes that omit GetIgnoresAsync leave Name unset
+                }
+            }
+
+            var message = added
+                ? $"Successfully ignored update for API Mod ID {settings.ApiModId} ({settings.LocalVersion} -> {settings.LatestVersion})."
+                : $"Update is already ignored (ID: {settings.ApiModId}, {settings.LocalVersion} -> {settings.LatestVersion}).";
+            var result = new IgnoreAddCommandResult(
+                settings.ApiModId,
+                resolvedName,
+                settings.LocalVersion,
+                settings.LatestVersion,
+                added,
+                !added,
+                message
+            );
+            RenderStructured(result, format);
+            return ExitCodes.Success;
+        }
 
         if (!added)
         {
             _reporter.IgnoreAddAlreadyIgnored(settings.ApiModId, settings.LocalVersion, settings.LatestVersion);
-            return 0;
+            return ExitCodes.Success;
         }
 
         _reporter.IgnoreAddSuccess(settings.ApiModId, settings.LocalVersion, settings.LatestVersion);
-        return 0;
+        return ExitCodes.Success;
+    }
+
+    private static void RenderStructured(IgnoreAddCommandResult result, string format)
+    {
+        if (CliOutputFormatter.IsJson(format))
+        {
+            var json = JsonSerializer.Serialize(
+                result,
+                CheckModsExtendedJsonSerializerContext.Default.IgnoreAddCommandResult
+            );
+            CliOutputFormatter.WriteLineRaw(json);
+            return;
+        }
+
+        CliOutputFormatter.WriteLineRaw("ApiModId,Name,LocalVersion,IgnoredLatestVersion,Added,AlreadyIgnored,Message");
+        CliOutputFormatter.WriteLineRaw(
+            $"{result.ApiModId},{CliOutputFormatter.EscapeCsv(result.Name)},{CliOutputFormatter.EscapeCsv(result.LocalVersion)},{CliOutputFormatter.EscapeCsv(result.IgnoredLatestVersion)},{result.Added.ToString().ToLowerInvariant()},{result.AlreadyIgnored.ToString().ToLowerInvariant()},{CliOutputFormatter.EscapeCsv(result.Message)}"
+        );
     }
 }

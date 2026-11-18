@@ -532,6 +532,99 @@ public sealed class UpdateModsCommandTests
         Assert.False(runtimeConfig.SuppressPipelineOutput);
     }
 
+    [Fact]
+    public async Task Execute_async_installs_locally_incompatible_mod_when_compatible_spt_version_and_download_link_exist()
+    {
+        var mod = CreateTestMod(
+            "CompatMod",
+            321,
+            "com.author.compat",
+            "1.0.0",
+            "3.0.0",
+            false,
+            UpdateStatus.Incompatible
+        ) with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.Incompatible,
+                IsLocalSptIncompatible = true,
+                CompatibleVersionString = "2.2.0",
+                LatestVersion = "3.0.0",
+                DownloadLink = "https://example.com/compat-2.2.0.zip",
+            },
+        };
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = @"C:\Games\SPT",
+                Mods = [mod],
+            },
+        };
+        var installer = new FakeModInstallerService();
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true };
+        var command = new UpdateModsCommand(orchestrator, installer, runtimeConfig);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new UpdateModsCommand.Settings { SptPath = @"C:\Games\SPT", All = true },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Single(installer.Calls);
+        Assert.Equal("CompatMod", installer.Calls[0].Mod.DisplayName);
+    }
+
+    [Fact]
+    public async Task Execute_async_with_json_format_and_unmatched_mod_filter_outputs_valid_empty_json_array()
+    {
+        var mod = CreateTestMod("RealMod");
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = @"C:\Games\SPT",
+                Mods = [mod],
+            },
+        };
+        var installer = new FakeModInstallerService();
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true, Format = "json" };
+        var command = new UpdateModsCommand(orchestrator, installer, runtimeConfig);
+
+        var originalOut = Console.Out;
+        var sw = new StringWriter();
+        Console.SetOut(sw);
+
+        int exitCode;
+        try
+        {
+            exitCode = await command.ExecuteAsync(
+                null!,
+                new UpdateModsCommand.Settings
+                {
+                    SptPath = @"C:\Games\SPT",
+                    ModFilter = "nonexistent-mod",
+                    Format = "json",
+                },
+                CancellationToken.None
+            );
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+
+        Assert.Equal(ExitCodes.Error, exitCode);
+        var output = sw.ToString().Trim();
+        using var doc = JsonDocument.Parse(output);
+        Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
+        Assert.Equal(0, doc.RootElement.GetArrayLength());
+    }
+
     private sealed class CallbackUpdateWorkflowOrchestrator(Func<UpdateWorkflowContext> callback)
         : IUpdateWorkflowOrchestrator
     {

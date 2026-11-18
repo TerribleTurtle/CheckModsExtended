@@ -121,14 +121,14 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
                     if (_installerService is not null && contextResult.SptPath is not null)
                     {
                         var safeUpdates = currentMods
-                            .Where(m =>
-                                m.Update.UpdateStatus == UpdateStatus.UpdateAvailable && !m.Update.UpdateSuppressed
-                            )
+                            .Where(m => m.IsEligibleForInstall())
                             .GroupBy(m => m.Api.ApiModId.HasValue ? (object)m.Api.ApiModId.Value : m.GetHashCode())
                             .Select(g => g.First())
                             .ToList();
 
-                        var options = new ModInstallOptions();
+                        var options = new ModInstallOptions(
+                            ComponentFilter: string.IsNullOrWhiteSpace(settings.Type) ? "all" : settings.Type
+                        );
                         var results = new List<ModInstallResult>();
                         foreach (var mod in safeUpdates)
                         {
@@ -208,7 +208,9 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
 
         if (failOnOutdated)
         {
-            var hasOutdated = mods.Any(m => m.Update.UpdateStatus == UpdateStatus.UpdateAvailable);
+            var hasOutdated = mods.Any(m =>
+                !m.Update.UpdateSuppressed && m.Update.UpdateStatus == UpdateStatus.UpdateAvailable
+            );
             if (hasOutdated)
             {
                 return ExitCodes.UpdatesAvailable;
@@ -225,7 +227,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
             return true;
         }
 
-        if (mod.Update.UpdateDependencyChanges is { } delta)
+        if (!mod.Update.UpdateSuppressed && mod.Update.UpdateDependencyChanges is { } delta)
         {
             if (delta.Added.Any(d => d.InstallState == DependencyInstallState.NotInstalled || d.Conflict))
             {

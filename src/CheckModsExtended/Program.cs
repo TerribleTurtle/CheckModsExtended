@@ -157,6 +157,10 @@ public sealed class Program
     )]
     [System.Diagnostics.CodeAnalysis.DynamicDependency(
         System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
+        typeof(Commands.DiagCommand.Settings)
+    )]
+    [System.Diagnostics.CodeAnalysis.DynamicDependency(
+        System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All,
         typeof(Commands.IgnoreListCommand)
     )]
     [System.Diagnostics.CodeAnalysis.DynamicDependency(
@@ -345,13 +349,14 @@ public sealed class Program
                     config.PropagateExceptions(); // Let the try-catch block handle exceptions
                 });
 
-                exitCode = await app.RunAsync(cliArgs);
+                exitCode = await app.RunAsync(cliArgs, CancellationToken);
 
                 if (exitCode == ExitCodes.LaunchWebGui)
                 {
                     AnsiConsole.MarkupLine("[grey]Switching to Web GUI mode...[/]");
                     var guiArgs = cliArgs.Append("--from-cli").ToArray();
                     await WebManagerHost.RunAsync(guiArgs, CancellationToken);
+                    runGui = true;
                     exitCode = ExitCodes.Success;
                 }
             }
@@ -404,11 +409,16 @@ public sealed class Program
                 );
                 if (finalLogPath != null)
                 {
-                    AnsiConsole.MarkupLine($"[grey]Log file: {finalLogPath}[/]");
+                    AnsiConsole.MarkupLine($"[grey]Log file: {finalLogPath.EscapeMarkup()}[/]");
                 }
             }
 
             var isHeadless = DetermineIsHeadless(runtimeConfig, args);
+            var isHelpOrVersion = args.Any(a =>
+                string.Equals(a, "-h", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a, "--help", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a, "--version", StringComparison.OrdinalIgnoreCase)
+            );
 
             if (
                 isTableOutput
@@ -416,6 +426,7 @@ public sealed class Program
                 && !isHeadless
                 && !isSubcommand
                 && !runGui
+                && !isHelpOrVersion
                 && exitCode != ExitCodes.ExitRequested
             )
             {

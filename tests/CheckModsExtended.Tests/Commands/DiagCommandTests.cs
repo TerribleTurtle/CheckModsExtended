@@ -173,4 +173,110 @@ public class DiagCommandTests
             }
         }
     }
+
+    /// <summary>
+    /// Verifies that ExecuteAsync rejects traversal or UNC OutputPath values before running diagnostics export.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenOutputPathContainsTraversalOrUnc_ReturnsErrorWithoutCallingExport()
+    {
+        var fakeService = new FakeDiagnosticService();
+        var command = new DiagCommand(fakeService);
+        var traversalSettings = new DiagCommand.Settings { OutputPath = "../outside/diag.zip" };
+        var uncSettings = new DiagCommand.Settings { OutputPath = @"\\server\share\diag.zip" };
+
+        var traversalResult = await command.ExecuteInternalAsync(null!, traversalSettings, CancellationToken.None);
+        var uncResult = await command.ExecuteInternalAsync(null!, uncSettings, CancellationToken.None);
+
+        Assert.Equal(ExitCodes.Error, traversalResult);
+        Assert.Equal(ExitCodes.Error, uncResult);
+        Assert.False(fakeService.WasExportCalled);
+    }
+
+    /// <summary>
+    /// Verifies that ExecuteAsync escapes Spectre markup characters in diagnostic output paths.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenOutputPathContainsBrackets_EscapesMarkupAndSucceeds()
+    {
+        var tempSourceDir = Path.Combine(Path.GetTempPath(), "diag_src_" + Guid.NewGuid().ToString("N"));
+        var tempDestDir = Path.Combine(Path.GetTempPath(), "diag_[test]_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempSourceDir);
+        var sourceZip = Path.Combine(tempSourceDir, "exported_diag.zip");
+        await File.WriteAllTextAsync(sourceZip, "zip-content");
+
+        try
+        {
+            var fakeService = new FakeDiagnosticService { ZipPathToReturn = sourceZip };
+            var command = new DiagCommand(fakeService);
+            var settings = new DiagCommand.Settings { OutputPath = tempDestDir };
+
+            var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
+
+            Assert.Equal(ExitCodes.Success, result);
+            Assert.True(File.Exists(Path.Combine(tempDestDir, "exported_diag.zip")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempSourceDir))
+            {
+                Directory.Delete(tempSourceDir, true);
+            }
+            if (Directory.Exists(tempDestDir))
+            {
+                Directory.Delete(tempDestDir, true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that ExecuteAsync outputs structured JSON and CSV payloads for both success and error cases.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_with_json_and_csv_formats_outputs_structured_payloads()
+    {
+        var fakeService = new FakeDiagnosticService { ZipPathToReturn = "diag_export.zip" };
+        var command = new DiagCommand(fakeService);
+        var originalOut = Console.Out;
+        var sw = new StringWriter();
+        Console.SetOut(sw);
+
+        try
+        {
+            var jsonExit = await command.ExecuteInternalAsync(
+                null!,
+                new DiagCommand.Settings { Format = "json" },
+                CancellationToken.None
+            );
+            Assert.Equal(ExitCodes.Success, jsonExit);
+            using var okDoc = System.Text.Json.JsonDocument.Parse(sw.ToString().Trim());
+            Assert.True(okDoc.RootElement.GetProperty("success").GetBoolean());
+            Assert.Equal("diag_export.zip", okDoc.RootElement.GetProperty("archivePath").GetString());
+
+            sw.GetStringBuilder().Clear();
+            var csvExit = await command.ExecuteInternalAsync(
+                null!,
+                new DiagCommand.Settings { Format = "csv" },
+                CancellationToken.None
+            );
+            Assert.Equal(ExitCodes.Success, csvExit);
+            var okLines = sw.ToString().Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal("Success,ArchivePath,Message", okLines[0]);
+            Assert.StartsWith("true,diag_export.zip,", okLines[1], StringComparison.OrdinalIgnoreCase);
+
+            sw.GetStringBuilder().Clear();
+            var invalidExit = await command.ExecuteInternalAsync(
+                null!,
+                new DiagCommand.Settings { OutputPath = "../bad.zip", Format = "json" },
+                CancellationToken.None
+            );
+            Assert.Equal(ExitCodes.Error, invalidExit);
+            using var errDoc = System.Text.Json.JsonDocument.Parse(sw.ToString().Trim());
+            Assert.False(errDoc.RootElement.GetProperty("success").GetBoolean());
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+    }
 }

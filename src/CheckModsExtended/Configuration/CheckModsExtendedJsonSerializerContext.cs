@@ -74,4 +74,9 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.DirectoryBrowseResponse))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.PickFolderRequest))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.PickFolderResponse))]
+[JsonSerializable(typeof(CleanCommandResult))]
+[JsonSerializable(typeof(DiagCommandResult))]
+[JsonSerializable(typeof(LicenseCommandResult))]
+[JsonSerializable(typeof(IgnoreAddCommandResult))]
+[JsonSerializable(typeof(IgnoreRemoveCommandResult))]
 internal sealed partial class CheckModsExtendedJsonSerializerContext : JsonSerializerContext { }

@@ -10,6 +10,7 @@ using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Pipeline.Steps;
 using CheckModsExtended.Utils;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -28,6 +29,8 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
     private readonly IModReconciliationService? _reconciliationService;
     private readonly IFileSystem? _fileSystem;
     private readonly RuntimeConfig? _runtimeConfig;
+    private readonly IScanCacheService? _scanCacheService;
+    private readonly IMisplacedModAnalyzerService? _misplacedModAnalyzer;
 
     /// <summary>
     /// Command-line settings for the rollback command.
@@ -78,10 +81,10 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         IModBackupService backupService,
         RuntimeConfig? runtimeConfig = null
     )
-        : this(initializationService, backupService, null, null, null, runtimeConfig) { }
+        : this(initializationService, backupService, null, null, null, runtimeConfig, null, null) { }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class with scanner and reconciliation dependencies.
+    /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class with scanner, cache, and analyzer dependencies.
     /// </summary>
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public RollbackModsCommand(
@@ -90,7 +93,9 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         IModScannerService? scannerService,
         IModReconciliationService? reconciliationService,
         IFileSystem? fileSystem = null,
-        RuntimeConfig? runtimeConfig = null
+        RuntimeConfig? runtimeConfig = null,
+        IScanCacheService? scanCacheService = null,
+        IMisplacedModAnalyzerService? misplacedModAnalyzer = null
     )
     {
         _initializationService = initializationService;
@@ -99,6 +104,8 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         _reconciliationService = reconciliationService;
         _fileSystem = fileSystem;
         _runtimeConfig = runtimeConfig;
+        _scanCacheService = scanCacheService;
+        _misplacedModAnalyzer = misplacedModAnalyzer;
     }
 
     /// <inheritdoc />
@@ -123,7 +130,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             return await ExecuteCreateAsync(sptPath!, settings, format, cancellationToken);
         }
 
-        var backups = await _backupService.GetBackupsAsync(settings.ModFilter, cancellationToken);
+        var backups = await _backupService.GetBackupsAsync(settings.ModFilter, sptPath, cancellationToken);
 
         if (settings.ListOnly)
         {
@@ -245,24 +252,56 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             );
         }
 
-        var serverMods = await _scannerService.ScanServerModsAsync(sptPath, cancellationToken);
-        var clientMods = await _scannerService.ScanClientModsAsync(sptPath, cancellationToken);
+        List<Mod> serverMods;
+        List<Mod> clientMods;
+        if (_misplacedModAnalyzer is not null)
+        {
+            var misplacedReport = await _scannerService.DetectMisplacedModsAsync(sptPath, cancellationToken);
+            (serverMods, clientMods) = await ScanAndReconcileModsStep.ScanAndExcludeMisplacedAsync(
+                _scannerService,
+                _misplacedModAnalyzer,
+                sptPath,
+                misplacedReport,
+                cancellationToken
+            );
+        }
+        else
+        {
+            (serverMods, clientMods) = await _scannerService.ScanAllModsAsync(sptPath, cancellationToken);
+        }
+
         var reconciliationResult = _reconciliationService.ReconcileMods(serverMods, clientMods);
-        var candidateMods = reconciliationResult.Mods.ToList();
+        var candidateMods = await EnrichModsFromCacheAsync(
+            reconciliationResult.Mods.ToList(),
+            sptPath,
+            cancellationToken
+        );
 
         IEnumerable<Mod> filtered = candidateMods;
         if (!string.IsNullOrWhiteSpace(settings.ModFilter))
         {
             var filter = settings.ModFilter.Trim();
             var isId = int.TryParse(filter, out var id);
-            filtered = candidateMods.Where(m =>
-                (isId && m.Api.ApiModId == id)
-                || string.Equals(m.DisplayName, filter, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(m.Local?.LocalName, filter, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(m.Local?.Guid, filter, StringComparison.OrdinalIgnoreCase)
-                || (m.DisplayName?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true)
-                || (m.Local?.LocalName?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true)
-            );
+            var exactMatches = candidateMods
+                .Where(m =>
+                    (isId && m.Api.ApiModId == id)
+                    || string.Equals(m.DisplayName, filter, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(m.Local?.LocalName, filter, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(m.Local?.Guid, filter, StringComparison.OrdinalIgnoreCase)
+                    || (
+                        m.Local?.AlternateGuids.Any(g => string.Equals(g, filter, StringComparison.OrdinalIgnoreCase))
+                        == true
+                    )
+                )
+                .ToList();
+
+            filtered =
+                exactMatches.Count > 0
+                    ? exactMatches
+                    : candidateMods.Where(m =>
+                        (m.DisplayName?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true)
+                        || (m.Local?.LocalName?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true)
+                    );
         }
 
         var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
@@ -390,6 +429,96 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         }
 
         AnsiConsole.Write(table);
+    }
+
+    private async Task<List<Mod>> EnrichModsFromCacheAsync(
+        List<Mod> candidateMods,
+        string sptPath,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_scanCacheService is null || candidateMods.Count == 0)
+        {
+            return candidateMods;
+        }
+
+        var cached = await _scanCacheService.LoadCacheForPathAsync(sptPath, cancellationToken);
+        if (cached?.Response?.Mods is not { Count: > 0 } cachedMods)
+        {
+            return candidateMods;
+        }
+
+        var byGuid = new Dictionary<string, Services.Web.ModDto>(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, Services.Web.ModDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dto in cachedMods)
+        {
+            if (dto.Id is not > 0)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.LocalGuid))
+            {
+                byGuid.TryAdd(dto.LocalGuid, dto);
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.LocalName))
+            {
+                byName.TryAdd(dto.LocalName, dto);
+            }
+        }
+
+        var enriched = new List<Mod>(candidateMods.Count);
+        foreach (var mod in candidateMods)
+        {
+            if (mod.Api.ApiModId.HasValue)
+            {
+                enriched.Add(mod);
+                continue;
+            }
+
+            Services.Web.ModDto? match = null;
+            if (!string.IsNullOrWhiteSpace(mod.Local.Guid))
+            {
+                byGuid.TryGetValue(mod.Local.Guid, out match);
+            }
+
+            if (match is null && mod.Local.AlternateGuids.Count > 0)
+            {
+                foreach (var alt in mod.Local.AlternateGuids)
+                {
+                    if (byGuid.TryGetValue(alt, out match))
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (match is null && !string.IsNullOrWhiteSpace(mod.Local.LocalName))
+            {
+                byName.TryGetValue(mod.Local.LocalName, out match);
+            }
+
+            if (match?.Id is > 0)
+            {
+                enriched.Add(
+                    mod with
+                    {
+                        Api = mod.Api with
+                        {
+                            ApiModId = match.Id,
+                            ApiName = string.IsNullOrWhiteSpace(match.Name) ? mod.Api.ApiName : match.Name,
+                        },
+                    }
+                );
+            }
+            else
+            {
+                enriched.Add(mod);
+            }
+        }
+
+        return enriched;
     }
 
     private static string EscapeCsv(string? value)

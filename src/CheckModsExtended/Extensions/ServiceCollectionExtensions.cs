@@ -203,7 +203,7 @@ public static class ServiceCollectionExtensions
         RegisterCommand<ListModsCommand, ListModsCommand.Settings>(services);
         RegisterCommand<LicenseCommand, LicenseCommand.Settings>(services);
         RegisterCommand<CleanCommand, GlobalSettings>(services);
-        RegisterCommand<DiagCommand, GlobalSettings>(services);
+        RegisterCommand<DiagCommand, DiagCommand.Settings>(services);
         RegisterCommand<IgnoreListCommand, IgnoreListCommand.Settings>(services);
         RegisterCommand<IgnoreAddCommand, IgnoreAddCommand.Settings>(services);
         RegisterCommand<IgnoreRemoveCommand, IgnoreRemoveCommand.Settings>(services);

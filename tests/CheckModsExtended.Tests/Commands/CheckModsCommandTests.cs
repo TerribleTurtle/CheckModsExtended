@@ -513,6 +513,87 @@ public class CheckModsCommandTests
         Assert.True(fakeCacheManager.ClearCallCount > 0);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_With_fail_on_outdated_ignores_suppressed_updates()
+    {
+        var suppressedOutdatedMod = ModFixture.CreateServerMod("suppressed.mod") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpdateAvailable, UpdateSuppressed = true },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
+        fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = Array.Empty<string>(),
+            SptPath = "test/path",
+            Mods = [suppressedOutdatedMod],
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager()
+        );
+        var settings = new CheckModsCommand.Settings { FailOn = "outdated" };
+
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        Assert.Equal(ExitCodes.ExitRequested, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_When_InstallSafeUpdates_ForwardsComponentTypeFilter_AndInstallsSptCompatibleUpdates()
+    {
+        var compatMod = ModFixture.CreateServerMod("compat.mod", name: "CompatMod") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.Incompatible,
+                IsLocalSptIncompatible = true,
+                CompatibleVersionString = "2.1.0",
+                LatestVersion = "3.0.0",
+                DownloadLink = "https://example.com/compat-2.1.0.zip",
+            },
+        };
+
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = "test/path",
+                Mods = [compatMod],
+            },
+        };
+
+        var customWorkflow = new ChoiceSequenceWorkflow([EndOfRunChoice.InstallSafeUpdates, EndOfRunChoice.Exit]);
+        var fakeScanCache = new FakePluginScanCache();
+        var fakeCacheManager = new FakeCacheManager();
+        var fakeInstaller = new RecordingModInstallerService();
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true };
+
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            customWorkflow,
+            fakeScanCache,
+            fakeCacheManager,
+            runtimeConfig,
+            fakeInstaller
+        );
+
+        var exitCode = await RunExecuteAsync(
+            command,
+            null!,
+            new CheckModsCommand.Settings { Type = "server" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.ExitRequested, exitCode);
+        Assert.Single(fakeInstaller.Calls);
+        Assert.Equal("CompatMod", fakeInstaller.Calls[0].Mod.DisplayName);
+        Assert.Equal("server", fakeInstaller.Calls[0].Options.ComponentFilter);
+    }
+
     private sealed class ChoiceSequenceWorkflow(IReadOnlyList<EndOfRunChoice> choices)
         : CheckModsExtended.Services.Interfaces.IIgnoredUpdateWorkflow
     {
@@ -528,6 +609,7 @@ public class CheckModsCommandTests
     private sealed class RecordingModInstallerService : IModInstallerService
     {
         public List<Mod> InstalledMods { get; } = [];
+        public List<(Mod Mod, ModInstallOptions Options)> Calls { get; } = [];
 
         public Task<ModInstallResult> InstallModUpdateAsync(
             Mod mod,
@@ -537,6 +619,7 @@ public class CheckModsCommandTests
         )
         {
             InstalledMods.Add(mod);
+            Calls.Add((mod, options));
             return Task.FromResult(
                 new ModInstallResult(
                     ModName: mod.DisplayName,

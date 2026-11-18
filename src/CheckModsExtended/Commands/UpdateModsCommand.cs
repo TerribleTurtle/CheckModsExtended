@@ -124,9 +124,7 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 return ExitCodes.InvalidPath;
             }
 
-            var candidates = (contextResult.Mods ?? [])
-                .Where(m => m.Update.UpdateStatus == UpdateStatus.UpdateAvailable && !m.Update.UpdateSuppressed)
-                .ToList();
+            var candidates = (contextResult.Mods ?? []).Where(m => m.IsEligibleForInstall()).ToList();
 
             if (!string.IsNullOrWhiteSpace(settings.ModFilter))
             {
@@ -141,7 +139,7 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                         .Title("Select updates to install:")
                         .PageSize(15)
                         .UseConverter(m =>
-                            $"{m.DisplayName} [grey]{m.Local.LocalVersion} -> {m.Update.LatestVersion}[/]"
+                            $"{m.DisplayName.EscapeMarkup()} [grey]{m.Local.LocalVersion.EscapeMarkup()} -> {(m.Update.CompatibleVersionString ?? m.Update.LatestVersion ?? "?").EscapeMarkup()}[/]"
                         );
 
                     foreach (var mod in candidates)
@@ -158,11 +156,24 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 .Select(g => g.First())
                 .ToList();
 
+            var format = !string.IsNullOrWhiteSpace(_runtimeConfig?.Format) ? _runtimeConfig.Format : settings.Format;
+
             if (!string.IsNullOrWhiteSpace(settings.ModFilter) && deduplicated.Count == 0)
             {
-                AnsiConsole.MarkupLine(
-                    $"[yellow]No candidate updates found matching filter '[white]{settings.ModFilter.EscapeMarkup()}[/]'.[/]"
-                );
+                if (
+                    string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    RenderResults([], format);
+                }
+                else
+                {
+                    AnsiConsole.MarkupLine(
+                        $"[yellow]No candidate updates found matching filter '[white]{settings.ModFilter.EscapeMarkup()}[/]'.[/]"
+                    );
+                }
+
                 return ExitCodes.Error;
             }
 
@@ -185,7 +196,6 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 results.Add(result);
             }
 
-            var format = !string.IsNullOrWhiteSpace(_runtimeConfig?.Format) ? _runtimeConfig.Format : settings.Format;
             RenderResults(results, format);
 
             return results.All(r => r.Success) ? ExitCodes.Success : ExitCodes.Error;

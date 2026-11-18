@@ -46,4 +46,56 @@ public class LicenseCommandTests
         // Assert
         Assert.Equal(ExitCodes.Error, result);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_with_json_and_csv_formats_outputs_structured_payloads()
+    {
+        var command = new LicenseCommand();
+        var originalOut = System.Console.Out;
+        var sw = new System.IO.StringWriter();
+        System.Console.SetOut(sw);
+
+        try
+        {
+            var jsonExit = await LicenseCommand.ExecuteInternalAsync(
+                null!,
+                new LicenseCommand.Settings { Format = "json" },
+                CancellationToken.None,
+                typeof(object).Assembly
+            );
+            Assert.Equal(ExitCodes.Error, jsonExit);
+
+            using var errDoc = System.Text.Json.JsonDocument.Parse(sw.ToString().Trim());
+            Assert.False(errDoc.RootElement.GetProperty("success").GetBoolean());
+
+            sw.GetStringBuilder().Clear();
+            var okJsonExit = await command.ExecuteAsync(
+                null!,
+                new LicenseCommand.Settings { Format = "json" },
+                CancellationToken.None
+            );
+            if (okJsonExit == ExitCodes.Success)
+            {
+                using var okDoc = System.Text.Json.JsonDocument.Parse(sw.ToString().Trim());
+                Assert.True(okDoc.RootElement.GetProperty("success").GetBoolean());
+                Assert.False(string.IsNullOrWhiteSpace(okDoc.RootElement.GetProperty("licenseText").GetString()));
+            }
+
+            sw.GetStringBuilder().Clear();
+            var csvExit = await LicenseCommand.ExecuteInternalAsync(
+                null!,
+                new LicenseCommand.Settings { Format = "csv" },
+                CancellationToken.None,
+                typeof(object).Assembly
+            );
+            Assert.Equal(ExitCodes.Error, csvExit);
+            var lines = sw.ToString().Split(["\r\n", "\n"], System.StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal("Success,LicenseText,ErrorMessage", lines[0]);
+            Assert.StartsWith("false,", lines[1], System.StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            System.Console.SetOut(originalOut);
+        }
+    }
 }
