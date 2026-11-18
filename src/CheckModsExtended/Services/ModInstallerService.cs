@@ -41,6 +41,7 @@ public sealed class ModInstallerService(
         CancellationToken cancellationToken = default
     )
     {
+        sptPath = CheckModsExtended.Services.Utils.ModPathUtils.TrimTrailingSeparators(sptPath);
         cancellationToken.ThrowIfCancellationRequested();
 
         var downloadUrl = mod.Update.DownloadLink;
@@ -154,6 +155,40 @@ public sealed class ModInstallerService(
 
             var plan = layoutResult.AsT0;
 
+            if (plan.Actions.Count == 0)
+            {
+                if (options.DryRun)
+                {
+                    return new ModInstallResult(
+                        mod.DisplayName,
+                        mod.Api.ApiModId,
+                        mod.Local.LocalVersion,
+                        mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion ?? string.Empty,
+                        Success: true,
+                        RolledBack: false,
+                        AuthorUnbumpedVersionWarning: false,
+                        ErrorMessage: null,
+                        BackupPath: null,
+                        ConfigNotices: [],
+                        PlannedActions: [],
+                        TargetDirectoriesToClean: []
+                    );
+                }
+
+                return new ModInstallResult(
+                    mod.DisplayName,
+                    mod.Api.ApiModId,
+                    mod.Local.LocalVersion,
+                    mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion ?? string.Empty,
+                    Success: false,
+                    RolledBack: false,
+                    AuthorUnbumpedVersionWarning: false,
+                    ErrorMessage: $"Archive contains no files matching component filter '{options.ComponentFilter}'.",
+                    BackupPath: null,
+                    ConfigNotices: []
+                );
+            }
+
             // Dry-Run evaluation
             if (options.DryRun)
             {
@@ -162,7 +197,7 @@ public sealed class ModInstallerService(
                     mod.DisplayName,
                     mod.Api.ApiModId,
                     mod.Local.LocalVersion,
-                    mod.Update.LatestVersion ?? string.Empty,
+                    mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion ?? string.Empty,
                     Success: true,
                     RolledBack: false,
                     AuthorUnbumpedVersionWarning: false,
@@ -302,12 +337,12 @@ public sealed class ModInstallerService(
                 );
             }
 
+            var targetVersion = (mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion)?.Trim();
             bool authorUnbumpedVersionWarning = false;
-            if (!string.IsNullOrWhiteSpace(mod.Update.LatestVersion))
+            if (!string.IsNullOrWhiteSpace(targetVersion))
             {
-                var expectedVer = mod.Update.LatestVersion.Trim();
                 bool anyMatchedExpectedVersion = detectedMods.Any(d =>
-                    SemVer.AreVersionsEquivalent(d.Local.LocalVersion, expectedVer)
+                    SemVer.AreVersionsEquivalent(d.Local.LocalVersion, targetVersion)
                 );
 
                 if (!anyMatchedExpectedVersion)
@@ -320,7 +355,7 @@ public sealed class ModInstallerService(
                 mod.DisplayName,
                 mod.Api.ApiModId,
                 mod.Local.LocalVersion,
-                mod.Update.LatestVersion ?? string.Empty,
+                targetVersion ?? string.Empty,
                 Success: true,
                 RolledBack: false,
                 AuthorUnbumpedVersionWarning: authorUnbumpedVersionWarning,
@@ -454,26 +489,70 @@ public sealed class ModInstallerService(
         string destinationDirectory
     )
     {
+        const int UnixFileTypeMask = 0xF000;
+        const int UnixSymlinkType = 0xA000;
+
         var destFull =
             Path.GetFullPath(destinationDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
+        var pathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
 
         try
         {
             using (var zip = ZipFile.OpenRead(archivePath))
             {
+                var plannedEntries = new List<(ZipArchiveEntry Entry, string TargetPath, bool IsDirectory)>(
+                    zip.Entries.Count
+                );
+
                 foreach (var entry in zip.Entries)
                 {
-                    var targetPath = Path.GetFullPath(Path.Combine(destFull, entry.FullName));
-                    if (!targetPath.StartsWith(destFull, StringComparison.OrdinalIgnoreCase))
+                    if (((entry.ExternalAttributes >> 16) & UnixFileTypeMask) == UnixSymlinkType)
+                    {
+                        return (false, $"Archive contains unsupported symbolic link: {entry.FullName}");
+                    }
+
+                    var normalizedName = entry.FullName.Replace('\\', '/');
+                    var isDirectory = normalizedName.EndsWith('/');
+                    var trimmedName = normalizedName.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+                    var targetPath = Path.GetFullPath(Path.Combine(destFull, trimmedName));
+
+                    if (
+                        !targetPath.StartsWith(destFull, pathComparison)
+                        && !string.Equals(
+                            targetPath.TrimEnd(Path.DirectorySeparatorChar),
+                            destFull.TrimEnd(Path.DirectorySeparatorChar),
+                            pathComparison
+                        )
+                    )
                     {
                         return (false, $"Archive contains entry with Zip-Slip path traversal: {entry.FullName}");
                     }
+
+                    plannedEntries.Add((entry, targetPath, isDirectory));
+                }
+
+                foreach (var (entry, targetPath, isDirectory) in plannedEntries)
+                {
+                    if (isDirectory)
+                    {
+                        Directory.CreateDirectory(targetPath);
+                        continue;
+                    }
+
+                    var parentDir = Path.GetDirectoryName(targetPath);
+                    if (!string.IsNullOrEmpty(parentDir))
+                    {
+                        Directory.CreateDirectory(parentDir);
+                    }
+
+                    entry.ExtractToFile(targetPath, overwrite: true);
                 }
             }
 
-            ZipFile.ExtractToDirectory(archivePath, destinationDirectory, overwriteFiles: true);
-            return (true, null);
+            return ValidateNoReparsePoints(destinationDirectory);
         }
         catch (Exception ex)
         {
@@ -490,9 +569,12 @@ public sealed class ModInstallerService(
         var destFull =
             Path.GetFullPath(destinationDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
+        var pathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
 
         var tarArgs = $"-xf \"{archivePath}\" -C \"{destinationDirectory}\"";
-        var sevenZipArgs = $"x \"{archivePath}\" -o\"{destinationDirectory}\" -y";
+        var sevenZipArgs = $"x \"{archivePath}\" -o\"{destinationDirectory}\" -y -p\"\"";
 
         var candidates = OperatingSystem.IsLinux()
             ? new (string FileName, string Arguments)[]
@@ -515,10 +597,18 @@ public sealed class ModInstallerService(
 
         foreach (var candidate in candidates)
         {
+            if (Directory.Exists(destinationDirectory))
+            {
+                Directory.Delete(destinationDirectory, true);
+            }
+
+            Directory.CreateDirectory(destinationDirectory);
+
             var startInfo = new ProcessStartInfo
             {
                 FileName = candidate.FileName,
                 Arguments = candidate.Arguments,
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -542,6 +632,12 @@ public sealed class ModInstallerService(
 
             using (process)
             {
+                try
+                {
+                    process.StandardInput.Close();
+                }
+                catch { }
+
                 try
                 {
                     var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
@@ -586,9 +682,38 @@ public sealed class ModInstallerService(
         foreach (var file in files)
         {
             var full = Path.GetFullPath(file);
-            if (!full.StartsWith(destFull, StringComparison.OrdinalIgnoreCase))
+            if (!full.StartsWith(destFull, pathComparison))
             {
                 return (false, $"Extracted file escaped staging destination: {file}");
+            }
+        }
+
+        return ValidateNoReparsePoints(destinationDirectory);
+    }
+
+    private static (bool Success, string? ErrorMessage) ValidateNoReparsePoints(string destinationDirectory)
+    {
+        foreach (var dir in Directory.GetDirectories(destinationDirectory, "*", SearchOption.AllDirectories))
+        {
+            var info = new DirectoryInfo(dir);
+            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null)
+            {
+                return (
+                    false,
+                    $"Archive contains unsupported symbolic link: {Path.GetRelativePath(destinationDirectory, dir)}"
+                );
+            }
+        }
+
+        foreach (var file in Directory.GetFiles(destinationDirectory, "*", SearchOption.AllDirectories))
+        {
+            var info = new FileInfo(file);
+            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null)
+            {
+                return (
+                    false,
+                    $"Archive contains unsupported symbolic link: {Path.GetRelativePath(destinationDirectory, file)}"
+                );
             }
         }
 
@@ -658,7 +783,7 @@ public sealed class ModInstallerService(
 
     private static void AddPathToBackup(string sptPath, string? rawPath, HashSet<string> relativePaths)
     {
-        if (string.IsNullOrWhiteSpace(rawPath))
+        if (string.IsNullOrWhiteSpace(rawPath) || string.Equals(rawPath, "paired", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }

@@ -32,12 +32,33 @@ public sealed class PluginMetadataExtractor(
     {
         var sptDir = Path.GetFullPath(Path.Combine(pluginsPath, "spt")) + Path.DirectorySeparatorChar;
 
-        return _fileSystem
-            .GetFiles(pluginsPath, "*", SearchOption.AllDirectories)
-            .Where(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-            .Where(f => !f.StartsWith(sptDir, StringComparison.OrdinalIgnoreCase))
-            .Where(f => _fileSystem.GetFileLength(f) <= _options.MaxDllSizeBytes)
-            .ToList();
+        try
+        {
+            return _fileSystem
+                .GetFiles(pluginsPath, "*", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                .Where(f => !f.StartsWith(sptDir, StringComparison.OrdinalIgnoreCase))
+                .Where(f =>
+                {
+                    try
+                    {
+                        return _fileSystem.GetFileLength(f) <= _options.MaxDllSizeBytes;
+                    }
+                    catch (Exception ex)
+                        when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                    {
+                        logger.LogWarning(ex, "Could not inspect client DLL size for {FilePath}", f);
+                        return false;
+                    }
+                })
+                .ToList();
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            logger.LogWarning(ex, "Could not enumerate client plugin files under {PluginsPath}", pluginsPath);
+            return [];
+        }
     }
 
     /// <inheritdoc />

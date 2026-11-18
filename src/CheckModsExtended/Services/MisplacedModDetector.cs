@@ -30,7 +30,8 @@ public sealed class MisplacedModDetector(
         CancellationToken cancellationToken = default
     )
     {
-        var serverModsDir = Path.Combine(sptPath, "user", "mods");
+        sptPath = ModPathUtils.TrimTrailingSeparators(sptPath);
+        var serverModsDir = ModPathUtils.ResolveServerModsDirectory(sptPath, fileSystem);
         var clientModsInServerTask = CheckClientModsInServerDirAsync(serverModsDir, cancellationToken);
 
         var pluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
@@ -85,7 +86,17 @@ public sealed class MisplacedModDetector(
             return [];
         }
 
-        var dllFiles = fileSystem.GetFiles(serverModsDir, "*.dll", SearchOption.AllDirectories);
+        string[] dllFiles;
+        try
+        {
+            dllFiles = fileSystem.GetFiles(serverModsDir, "*.dll", SearchOption.AllDirectories);
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            logger.LogWarning(ex, "Could not scan server mods directory {ServerModsDir}", serverModsDir);
+            return [];
+        }
         var wrongFolder = new ConcurrentBag<MisplacedMod>();
 
         await Parallel.ForEachAsync(

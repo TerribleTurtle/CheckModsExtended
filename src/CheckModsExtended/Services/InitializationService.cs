@@ -92,6 +92,8 @@ public sealed class InitializationService(
             }
         }
 
+        basePath = CheckModsExtended.Services.Utils.ModPathUtils.TrimTrailingSeparators(basePath);
+
         if (!fileSystem.DirectoryExists(basePath))
         {
             if (!silent)
@@ -101,7 +103,9 @@ public sealed class InitializationService(
             return null;
         }
 
-        var resolvedPath = ResolveNestedSptPath(basePath, silent);
+        var resolvedPath = CheckModsExtended.Services.Utils.ModPathUtils.TrimTrailingSeparators(
+            ResolveNestedSptPath(basePath, silent)
+        );
 
         if (!silent)
         {

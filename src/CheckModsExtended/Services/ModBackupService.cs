@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,7 +25,8 @@ namespace CheckModsExtended.Services;
 public sealed class ModBackupService(
     IOptions<AppPaths> appPaths,
     IFileSystem fileSystem,
-    ILogger<ModBackupService> logger
+    ILogger<ModBackupService> logger,
+    IPluginScanCache? pluginScanCache = null
 ) : IModBackupService
 {
     private const int MaxBackupsPerMod = 3;
@@ -79,7 +81,19 @@ public sealed class ModBackupService(
             }
         }
 
-        var entry = new ModBackupEntry(zipFilePath, apiModId, modName, version, DateTimeOffset.UtcNow, backedUpPaths);
+        var normalizedSptPath = string.IsNullOrWhiteSpace(sptPath)
+            ? null
+            : ModPathUtils.TrimTrailingSeparators(Path.IsPathRooted(sptPath) ? Path.GetFullPath(sptPath) : sptPath);
+
+        var entry = new ModBackupEntry(
+            zipFilePath,
+            apiModId,
+            modName,
+            version,
+            DateTimeOffset.UtcNow,
+            backedUpPaths,
+            normalizedSptPath
+        );
 
         try
         {
@@ -117,7 +131,7 @@ public sealed class ModBackupService(
                 backedUpPaths.Count
             );
 
-            await PruneOlderBackupsAsync(modName, apiModId, cancellationToken);
+            await PruneOlderBackupsAsync(modName, apiModId, normalizedSptPath, cancellationToken);
 
             return entry;
         }
@@ -135,8 +149,18 @@ public sealed class ModBackupService(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+    public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
         string? modIdOrName = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        return GetBackupsAsync(modIdOrName, sptPath: null, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+        string? modIdOrName,
+        string? sptPath,
         CancellationToken cancellationToken = default
     )
     {
@@ -160,6 +184,13 @@ public sealed class ModBackupService(
             {
                 results.Add(entry);
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(sptPath))
+        {
+            results = results
+                .Where(b => string.IsNullOrWhiteSpace(b.SptPath) || ModPathUtils.ArePathsEquivalent(b.SptPath, sptPath))
+                .ToList();
         }
 
         if (!string.IsNullOrWhiteSpace(modIdOrName))
@@ -262,6 +293,8 @@ public sealed class ModBackupService(
                 );
                 await entryStream.CopyToAsync(destStream, cancellationToken);
             }
+
+            pluginScanCache?.Clear();
 
             logger.LogInformation(
                 "Successfully restored backup for {ModName} from {BackupZipPath}",
@@ -383,7 +416,10 @@ public sealed class ModBackupService(
 
         void AddPath(string? rawPath)
         {
-            if (string.IsNullOrWhiteSpace(rawPath))
+            if (
+                string.IsNullOrWhiteSpace(rawPath)
+                || string.Equals(rawPath, "paired", StringComparison.OrdinalIgnoreCase)
+            )
             {
                 return;
             }
@@ -395,6 +431,39 @@ public sealed class ModBackupService(
             var fullPath = Path.IsPathRooted(normalizedRawPath)
                 ? Path.GetFullPath(normalizedRawPath)
                 : Path.GetFullPath(Path.Combine(fullSptPath, normalizedRawPath));
+
+            if (
+                !fs.FileExists(fullPath)
+                && Path.GetFileName(fullPath).Equals("package.json", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                var parentDir = Path.GetDirectoryName(fullPath);
+                if (!string.IsNullOrEmpty(parentDir) && fs.DirectoryExists(parentDir))
+                {
+                    var parentDirWithSep =
+                        Path.GetFullPath(parentDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        + Path.DirectorySeparatorChar;
+                    var isDedicatedSubfolder =
+                        !string.Equals(parentDirWithSep, serverModsRoot, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(parentDirWithSep, runtimeModsRoot, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(parentDirWithSep, clientPluginsRoot, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(parentDirWithSep, clientPatchersRoot, StringComparison.OrdinalIgnoreCase)
+                        && (
+                            parentDirWithSep.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase)
+                            || parentDirWithSep.StartsWith(runtimeModsRoot, StringComparison.OrdinalIgnoreCase)
+                            || parentDirWithSep.StartsWith(clientPluginsRoot, StringComparison.OrdinalIgnoreCase)
+                            || parentDirWithSep.StartsWith(clientPatchersRoot, StringComparison.OrdinalIgnoreCase)
+                        );
+                    if (isDedicatedSubfolder)
+                    {
+                        foreach (var file in fs.GetFiles(parentDir, "*", SearchOption.AllDirectories))
+                        {
+                            relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                        }
+                        return;
+                    }
+                }
+            }
 
             if (fs.FileExists(fullPath))
             {
@@ -628,6 +697,23 @@ public sealed class ModBackupService(
             })
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        foreach (var backedUpFile in backedUpFiles)
+        {
+            var dotNewPath = backedUpFile + ".new";
+            if (fileSystem.FileExists(dotNewPath))
+            {
+                try
+                {
+                    fileSystem.DeleteFile(dotNewPath);
+                    logger.LogInformation("Removed update diff file {FilePath} before restoring backup", dotNewPath);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to remove diff file {FilePath} during rollback", dotNewPath);
+                }
+            }
+        }
+
         foreach (var dir in dedicatedDirs)
         {
             if (!fileSystem.DirectoryExists(dir))
@@ -685,14 +771,39 @@ public sealed class ModBackupService(
         }
     }
 
-    private async Task PruneOlderBackupsAsync(string modName, int? apiModId, CancellationToken cancellationToken)
+    private async Task PruneOlderBackupsAsync(
+        string modName,
+        int? apiModId,
+        string? sptPath,
+        CancellationToken cancellationToken
+    )
     {
         try
         {
-            var allBackups = await GetBackupsAsync(null, cancellationToken);
-            var existingBackups = apiModId.HasValue
-                ? allBackups.Where(b => b.ApiModId == apiModId.Value).ToList()
-                : allBackups.Where(b => string.Equals(b.ModName, modName, StringComparison.OrdinalIgnoreCase)).ToList();
+            var allBackups = await GetBackupsAsync(null, sptPath: null, cancellationToken);
+            var existingBackups = allBackups
+                .Where(b =>
+                    (
+                        string.IsNullOrWhiteSpace(sptPath)
+                            ? string.IsNullOrWhiteSpace(b.SptPath)
+                            : (
+                                !string.IsNullOrWhiteSpace(b.SptPath)
+                                && ModPathUtils.ArePathsEquivalent(b.SptPath, sptPath)
+                            )
+                    )
+                    && (
+                        apiModId.HasValue
+                            ? (
+                                b.ApiModId == apiModId.Value
+                                || (
+                                    !b.ApiModId.HasValue
+                                    && string.Equals(b.ModName, modName, StringComparison.OrdinalIgnoreCase)
+                                )
+                            )
+                            : string.Equals(b.ModName, modName, StringComparison.OrdinalIgnoreCase)
+                    )
+                )
+                .ToList();
 
             var toPrune = existingBackups.OrderByDescending(b => b.CreatedAtUtc).Skip(MaxBackupsPerMod).ToList();
 

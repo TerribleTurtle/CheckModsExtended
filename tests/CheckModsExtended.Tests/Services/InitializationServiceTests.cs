@@ -159,4 +159,16 @@ public sealed class InitializationServiceTests
         // Assert
         Assert.Equal(nestedDirectory, result);
     }
+
+    [Fact]
+    public void Get_validated_spt_path_trims_trailing_directory_separator()
+    {
+        var baseDirectory = Path.Combine(Path.GetTempPath(), "TrailingSlashSpt_" + Guid.NewGuid().ToString("N"));
+        _fileSystem.CreateDirectory(baseDirectory);
+        _fileSystem.Files[Path.Combine(baseDirectory, "SPT.Server.exe")] = [];
+
+        var result = _sut.GetValidatedSptPath([baseDirectory + Path.DirectorySeparatorChar]);
+
+        Assert.Equal(baseDirectory, result);
+    }
 }

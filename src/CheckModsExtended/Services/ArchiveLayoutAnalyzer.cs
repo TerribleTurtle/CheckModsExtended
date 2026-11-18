@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -39,6 +40,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
             return new AmbiguousArchiveLayout(mod.DisplayName, "Archive contains no files.");
         }
 
+        sptPath = ModPathUtils.TrimTrailingSeparators(sptPath);
         var clientRoot = ResolveClientRoot(sptPath);
         var isSptSubfolder = IsSptServerSubfolderName(
             Path.GetFileName(sptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
@@ -47,23 +49,9 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         var rawActions = new List<PlannedFileAction>();
 
         // Layout (a): Root-relative (BepInEx/..., user/mods/..., or SPT/...)
-        bool hasBepInEx = Directory.Exists(Path.Combine(effectiveDir, "BepInEx"));
-        bool hasUser = Directory.Exists(Path.Combine(effectiveDir, "user"));
-        bool hasSpt =
-            (
-                Directory.Exists(Path.Combine(effectiveDir, "SPT"))
-                && (
-                    Directory.Exists(Path.Combine(effectiveDir, "SPT", "user"))
-                    || Directory.Exists(Path.Combine(effectiveDir, "SPT", "BepInEx"))
-                )
-            )
-            || (
-                Directory.Exists(Path.Combine(effectiveDir, "SPT_Runtime"))
-                && (
-                    Directory.Exists(Path.Combine(effectiveDir, "SPT_Runtime", "user"))
-                    || Directory.Exists(Path.Combine(effectiveDir, "SPT_Runtime", "BepInEx"))
-                )
-            );
+        bool hasBepInEx = HasSubdirectoryIgnoreCase(effectiveDir, "BepInEx");
+        bool hasUser = HasSubdirectoryIgnoreCase(effectiveDir, "user");
+        bool hasSpt = HasSptWrapperDirectory(effectiveDir);
 
         if (hasBepInEx || hasUser || hasSpt)
         {
@@ -74,14 +62,14 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
                 if (normalizedRel.StartsWith("SPT/", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (isSptSubfolder || !Directory.Exists(Path.Combine(sptPath, "SPT")))
+                    if (isSptSubfolder || !HasSubdirectoryIgnoreCase(sptPath, "SPT"))
                     {
-                        normalizedRel = normalizedRel.Substring(4);
+                        normalizedRel = normalizedRel.Substring("SPT/".Length);
                     }
                 }
                 else if (normalizedRel.StartsWith("SPT_Runtime/", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (isSptSubfolder || !Directory.Exists(Path.Combine(sptPath, "SPT_Runtime")))
+                    if (isSptSubfolder || !HasSubdirectoryIgnoreCase(sptPath, "SPT_Runtime"))
                     {
                         normalizedRel = normalizedRel.Substring("SPT_Runtime/".Length);
                     }
@@ -93,18 +81,21 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 if (normalizedRel.StartsWith("user/", StringComparison.OrdinalIgnoreCase))
                 {
                     isServerComponent = true;
+                    var canonicalUserRel = CanonicalizeUserRelativePath(normalizedRel);
                     var serverSubPath = ResolveServerModsSubPath(sptPath);
                     string targetRel;
                     if (serverSubPath.StartsWith("SPT_Runtime", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (normalizedRel.StartsWith("user/mods/", StringComparison.OrdinalIgnoreCase))
+                        if (canonicalUserRel.StartsWith("user/mods/", StringComparison.OrdinalIgnoreCase))
                         {
                             targetRel = Path.Combine(
                                 serverSubPath,
-                                normalizedRel.Substring("user/mods/".Length).Replace('/', Path.DirectorySeparatorChar)
+                                canonicalUserRel
+                                    .Substring("user/mods/".Length)
+                                    .Replace('/', Path.DirectorySeparatorChar)
                             );
                         }
-                        else if (normalizedRel.Equals("user/mods", StringComparison.OrdinalIgnoreCase))
+                        else if (canonicalUserRel.Equals("user/mods", StringComparison.OrdinalIgnoreCase))
                         {
                             targetRel = serverSubPath;
                         }
@@ -112,13 +103,13 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                         {
                             targetRel = Path.Combine(
                                 "SPT_Runtime",
-                                normalizedRel.Replace('/', Path.DirectorySeparatorChar)
+                                canonicalUserRel.Replace('/', Path.DirectorySeparatorChar)
                             );
                         }
                     }
                     else
                     {
-                        targetRel = normalizedRel.Replace('/', Path.DirectorySeparatorChar);
+                        targetRel = canonicalUserRel.Replace('/', Path.DirectorySeparatorChar);
                     }
 
                     targetAbsolutePath = Path.GetFullPath(Path.Combine(sptPath, targetRel));
@@ -126,15 +117,25 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 else if (normalizedRel.StartsWith("SPT_Runtime/user/", StringComparison.OrdinalIgnoreCase))
                 {
                     isServerComponent = true;
+                    var suffix = CanonicalizeUserRelativePath(normalizedRel.Substring("SPT_Runtime/".Length));
                     targetAbsolutePath = Path.GetFullPath(
-                        Path.Combine(sptPath, normalizedRel.Replace('/', Path.DirectorySeparatorChar))
+                        Path.Combine(sptPath, "SPT_Runtime", suffix.Replace('/', Path.DirectorySeparatorChar))
+                    );
+                }
+                else if (normalizedRel.StartsWith("SPT_Runtime/BepInEx/", StringComparison.OrdinalIgnoreCase))
+                {
+                    isServerComponent = false;
+                    var canonicalBep = CanonicalizeBepInExRelativePath(normalizedRel.Substring("SPT_Runtime/".Length));
+                    targetAbsolutePath = Path.GetFullPath(
+                        Path.Combine(clientRoot, canonicalBep.Replace('/', Path.DirectorySeparatorChar))
                     );
                 }
                 else if (normalizedRel.StartsWith("BepInEx/", StringComparison.OrdinalIgnoreCase))
                 {
                     isServerComponent = false;
+                    var canonicalBep = CanonicalizeBepInExRelativePath(normalizedRel);
                     targetAbsolutePath = Path.GetFullPath(
-                        Path.Combine(clientRoot, normalizedRel.Replace('/', Path.DirectorySeparatorChar))
+                        Path.Combine(clientRoot, canonicalBep.Replace('/', Path.DirectorySeparatorChar))
                     );
                 }
                 else
@@ -144,9 +145,9 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                         continue;
                     }
 
-                    isServerComponent = mod.Local.IsServerMod;
-                    targetAbsolutePath = Path.GetFullPath(
-                        Path.Combine(sptPath, normalizedRel.Replace('/', Path.DirectorySeparatorChar))
+                    return new AmbiguousArchiveLayout(
+                        mod.DisplayName,
+                        $"Archive contains unexpected file outside mod directories: {normalizedRel}"
                     );
                 }
 
@@ -562,6 +563,8 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
         bool allowServer = !string.Equals(componentFilter, "client", StringComparison.OrdinalIgnoreCase);
         bool allowClient = !string.Equals(componentFilter, "server", StringComparison.OrdinalIgnoreCase);
+        bool hasServerActions = actions.Any(a => a.IsServerComponent);
+        bool hasClientActions = actions.Any(a => !a.IsServerComponent);
 
         foreach (var action in actions)
         {
@@ -618,7 +621,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
             }
         }
 
-        if (allowServer)
+        if (allowServer && hasServerActions)
         {
             var serverPaths = new[] { mod.Local.FilePath, mod.Local.PairedComponentPath };
             foreach (var path in serverPaths)
@@ -654,7 +657,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
             }
         }
 
-        if (allowClient)
+        if (allowClient && hasClientActions)
         {
             var clientPaths = new[] { mod.Local.FilePath, mod.Local.PairedComponentPath };
             foreach (var path in clientPaths)
@@ -692,7 +695,10 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
     public static bool IsConfigFile(string relativeOrAbsolutePath)
     {
         var fileName = Path.GetFileName(relativeOrAbsolutePath);
-        if (fileName.Equals("package.json", StringComparison.OrdinalIgnoreCase))
+        if (
+            fileName.Equals("package.json", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".new", StringComparison.OrdinalIgnoreCase)
+        )
         {
             return false;
         }
@@ -746,5 +752,81 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         var invalid = Path.GetInvalidFileNameChars();
         var chars = name.Select(c => invalid.Contains(c) ? '_' : c).ToArray();
         return new string(chars).Trim();
+    }
+
+    private static string? FindSubdirectoryIgnoreCase(string parentDir, string targetName)
+    {
+        if (!Directory.Exists(parentDir))
+        {
+            return null;
+        }
+
+        foreach (var dir in Directory.GetDirectories(parentDir))
+        {
+            if (string.Equals(Path.GetFileName(dir), targetName, StringComparison.OrdinalIgnoreCase))
+            {
+                return dir;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasSubdirectoryIgnoreCase(string parentDir, string targetName)
+    {
+        return FindSubdirectoryIgnoreCase(parentDir, targetName) is not null;
+    }
+
+    private static bool HasSptWrapperDirectory(string effectiveDir)
+    {
+        var sptSub = FindSubdirectoryIgnoreCase(effectiveDir, "SPT");
+        if (
+            sptSub is not null
+            && (HasSubdirectoryIgnoreCase(sptSub, "user") || HasSubdirectoryIgnoreCase(sptSub, "BepInEx"))
+        )
+        {
+            return true;
+        }
+
+        var runtimeSub = FindSubdirectoryIgnoreCase(effectiveDir, "SPT_Runtime");
+        return runtimeSub is not null
+            && (HasSubdirectoryIgnoreCase(runtimeSub, "user") || HasSubdirectoryIgnoreCase(runtimeSub, "BepInEx"));
+    }
+
+    private static string CanonicalizeBepInExRelativePath(string normalizedRel)
+    {
+        var remainder = normalizedRel.AsSpan("BepInEx/".Length);
+        if (remainder.StartsWith("plugins/", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Concat("BepInEx/plugins/", remainder.Slice("plugins/".Length));
+        }
+
+        if (remainder.StartsWith("patchers/", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Concat("BepInEx/patchers/", remainder.Slice("patchers/".Length));
+        }
+
+        if (remainder.StartsWith("config/", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Concat("BepInEx/config/", remainder.Slice("config/".Length));
+        }
+
+        return string.Concat("BepInEx/", remainder);
+    }
+
+    private static string CanonicalizeUserRelativePath(string normalizedRel)
+    {
+        var remainder = normalizedRel.AsSpan("user/".Length);
+        if (remainder.StartsWith("mods/", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Concat("user/mods/", remainder.Slice("mods/".Length));
+        }
+
+        if (remainder.Equals("mods", StringComparison.OrdinalIgnoreCase))
+        {
+            return "user/mods";
+        }
+
+        return string.Concat("user/", remainder);
     }
 }

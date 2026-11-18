@@ -80,13 +80,15 @@ public sealed record ModUpdatePlan(
 /// <param name="Version">The version of the mod that was backed up.</param>
 /// <param name="CreatedAtUtc">Timestamp when the backup was created.</param>
 /// <param name="BackedUpRelativePaths">Relative file paths preserved inside the backup archive.</param>
+/// <param name="SptPath">The SPT installation root path this backup belongs to, or null for legacy global backups.</param>
 public sealed record ModBackupEntry(
     string BackupZipPath,
     int? ApiModId,
     string ModName,
     string Version,
     DateTimeOffset CreatedAtUtc,
-    IReadOnlyList<string> BackedUpRelativePaths
+    IReadOnlyList<string> BackedUpRelativePaths,
+    string? SptPath = null
 );
 
 /// <summary>

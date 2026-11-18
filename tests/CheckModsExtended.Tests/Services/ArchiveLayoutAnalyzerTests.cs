@@ -498,4 +498,88 @@ public sealed class ArchiveLayoutAnalyzerTests : IDisposable
             action.TargetAbsolutePath
         );
     }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_PairedModWithClientOnlyArchive_DoesNotCleanServerDirectory()
+    {
+        var serverDir = Path.Combine(_sptDirectory, "user", "mods", "PairedMod");
+        var clientDir = Path.Combine(_sptDirectory, "BepInEx", "plugins", "PairedMod");
+        Directory.CreateDirectory(serverDir);
+        Directory.CreateDirectory(clientDir);
+
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "test-guid-paired",
+                FilePath = Path.Combine(serverDir, "package.json"),
+                PairedComponentPath = Path.Combine(clientDir, "PairedMod.dll"),
+                IsServerMod = true,
+                LocalName = "PairedMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiName = "PairedMod" },
+        };
+
+        var stagedClientDir = Path.Combine(_stagingDirectory, "BepInEx", "plugins", "PairedMod");
+        Directory.CreateDirectory(stagedClientDir);
+        File.WriteAllText(Path.Combine(stagedClientDir, "PairedMod.dll"), "new-dll");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, _sptDirectory, _stagingDirectory);
+
+        Assert.True(result.IsT0);
+        var plan = result.AsT0;
+        Assert.Contains(clientDir, plan.TargetDirectoriesToClean);
+        Assert.DoesNotContain(serverDir, plan.TargetDirectoriesToClean);
+    }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_LowercaseBepInExAndUserFolders_MapToCanonicalCasing()
+    {
+        var mod = CreateServerMod("CaseMod");
+        var stagedServer = Path.Combine(_stagingDirectory, "user", "mods", "CaseMod");
+        var stagedClient = Path.Combine(_stagingDirectory, "bepinex", "plugins", "CaseMod");
+        Directory.CreateDirectory(stagedServer);
+        Directory.CreateDirectory(stagedClient);
+        File.WriteAllText(Path.Combine(stagedServer, "package.json"), "{}");
+        File.WriteAllText(Path.Combine(stagedClient, "CaseMod.dll"), "dll");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, _sptDirectory, _stagingDirectory);
+
+        Assert.True(result.IsT0);
+        var plan = result.AsT0;
+        Assert.Contains(
+            plan.Actions,
+            a =>
+                a.TargetAbsolutePath.EndsWith(
+                    Path.Combine("BepInEx", "plugins", "CaseMod", "CaseMod.dll"),
+                    StringComparison.Ordinal
+                )
+        );
+    }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_RejectsUnexpectedNonNoiseRootFilesAlongsideBepInEx()
+    {
+        var mod = CreateClientMod("BadRootMod");
+        var stagedClient = Path.Combine(_stagingDirectory, "BepInEx", "plugins", "BadRootMod");
+        Directory.CreateDirectory(stagedClient);
+        File.WriteAllText(Path.Combine(stagedClient, "BadRootMod.dll"), "dll");
+        File.WriteAllText(Path.Combine(_stagingDirectory, "SPT.Server.exe"), "malicious-overwrite");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, _sptDirectory, _stagingDirectory);
+
+        Assert.True(result.IsT1);
+    }
+
+    [Fact]
+    public void IsConfigFile_ReturnsFalseForDotNewFiles()
+    {
+        Assert.False(ArchiveLayoutAnalyzer.IsConfigFile(Path.Combine("BepInEx", "config", "mod.cfg.new")));
+        Assert.False(
+            ArchiveLayoutAnalyzer.IsConfigFile(Path.Combine("user", "mods", "MyMod", "config", "config.json.new"))
+        );
+        Assert.True(ArchiveLayoutAnalyzer.IsConfigFile(Path.Combine("BepInEx", "config", "mod.cfg")));
+    }
 }

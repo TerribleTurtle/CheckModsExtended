@@ -46,6 +46,19 @@ public interface IModBackupService
     );
 
     /// <summary>
+    /// Retrieves available mod backups scoped to an SPT installation path (while retaining legacy pathless entries).
+    /// </summary>
+    /// <param name="modIdOrName">Optional filter specifying an API mod ID or mod name.</param>
+    /// <param name="sptPath">Optional SPT installation root path to scope backups to.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A collection of backup entries matching the criteria, ordered newest first.</returns>
+    Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+        string? modIdOrName,
+        string? sptPath,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Restores a mod from its backup archive into the specified SPT installation path.
     /// </summary>
     /// <param name="backup">The backup entry describing the archive to restore.</param>

@@ -456,4 +456,109 @@ public sealed class ModBackupServiceTests : IDisposable
         Assert.Equal("console.log('v1.0.0');", await File.ReadAllTextAsync(modJs));
         Assert.False(File.Exists(newlyAddedFile));
     }
+
+    [Fact]
+    public async Task RestoreBackupAsync_ClearsPluginScanCacheAndRemovesDotNewFiles()
+    {
+        var pluginCache = new CheckModsExtended.Tests.Fakes.FakePluginScanCache();
+        pluginCache.AddPlugins(
+            "some-dir",
+            [
+                new PluginDll(
+                    "some.dll",
+                    new BepInPluginAttribute("com.test", "Test", "1.0.0"),
+                    "Test",
+                    new HashSet<string>()
+                ),
+            ]
+        );
+        var service = new ModBackupService(
+            _appPathsOptions,
+            _fileSystem,
+            NullLogger<ModBackupService>.Instance,
+            pluginCache
+        );
+        var mod = CreateTestMod("DotNewMod", "1.0.0", 202);
+
+        var modRelDir = Path.Combine("user", "mods", "DotNewMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        Directory.CreateDirectory(absModDir);
+
+        var configFile = Path.Combine(absModDir, "config.json");
+        await File.WriteAllTextAsync(configFile, "{\"setting\":1}");
+
+        var relConfig = Path.Combine(modRelDir, "config.json");
+        var backupResult = await service.CreateBackupAsync(mod, _sptDirectory, [relConfig]);
+        Assert.True(backupResult.IsT0);
+
+        var dotNewFile = configFile + ".new";
+        await File.WriteAllTextAsync(dotNewFile, "{\"setting\":2}");
+
+        var restoreResult = await service.RestoreBackupAsync(backupResult.AsT0, _sptDirectory);
+
+        Assert.True(restoreResult.IsT0);
+        Assert.False(File.Exists(dotNewFile));
+        Assert.False(pluginCache.TryGetPlugins("some-dir", out _));
+    }
+
+    [Fact]
+    public async Task GetBackupsAsync_with_spt_path_returns_matching_and_legacy_pathless_backups_while_excluding_other_installs()
+    {
+        var service = CreateService();
+        var sptA = Path.Combine(_testRoot, "SPT_A");
+        var sptB = Path.Combine(_testRoot, "SPT_B");
+        var modRelPath = Path.Combine("user", "mods", "ScopedMod", "mod.txt");
+
+        Directory.CreateDirectory(Path.Combine(sptA, "user", "mods", "ScopedMod"));
+        Directory.CreateDirectory(Path.Combine(sptB, "user", "mods", "ScopedMod"));
+        await File.WriteAllTextAsync(Path.Combine(sptA, modRelPath), "a");
+        await File.WriteAllTextAsync(Path.Combine(sptB, modRelPath), "b");
+
+        var modA = CreateTestMod("ScopedMod", "1.0.0", 501);
+        var resA = await service.CreateBackupAsync(modA, sptA, [modRelPath]);
+        Assert.True(resA.IsT0);
+
+        for (var i = 0; i < 4; i++)
+        {
+            var modB = CreateTestMod("ScopedMod", $"2.0.{i}", 501);
+            var resB = await service.CreateBackupAsync(modB, sptB, [modRelPath]);
+            Assert.True(resB.IsT0);
+        }
+
+        // Write a legacy backup without SptPath directly into backups/
+        var backupsDir = Path.Combine(_appDataDirectory, "backups");
+        var legacyZip = Path.Combine(backupsDir, "20240101_000000000-ScopedMod-0.9.0.zip");
+        var legacyEntry = new ModBackupEntry(
+            legacyZip,
+            501,
+            "ScopedMod",
+            "0.9.0",
+            DateTimeOffset.UtcNow.AddDays(-10),
+            [modRelPath],
+            SptPath: null
+        );
+        using (var fs = File.Create(legacyZip))
+        using (var archive = new ZipArchive(fs, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry("backup-manifest.json");
+            using var entryStream = entry.Open();
+            await System.Text.Json.JsonSerializer.SerializeAsync(
+                entryStream,
+                legacyEntry,
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ModBackupEntry
+            );
+        }
+
+        var scopedA = await service.GetBackupsAsync("501", sptA);
+        var scopedB = await service.GetBackupsAsync("501", sptB);
+
+        Assert.Equal(2, scopedA.Count);
+        Assert.Contains(scopedA, b => b.Version == "1.0.0");
+        Assert.Contains(scopedA, b => b.Version == "0.9.0");
+        Assert.DoesNotContain(scopedA, b => b.Version.StartsWith("2.0."));
+
+        Assert.Equal(4, scopedB.Count);
+        Assert.DoesNotContain(scopedB, b => b.Version == "1.0.0");
+        Assert.Contains(scopedB, b => b.Version == "0.9.0");
+    }
 }

@@ -401,6 +401,46 @@ namespace BepInEx {
         Assert.Equal(["A_Root.dll", "B_Root.dll", "A_Sub.dll", "Z_Sub.dll", "Nested.dll"], fileNames);
     }
 
+    [Fact]
+    public async Task ScanClientModsAsync_resolves_parent_bepinex_when_spt_path_has_trailing_separator()
+    {
+        var gameRoot = Path.Combine(Path.GetTempPath(), "SplitGameRoot_" + Guid.NewGuid().ToString("N"));
+        var sptRuntime = Path.Combine(gameRoot, "SPT_Runtime");
+        var pluginsDir = Path.Combine(gameRoot, "BepInEx", "plugins");
+        _fixture.FileSystem.CreateDirectory(sptRuntime);
+        _fixture.FileSystem.CreateDirectory(pluginsDir);
+        _fixture.FileSystem.Files[Path.Combine(gameRoot, "EscapeFromTarkov.exe")] = [];
+
+        var clientDll = Path.Combine(pluginsDir, "SplitMod.dll");
+        _fixture.FileSystem.Files[clientDll] = [1, 2, 3];
+        _pluginExtractor.ValidClientDllFilesToReturn.Add(clientDll);
+        var expectedMod = ModFixture.CreateClientMod("com.split.mod", "SplitMod", "1.0.0", "Author");
+        _pluginExtractor.ProcessedClientMods.Add(expectedMod);
+
+        var trailingSptPath = sptRuntime + Path.DirectorySeparatorChar;
+        var mods = await _service.ScanClientModsAsync(trailingSptPath);
+
+        Assert.Single(mods);
+        Assert.Equal("SplitMod", mods[0].Local.LocalName);
+    }
+
+    [Fact]
+    public async Task ScanServerModsAsync_scans_spt_runtime_user_mods_when_root_user_mods_missing()
+    {
+        var gameRoot = Path.Combine(Path.GetTempPath(), "RuntimeServerRoot_" + Guid.NewGuid().ToString("N"));
+        var modDir = Path.Combine(gameRoot, "SPT_Runtime", "user", "mods", "RuntimeMod");
+        _fixture.FileSystem.CreateDirectory(modDir);
+        await _fixture.FileSystem.WriteAllTextAsync(Path.Combine(modDir, "package.json"), "{}");
+
+        var expectedMod = ModFixture.CreateServerMod("com.runtime.mod", "RuntimeMod", "1.0.0", "Author");
+        _serverExtractor.ExtractedMod = expectedMod;
+
+        var mods = await _service.ScanServerModsAsync(gameRoot);
+
+        Assert.Single(mods);
+        Assert.Equal("RuntimeMod", mods[0].Local.LocalName);
+    }
+
     private sealed class RecordingServerModExtractor : CheckModsExtended.Services.Interfaces.IServerModExtractor
     {
         public List<string> ScannedPaths { get; } = [];

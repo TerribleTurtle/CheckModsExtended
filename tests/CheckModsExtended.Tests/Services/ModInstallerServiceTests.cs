@@ -872,6 +872,78 @@ public sealed class ModInstallerServiceTests : IDisposable
         Assert.Contains("7z", trackingRunner.AttemptedFileNames);
     }
 
+    [Fact]
+    public async Task InstallModUpdateAsync_ReturnsFailureWithoutMutatingDiskWhenComponentFilterMatchesZeroFiles()
+    {
+        var serverDir = Path.Combine(_sptDir, "user", "mods", "OnlyServerMod");
+        Directory.CreateDirectory(serverDir);
+        var oldPkg = Path.Combine(serverDir, "package.json");
+        await File.WriteAllTextAsync(oldPkg, "{\"version\":\"1.0.0\"}");
+
+        var zipPath = CreateZipArchive(
+            Path.Combine(_testRoot, "server-only.zip"),
+            new Dictionary<string, string> { ["user/mods/OnlyServerMod/package.json"] = "{\"version\":\"2.0.0\"}" }
+        );
+
+        var mod = CreateTestMod("OnlyServerMod", "1.0.0", "2.0.0");
+        var downloader = new FakeModArchiveDownloader(zipPath);
+        var backupService = new FakeModBackupService();
+        var scannerService = new FakeModScannerService();
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scannerService,
+            _processRunner,
+            _appPathsOptions
+        );
+
+        var result = await service.InstallModUpdateAsync(
+            mod,
+            _sptDir,
+            new ModInstallOptions(ComponentFilter: "client", DryRun: false, CreateBackup: true)
+        );
+
+        Assert.False(result.Success);
+        Assert.Equal(0, backupService.CreateBackupCallCount);
+        Assert.True(File.Exists(oldPkg));
+        Assert.Equal("{\"version\":\"1.0.0\"}", await File.ReadAllTextAsync(oldPkg));
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_NormalizesBackslashZipEntriesAndSucceeds()
+    {
+        var zipPath = CreateZipArchive(
+            Path.Combine(_testRoot, "backslash-entries.zip"),
+            new Dictionary<string, string>
+            {
+                [@"user\mods\BackslashMod\package.json"] = "{\"name\":\"BackslashMod\",\"version\":\"2.0.0\"}",
+            }
+        );
+
+        var mod = CreateTestMod("BackslashMod", "1.0.0", "2.0.0");
+        var downloader = new FakeModArchiveDownloader(zipPath);
+        var backupService = new FakeModBackupService();
+        var scannerService = new FakeModScannerService();
+        scannerService.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "2.0.0" } });
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scannerService,
+            _processRunner,
+            _appPathsOptions
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(CreateBackup: false));
+
+        Assert.True(result.Success);
+        var expectedFile = Path.Combine(_sptDir, "user", "mods", "BackslashMod", "package.json");
+        Assert.True(File.Exists(expectedFile));
+    }
+
     #region Hand-crafted Test Fakes
 
     private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null) : IModArchiveDownloader
@@ -925,6 +997,15 @@ public sealed class ModInstallerServiceTests : IDisposable
 
         public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
             string? modIdOrName = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return GetBackupsAsync(modIdOrName, null, cancellationToken);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName,
+            string? sptPath,
             CancellationToken cancellationToken = default
         )
         {

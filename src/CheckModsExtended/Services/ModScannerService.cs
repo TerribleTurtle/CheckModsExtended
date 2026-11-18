@@ -29,9 +29,10 @@ public sealed class ModScannerService(
     /// <inheritdoc />
     public async Task<List<Mod>> ScanServerModsAsync(string sptPath, CancellationToken cancellationToken = default)
     {
+        sptPath = ModPathUtils.TrimTrailingSeparators(sptPath);
         logger.LogDebug("Scanning server mods at: {SptPath}", sptPath);
 
-        var modsDir = Path.Combine(sptPath, "user", "mods");
+        var modsDir = ModPathUtils.ResolveServerModsDirectory(sptPath, fileSystem);
         var concurrentMods = new ConcurrentBag<Mod>();
 
         if (!fileSystem.DirectoryExists(modsDir))
@@ -41,7 +42,18 @@ public sealed class ModScannerService(
             return [.. concurrentMods];
         }
 
-        var modDirs = fileSystem.GetDirectories(modsDir);
+        string[] modDirs;
+        try
+        {
+            modDirs = fileSystem.GetDirectories(modsDir);
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            logger.LogWarning(ex, "Could not enumerate server mod directories at {ModsDir}", modsDir);
+            return [];
+        }
+
         logger.LogDebug("Found {DirCount} mod directories", modDirs.Length);
         reporter.Blank();
         reporter.Status($"Scanning {modDirs.Length} mod directories for server mods...");
@@ -51,15 +63,28 @@ public sealed class ModScannerService(
             cancellationToken,
             async (modDir, ct) =>
             {
-                var dllFiles = fileSystem
-                    .GetFiles(modDir, "*.dll", SearchOption.AllDirectories)
-                    .OrderBy(p =>
-                    {
-                        var rel = Path.GetRelativePath(modDir, p);
-                        return rel.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);
-                    })
-                    .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
+                string[] dllFiles;
+                try
+                {
+                    dllFiles = fileSystem
+                        .GetFiles(modDir, "*.dll", SearchOption.AllDirectories)
+                        .OrderBy(p =>
+                        {
+                            var rel = Path.GetRelativePath(modDir, p);
+                            return rel.Count(c =>
+                                c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar
+                            );
+                        })
+                        .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                }
+                catch (Exception ex)
+                    when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    logger.LogWarning(ex, "Could not scan directory {ModDir}", modDir);
+                    return;
+                }
+
                 bool foundMod = false;
 
                 foreach (var dllPath in dllFiles)
@@ -102,6 +127,7 @@ public sealed class ModScannerService(
     /// <inheritdoc />
     public async Task<List<Mod>> ScanClientModsAsync(string sptPath, CancellationToken cancellationToken = default)
     {
+        sptPath = ModPathUtils.TrimTrailingSeparators(sptPath);
         logger.LogDebug("Scanning client mods at: {SptPath}", sptPath);
 
         var pluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
@@ -262,7 +288,8 @@ public sealed class ModScannerService(
     /// </summary>
     private string? ResolveParentPluginsDir(string sptPath)
     {
-        var parentDir = Path.GetDirectoryName(sptPath);
+        var trimmed = ModPathUtils.TrimTrailingSeparators(sptPath);
+        var parentDir = Path.GetDirectoryName(trimmed);
         if (parentDir is null)
         {
             return null;
