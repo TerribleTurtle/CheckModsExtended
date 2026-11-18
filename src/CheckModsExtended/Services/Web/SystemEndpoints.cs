@@ -283,12 +283,16 @@ public static class SystemEndpoints
         [FromServices] ICacheManager cacheManager,
         [FromServices] IPluginScanCache pluginScanCache,
         [FromServices] IPendingScanState pendingScanState,
-        CancellationToken token
+        [FromServices] IIgnoredUpdateStore? ignoredUpdateStore = null,
+        [FromServices] IConfirmedMatchStore? confirmedMatchStore = null,
+        CancellationToken token = default
     )
     {
         pluginScanCache.Clear();
         cacheManager.Clear();
         pendingScanState.UpdateState([], []);
+        ignoredUpdateStore?.ClearCache();
+        confirmedMatchStore?.ClearCache();
 
         var success = await maintenanceService.CleanAppDataAsync(token);
         if (!success)

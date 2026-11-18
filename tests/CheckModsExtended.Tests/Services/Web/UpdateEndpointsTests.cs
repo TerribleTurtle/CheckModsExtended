@@ -488,6 +488,104 @@ public sealed class UpdateEndpointsTests
         catch (OperationCanceledException) { }
     }
 
+    [Fact]
+    public async Task Install_updates_persists_updated_mod_versions_to_scan_cache_and_skips_blocked_incompatible_mods()
+    {
+        var compatMod = CreateTestMod("CompatMod", apiModId: 101, guid: "com.author.compat", localVersion: "1.0.0") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.Incompatible,
+                IsLocalSptIncompatible = true,
+                CompatibleVersionString = "2.1.0",
+                LatestVersion = "3.0.0",
+                DownloadLink = "https://example.com/compat.zip",
+            },
+        };
+        var blockedCompatMod = CreateTestMod(
+            "BlockedMod",
+            apiModId: 202,
+            guid: "com.author.blocked",
+            localVersion: "1.0.0"
+        ) with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.Incompatible,
+                IsLocalSptIncompatible = true,
+                CompatibleVersionString = "2.1.0",
+                LatestVersion = "3.0.0",
+                BlockReason = "Blocked by Incompatible Dep",
+                DownloadLink = "https://example.com/blocked.zip",
+            },
+        };
+
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([compatMod, blockedCompatMod], [], new SemanticVersioning.Version("3.11.0"));
+        var cacheService = new FakeScanCacheService();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var fakeInstaller = new FakeModInstallerService
+        {
+            ResultFactory = m => new ModInstallResult(
+                ModName: m.DisplayName,
+                ApiModId: m.Api.ApiModId,
+                OldVersion: m.Local.LocalVersion,
+                NewVersion: m.Update.CompatibleVersionString ?? m.Update.LatestVersion ?? "2.1.0",
+                Success: true,
+                RolledBack: false,
+                AuthorUnbumpedVersionWarning: false,
+                ErrorMessage: null,
+                BackupPath: null,
+                ConfigNotices: []
+            ),
+        };
+        var launcher = new TestBrowserLauncher();
+        var progressTracker = new FakeWebProgressTracker();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [@"C:\Games\SPT"],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IModInstallerService>(fakeInstaller);
+                services.AddSingleton<IWebProgressTracker>(progressTracker);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/updates/install",
+                new UpdateModsRequest(ModIds: [101, 202]),
+                CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            );
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var call = Assert.Single(fakeInstaller.Calls);
+            Assert.Equal("CompatMod", call.Mod.DisplayName);
+            Assert.NotNull(cacheService.SavedRecord);
+            var cachedCompat = cacheService.SavedRecord!.Response.Mods.Single(m => m.Id == 101);
+            Assert.Equal("2.1.0", cachedCompat.LocalVersion);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     private sealed class FakeModInstallerService : IModInstallerService
     {
         public List<(Mod Mod, string SptPath, ModInstallOptions Options)> Calls { get; } = [];

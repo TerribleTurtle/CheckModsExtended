@@ -45,7 +45,7 @@ export function createModManager() {
                 if (data && data.sptVersion) this.meta.sptVersion = data.sptVersion;
                 if (data && (data.sptPath || data.SptPath)) this.meta.sptPath = data.sptPath || data.SptPath;
                 if (data && data.appUpdateAvailable !== undefined) this.meta.appUpdateAvailable = data.appUpdateAvailable;
-                if (this.meta.sptPath && typeof this.rememberSptPath === 'function') {
+                if (this.meta.sptPath && this.meta.sptVersion && typeof this.rememberSptPath === 'function') {
                     this.rememberSptPath(this.meta.sptPath, this.meta.sptVersion);
                 }
             }).finally(async () => {
@@ -89,7 +89,7 @@ export function createModManager() {
                         // Run lightweight drift detection
                         setTimeout(() => this.checkDrift(), 1000);
                     }
-                } else {
+                } else if (this.meta.sptVersion) {
                     this.handleScan();
                 }
                 this.ui.initialLoading = false;
@@ -185,9 +185,10 @@ export function createModManager() {
                     if (!prev || (!prev.id && (!prev.status || prev.status === 'Unknown'))) {
                         return diskMod;
                     }
+                    const normVer = v => String(v || '').trim().replace(/^[vV]/, '').replace(/(\.0)+$/, '');
                     const nextStatus = (diskMod.status === 'Incompatible')
                         ? 'Incompatible'
-                        : (prev.status === 'UpdateAvailable' && diskMod.localVersion && prev.latestVersion && diskMod.localVersion === prev.latestVersion)
+                        : (prev.status === 'UpdateAvailable' && diskMod.localVersion && prev.latestVersion && normVer(diskMod.localVersion) === normVer(prev.latestVersion))
                             ? 'UpToDate'
                             : prev.status;
                     return {

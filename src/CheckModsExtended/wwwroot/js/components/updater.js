@@ -90,6 +90,11 @@ export const updaterMethods = {
                             mod.status = 'UpToDate';
                             mod.incompatibilityReason = null;
                         }
+                        if (this.selectedMod && this.selectedMod !== mod && ((mod.id && this.selectedMod.id === mod.id) || (mod.localGuid && this.selectedMod.localGuid === mod.localGuid))) {
+                            this.selectedMod.localVersion = mod.localVersion;
+                            this.selectedMod.status = mod.status;
+                            this.selectedMod.incompatibilityReason = mod.incompatibilityReason;
+                        }
                     }
                 }
             }
@@ -163,7 +168,9 @@ export const updaterMethods = {
     },
 
     async previewSelectedUpdates() {
-        const mods = (this.selectedMods || []).filter(m => !m.isIgnored && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl)));
+        const mods = (this.selectedMods || []).filter(m =>
+            this.canUpdateMod ? this.canUpdateMod(m) : (!m.isIgnored && !m.blockReason && !(m.blockingMods && m.blockingMods.length > 0) && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl)))
+        );
         if (mods.length === 0) {
             this.showToast('No selected mods have available updates.', 'warning');
             return null;
@@ -179,7 +186,9 @@ export const updaterMethods = {
     },
 
     async applySelectedUpdates() {
-        const mods = (this.selectedMods || []).filter(m => !m.isIgnored && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl)));
+        const mods = (this.selectedMods || []).filter(m =>
+            this.canUpdateMod ? this.canUpdateMod(m) : (!m.isIgnored && !m.blockReason && !(m.blockingMods && m.blockingMods.length > 0) && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl)))
+        );
         if (mods.length === 0) {
             this.showToast('No selected mods have available updates.', 'warning');
             return null;

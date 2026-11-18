@@ -48,6 +48,7 @@ public static class UpdateEndpoints
             initService,
             cmdArgs,
             progressTracker,
+            cacheService: null,
             cancellationToken
         );
     }
@@ -59,6 +60,7 @@ public static class UpdateEndpoints
         [FromServices] IInitializationService initService,
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IWebProgressTracker progressTracker,
+        [FromServices] IScanCacheService? cacheService = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -70,6 +72,7 @@ public static class UpdateEndpoints
             initService,
             cmdArgs,
             progressTracker,
+            cacheService,
             cancellationToken
         );
     }
@@ -82,6 +85,7 @@ public static class UpdateEndpoints
         IInitializationService initService,
         CommandLineArgs cmdArgs,
         IWebProgressTracker progressTracker,
+        IScanCacheService? cacheService,
         CancellationToken cancellationToken
     )
     {
@@ -181,11 +185,21 @@ public static class UpdateEndpoints
 
                 if (!dryRun && result.Success)
                 {
+                    var installedCompat =
+                        mod.Update.IsLocalSptIncompatible
+                        && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
+                        && string.Equals(
+                            result.NewVersion,
+                            mod.Update.CompatibleVersionString,
+                            StringComparison.OrdinalIgnoreCase
+                        );
                     var updatedMod = mod with
                     {
                         Local = mod.Local with { LocalVersion = result.NewVersion },
                         Update = mod.Update with
                         {
+                            LatestVersion = installedCompat ? result.NewVersion : mod.Update.LatestVersion,
+                            CompatibleVersionString = installedCompat ? null : mod.Update.CompatibleVersionString,
                             UpdateStatus = UpdateStatus.UpToDate,
                             IsLocalSptIncompatible = false,
                             IncompatibilityReason = null,
@@ -193,6 +207,17 @@ public static class UpdateEndpoints
                     };
                     pendingScanState.UpdateMod(updatedMod);
                 }
+            }
+
+            if (!dryRun && results.Any(r => r.Success))
+            {
+                await WebEndpoints.SavePendingStateToCacheAsync(
+                    pendingScanState,
+                    cacheService,
+                    cmdArgs,
+                    sptPath,
+                    cancellationToken
+                );
             }
 
             progressTracker.ReportStep(
@@ -214,18 +239,6 @@ public static class UpdateEndpoints
 
     private static bool IsModEligibleForUpdate(Mod m)
     {
-        if (m.Update.UpdateSuppressed)
-        {
-            return false;
-        }
-
-        if (m.Update.UpdateStatus == UpdateStatus.UpdateAvailable)
-        {
-            return true;
-        }
-
-        return m.Update.UpdateStatus == UpdateStatus.Incompatible
-            && !string.IsNullOrWhiteSpace(m.Update.CompatibleVersionString)
-            && !string.IsNullOrWhiteSpace(m.Update.DownloadLink);
+        return m.IsEligibleForInstall();
     }
 }

@@ -72,6 +72,10 @@ export const backupsMethods = {
                     if (mod.latestVersion && mod.latestVersion !== 'Unknown' && (mod.status === 'UpToDate' || mod.status === 'UpdateAvailable')) {
                         mod.status = (mod.localVersion === mod.latestVersion) ? 'UpToDate' : 'UpdateAvailable';
                     }
+                    if (this.selectedMod && this.selectedMod !== mod && ((mod.id && this.selectedMod.id === mod.id) || (mod.localGuid && this.selectedMod.localGuid === mod.localGuid) || this.selectedMod.localName === mod.localName)) {
+                        this.selectedMod.localVersion = mod.localVersion;
+                        this.selectedMod.status = mod.status;
+                    }
                 }
                 if (typeof this.updateFilteredMods === 'function') {
                     this.updateFilteredMods();

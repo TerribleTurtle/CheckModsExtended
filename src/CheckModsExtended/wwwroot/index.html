@@ -39,7 +39,7 @@
 
                 <!-- Active SPT Path Switcher -->
                 <div class="path-switcher-container">
-                    <button type="button" class="path-switcher-btn" @click="togglePathSwitcher()" :title="meta.sptPath || 'Switch SPT Installation Path'">
+                    <button type="button" class="path-switcher-btn" @click="togglePathSwitcher()" :disabled="ui.scanning || updater.installing" :title="meta.sptPath || 'Switch SPT Installation Path'">
                         <span>📁</span>
                         <span x-text="meta.sptPath ? (meta.sptPath.split(/[\\/]/).filter(Boolean).pop() || meta.sptPath) : 'SPT Root'"></span>
                         <span class="version-tag ml-1" x-text="'SPT v' + (meta.sptVersion || '?')" x-show="meta.sptVersion"></span>
@@ -301,7 +301,7 @@
                                         </td>
                                     </tr>
                                 </template>
-                                <template x-for="mod in filteredMods" :key="mod.localGuid || mod.id">
+                                <template x-for="mod in filteredMods" :key="getModKey(mod)">
                                     <tr :data-guid="mod.localGuid" :class="{ 'selected': selectedMod && ((selectedMod.localGuid && selectedMod.localGuid === mod.localGuid) || (selectedMod.id && selectedMod.id === mod.id)), 'keyboard-focus': ui.keyboardFocusedGuid === mod.localGuid }" @click="selectMod(mod)">
                                         <!-- 1. Checkbox -->
                                         <td class="col-select" @click.stop>
@@ -555,9 +555,9 @@
 
                         <!-- Tab 2: Dependencies -->
                         <div x-show="ui.inspectorTab === 'dependencies'">
-                            <div class="detail-section-title">Required Dependencies</div>
+                            <div class="detail-section-title">New Update Dependencies</div>
                             <template x-if="!selectedMod?.addedDependencies || selectedMod.addedDependencies.length === 0">
-                                <p class="text-muted text-xs">No explicit dependencies declared for this mod.</p>
+                                <p class="text-muted text-xs">No new dependencies introduced by pending updates.</p>
                             </template>
                             <template x-if="selectedMod?.addedDependencies && selectedMod.addedDependencies.length > 0">
                                 <div class="flex flex-col gap-xs mb-3">

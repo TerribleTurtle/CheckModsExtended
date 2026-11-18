@@ -863,4 +863,253 @@ public class WebEndpointsTests
 
         Assert.False(launcher.WaitForUrlAsync().IsCompleted);
     }
+
+    [Fact]
+    public async Task GetConfirmedMatches_and_PostConfirm_use_per_path_cache_and_do_not_contaminate_switched_spt_path()
+    {
+        var cacheService = new FakeScanCacheService();
+        var confirmedStore = new FakeConfirmedMatchStore();
+        confirmedStore.Matches["guid.b"] = 202;
+
+        // Save SPT_B first, then SPT_A last so non-path LoadCacheAsync returns SPT_A (the wrong install!)
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(
+                System.DateTimeOffset.UtcNow,
+                @"C:\SPT_B",
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: null,
+                            Name: "ModB",
+                            LocalName: "ModB",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "Unknown",
+                            Status: "PendingConfirmation",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            NeedsConfirmation: true,
+                            ConfidenceScore: 95,
+                            CandidateApiModId: 202,
+                            CandidateApiName: "ModB",
+                            LocalGuid: "guid.b"
+                        ),
+                    ],
+                    null,
+                    "3.11.0",
+                    1
+                )
+            )
+        );
+
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(
+                System.DateTimeOffset.UtcNow,
+                @"C:\SPT_A",
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 101,
+                            Name: "ModA",
+                            LocalName: "ModA",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "1.0.0",
+                            Status: "UpToDate",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            LocalGuid: "guid.a"
+                        ),
+                    ],
+                    null,
+                    "3.11.0"
+                )
+            )
+        );
+
+        var pendingState = new PendingScanState();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\SPT_B" };
+        var scannerService = new FakeModScannerService { SptVersionToReturn = "3.11.0" };
+        var enrichmentService = new FakeModEnrichmentService();
+        var updateOrchestrationService = new FakeUpdateOrchestrationService();
+        var dependencyService = new FakeModDependencyService();
+        var sptInstallationService = new FakeSptInstallationService();
+        var compatibilityService = new FakeCompatibilityValidationService();
+        var launcher = new TestBrowserLauncher();
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [@"C:\SPT_B"],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IModScannerService>(scannerService);
+                services.AddSingleton<IModEnrichmentService>(enrichmentService);
+                services.AddSingleton<IUpdateOrchestrationService>(updateOrchestrationService);
+                services.AddSingleton<IModDependencyService>(dependencyService);
+                services.AddSingleton<ISptInstallationService>(sptInstallationService);
+                services.AddSingleton<ICompatibilityValidationService>(compatibilityService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var matchesResp = await client.GetAsync($"{url}/api/confirmed-matches");
+            Assert.Equal(HttpStatusCode.OK, matchesResp.StatusCode);
+            var matches = await matchesResp.Content.ReadFromJsonAsync(
+                CheckModsExtended
+                    .Configuration
+                    .CheckModsExtendedJsonSerializerContext
+                    .Default
+                    .IReadOnlyListConfirmedMatchDto
+            );
+            Assert.NotNull(matches);
+            Assert.Single(matches);
+            Assert.Equal("ModB", matches[0].LocalName);
+            Assert.Empty(pendingState.Mods);
+
+            var confirmResp = await client.PostAsJsonAsync(
+                $"{url}/api/confirm",
+                new ConfirmMatchRequest("guid.b", true),
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, confirmResp.StatusCode);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task PostIgnore_and_DeleteIgnore_persist_updated_state_to_scan_cache()
+    {
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.author.ignored",
+                LocalName = "IgnoredMod",
+                FilePath = @"user\mods\IgnoredMod\package.json",
+                IsServerMod = true,
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiModId = 555, ApiName = "IgnoredMod" },
+            Update = new ModUpdateState { LatestVersion = "2.0.0", UpdateStatus = UpdateStatus.UpdateAvailable },
+            Status = ModStatus.Verified,
+        };
+
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod], [], new SemanticVersioning.Version("3.11.0"));
+        var cacheService = new FakeScanCacheService();
+        var ignoreService = new FakeIgnoreService();
+        var ignoredStore = new FakeIgnoredUpdateStore();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\SPT" };
+        var launcher = new TestBrowserLauncher();
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [@"C:\SPT"],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IIgnoreService>(ignoreService);
+                services.AddSingleton<IIgnoredUpdateStore>(ignoredStore);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var postResp = await client.PostAsJsonAsync(
+                $"{url}/api/ignore",
+                new IgnoreRequest(555, "1.0.0", "2.0.0"),
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, postResp.StatusCode);
+            Assert.NotNull(cacheService.SavedRecord);
+            Assert.True(cacheService.SavedRecord!.Response.Mods[0].IsIgnored);
+            Assert.Contains(ignoreService.AddCalls, c => c.Id == 555 && c.Name == "IgnoredMod");
+
+            var delResp = await client.DeleteAsync($"{url}/api/ignore/555");
+            Assert.Equal(HttpStatusCode.OK, delResp.StatusCode);
+            Assert.False(cacheService.SavedRecord!.Response.Mods[0].IsIgnored);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task PostScan_when_invalid_spt_installation_returns_bad_request()
+    {
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [@"C:\NotSpt"],
+                SptPath = @"C:\NotSpt",
+                IsInvalidSptInstallation = true,
+                Mods = [],
+            },
+        };
+        var launcher = new TestBrowserLauncher();
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IUpdateWorkflowOrchestrator>(orchestrator);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsync($"{url}/api/scan", new StringContent(""));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
 }

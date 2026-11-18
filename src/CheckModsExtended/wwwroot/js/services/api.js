@@ -51,13 +51,18 @@ export async function fetchIgnores() {
  * @param {string|number} id - Mod API ID.
  * @param {string} localVersion - Currently installed version.
  * @param {string} latestVersion - Latest version available.
+ * @param {string|null} [name] - Optional mod display name.
+ * @param {string|null} [localGuid] - Optional local mod GUID.
  * @returns {Promise<void>}
  */
-export async function ignoreMod(id, localVersion, latestVersion) {
+export async function ignoreMod(id, localVersion, latestVersion, name = null, localGuid = null) {
+    const payload = { id: parseInt(id, 10), localVersion, latestVersion };
+    if (name) payload.name = name;
+    if (localGuid) payload.localGuid = localGuid;
     const response = await fetch('/api/ignore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: parseInt(id, 10), localVersion, latestVersion })
+        body: JSON.stringify(payload)
     });
     if (!response.ok) throw new Error('Failed to update ignore list');
 }

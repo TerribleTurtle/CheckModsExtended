@@ -116,12 +116,30 @@ public sealed class GuiFrontendEndToEndTests
             CancellationToken cancellationToken = default
         )
         {
-            if (string.IsNullOrWhiteSpace(modIdOrName))
+            return GetBackupsAsync(modIdOrName, null, cancellationToken);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName,
+            string? sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            IEnumerable<ModBackupEntry> query = _backups;
+            if (!string.IsNullOrWhiteSpace(sptPath))
             {
-                return Task.FromResult<IReadOnlyList<ModBackupEntry>>(_backups);
+                query = query.Where(b =>
+                    string.IsNullOrWhiteSpace(b.SptPath)
+                    || CheckModsExtended.Services.Utils.ModPathUtils.ArePathsEquivalent(b.SptPath, sptPath)
+                );
             }
 
-            var filtered = _backups
+            if (string.IsNullOrWhiteSpace(modIdOrName))
+            {
+                return Task.FromResult<IReadOnlyList<ModBackupEntry>>(query.ToList());
+            }
+
+            var filtered = query
                 .Where(b =>
                     string.Equals(b.ModName, modIdOrName, StringComparison.OrdinalIgnoreCase)
                     || (b.ApiModId.HasValue && b.ApiModId.Value.ToString() == modIdOrName)
@@ -621,7 +639,7 @@ public sealed class GuiFrontendEndToEndTests
                 );
                 await depsTab.ClickAsync();
                 await inspectorDock
-                    .Locator("text='Required Dependencies'")
+                    .Locator("text='New Update Dependencies'")
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Switch back to Overview Tab

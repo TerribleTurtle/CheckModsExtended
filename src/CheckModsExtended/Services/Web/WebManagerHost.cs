@@ -157,18 +157,63 @@ public static class WebManagerHost
             }
 
             AnsiConsole.WriteLine();
-            AnsiConsole.MarkupLine($"[green]Web Manager is running at: {actualUrl}[/]");
+            AnsiConsole.MarkupLine($"[green]Web Manager is running at: {actualUrl.EscapeMarkup()}[/]");
             AnsiConsole.MarkupLine("[grey]Press Ctrl+C to shut down.[/]");
 
             if (!noBrowser)
             {
                 var browserLauncher = app.Services.GetRequiredService<IBrowserLauncher>();
-                var _ = browserLauncher.TryOpenUrl(actualUrl);
+                var launchUrl = NormalizeBrowserLaunchUrl(actualUrl);
+                var _ = browserLauncher.TryOpenUrl(launchUrl);
             }
         });
 
         await app.RunAsync(cancellationToken);
     }
+
+    private static string NormalizeBrowserLaunchUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed))
+        {
+            return url;
+        }
+
+        if (string.Equals(parsed.Host, "0.0.0.0", StringComparison.Ordinal))
+        {
+            return new UriBuilder(parsed) { Host = "127.0.0.1" }.Uri.ToString();
+        }
+
+        if (
+            string.Equals(parsed.Host, "::", StringComparison.Ordinal)
+            || string.Equals(parsed.Host, "[::]", StringComparison.Ordinal)
+        )
+        {
+            return new UriBuilder(parsed) { Host = "::1" }.Uri.ToString();
+        }
+
+        return url;
+    }
+
+    private static readonly HashSet<string> CliValueFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-t",
+        "--type",
+        "-f",
+        "--format",
+        "--fail-on",
+        "-m",
+        "--mod",
+        "-o",
+        "--output",
+        "-s",
+        "--source",
+        "--status",
+        "--sort",
+        "-l",
+        "--limit",
+        "--search",
+        "--file",
+    };
 
     private static (string[] PositionalArgs, string? HostOption, string? PortOption, bool NoBrowser) ParseWebArguments(
         string[] args
@@ -213,6 +258,13 @@ public static class WebManagerHost
             else if (string.Equals(arg, "--no-browser", StringComparison.OrdinalIgnoreCase))
             {
                 noBrowser = true;
+            }
+            else if (CliValueFlags.Contains(arg))
+            {
+                if (i + 1 < args.Length)
+                {
+                    i++;
+                }
             }
             else if (!arg.StartsWith('-'))
             {

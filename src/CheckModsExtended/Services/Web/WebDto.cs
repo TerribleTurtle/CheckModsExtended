@@ -90,7 +90,10 @@ public sealed record ModDto(
     string? CandidateApiName = null,
     string? CandidateApiAuthor = null,
     string? CandidateApiSlug = null,
-    string? LocalGuid = null
+    string? LocalGuid = null,
+    string? FilePath = null,
+    string? PairedComponentPath = null,
+    IReadOnlyList<string>? AlternateGuids = null
 );
 
 public sealed record MisplacedModDto(string Name, string Version, string FilePath, bool IsServerMod);
@@ -116,7 +119,13 @@ public sealed record ExportModDto(
 /// <summary>
 /// Request payload for ignoring a mod update.
 /// </summary>
-public sealed record IgnoreRequest(int Id, string LocalVersion, string LatestVersion);
+public sealed record IgnoreRequest(
+    int Id,
+    string LocalVersion,
+    string LatestVersion,
+    string? Name = null,
+    string? LocalGuid = null
+);
 
 /// <summary>
 /// Generic message response.

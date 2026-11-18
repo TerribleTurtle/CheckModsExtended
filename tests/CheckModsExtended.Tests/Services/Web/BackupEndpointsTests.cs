@@ -822,6 +822,174 @@ public sealed class BackupEndpointsTests
         catch (OperationCanceledException) { }
     }
 
+    [Fact]
+    public async Task Restore_backup_persists_to_scan_cache_uses_semver_equivalence_and_keeps_unmatched_mod_unknown()
+    {
+        var semverMod = CreateTestMod("SemverMod", apiModId: 101, guid: "com.author.semver", localVersion: "2.0.0") with
+        {
+            Update = new ModUpdateState { LatestVersion = "v1.0.0", UpdateStatus = UpdateStatus.NewerInstalled },
+            Status = ModStatus.Verified,
+        };
+        var unmatchedMod = CreateTestMod(
+            "UnmatchedMod",
+            apiModId: null,
+            guid: "com.author.unmatched",
+            localVersion: "2.0.0"
+        ) with
+        {
+            Update = new ModUpdateState { LatestVersion = null, UpdateStatus = UpdateStatus.Unknown },
+            Status = ModStatus.NoMatch,
+        };
+
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([semverMod, unmatchedMod], [], new SemanticVersioning.Version("3.11.0"));
+        var cacheService = new FakeScanCacheService();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\SPT" };
+        var semverBackup = CreateBackupEntry("SemverMod", "1.0.0", "C:/spt/backups/semver-1.0.0.zip", 101);
+        var unmatchedBackup = CreateBackupEntry(
+            "OriginalUnmatchedName",
+            "1.0.0",
+            "C:/spt/backups/unmatched-1.0.0.zip",
+            null
+        );
+        var fakeBackup = new FakeModBackupService { Backups = [semverBackup, unmatchedBackup] };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [@"C:\SPT"],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var resp1 = await client.PostAsJsonAsync(
+                $"{url}/api/backups/restore",
+                new RestoreBackupRequest(ModIdOrName: "101"),
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, resp1.StatusCode);
+
+            var updatedSemver = pendingState.Mods.Single(m => m.Api.ApiModId == 101);
+            Assert.Equal(UpdateStatus.UpToDate, updatedSemver.Update.UpdateStatus);
+            Assert.NotNull(cacheService.SavedRecord);
+            Assert.Equal("UpToDate", cacheService.SavedRecord!.Response.Mods.Single(m => m.Id == 101).Status);
+
+            var resp2 = await client.PostAsJsonAsync(
+                $"{url}/api/backups/restore",
+                new RestoreBackupRequest(
+                    BackupZipPath: "C:/spt/backups/unmatched-1.0.0.zip",
+                    ModIdOrName: "UnmatchedMod"
+                ),
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, resp2.StatusCode);
+            var updatedUnmatched = pendingState.Mods.Single(m => m.Local.Guid == "com.author.unmatched");
+            Assert.Equal(UpdateStatus.Unknown, updatedUnmatched.Update.UpdateStatus);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Get_backups_and_restore_scope_to_active_spt_path_while_keeping_legacy_pathless_backups()
+    {
+        var backupA = new ModBackupEntry(
+            "C:/spt_a/backup.zip",
+            101,
+            "ScopedMod",
+            "1.0.0",
+            DateTimeOffset.UtcNow,
+            ["user/mods/ScopedMod/package.json"],
+            SptPath: @"C:\SPT_A"
+        );
+        var backupB = new ModBackupEntry(
+            "C:/spt_b/backup.zip",
+            101,
+            "ScopedMod",
+            "1.1.0",
+            DateTimeOffset.UtcNow.AddMinutes(1),
+            ["user/mods/ScopedMod/package.json"],
+            SptPath: @"C:\SPT_B"
+        );
+        var legacyBackup = new ModBackupEntry(
+            "C:/legacy/backup.zip",
+            102,
+            "LegacyMod",
+            "0.9.0",
+            DateTimeOffset.UtcNow.AddMinutes(-5),
+            ["user/mods/LegacyMod/package.json"],
+            SptPath: null
+        );
+        var fakeBackup = new FakeModBackupService { Backups = [backupA, backupB, legacyBackup] };
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\SPT_A" };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [@"C:\SPT_A"],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var listResp = await client.GetAsync($"{url}/api/backups");
+            Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+            var list = await listResp.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.BackupsResponse
+            );
+            Assert.NotNull(list);
+            Assert.Equal(2, list.Backups.Count);
+            Assert.Contains(list.Backups, b => b.BackupZipPath == "C:/spt_a/backup.zip");
+            Assert.Contains(list.Backups, b => b.BackupZipPath == "C:/legacy/backup.zip");
+            Assert.DoesNotContain(list.Backups, b => b.BackupZipPath == "C:/spt_b/backup.zip");
+
+            var restoreB = await client.PostAsJsonAsync(
+                $"{url}/api/backups/restore",
+                new RestoreBackupRequest(BackupZipPath: "C:/spt_b/backup.zip"),
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+            Assert.False(restoreB.IsSuccessStatusCode);
+            Assert.Empty(fakeBackup.RestoreCalls);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     private sealed class FakeModBackupService : IModBackupService
     {
         public List<ModBackupEntry> Backups { get; set; } = [];
@@ -865,12 +1033,30 @@ public sealed class BackupEndpointsTests
             CancellationToken cancellationToken = default
         )
         {
-            if (string.IsNullOrWhiteSpace(modIdOrName))
+            return GetBackupsAsync(modIdOrName, null, cancellationToken);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName,
+            string? sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            IEnumerable<ModBackupEntry> query = Backups;
+            if (!string.IsNullOrWhiteSpace(sptPath))
             {
-                return Task.FromResult<IReadOnlyList<ModBackupEntry>>(Backups);
+                query = query.Where(b =>
+                    string.IsNullOrWhiteSpace(b.SptPath)
+                    || CheckModsExtended.Services.Utils.ModPathUtils.ArePathsEquivalent(b.SptPath, sptPath)
+                );
             }
 
-            var filtered = Backups
+            if (string.IsNullOrWhiteSpace(modIdOrName))
+            {
+                return Task.FromResult<IReadOnlyList<ModBackupEntry>>(query.ToList());
+            }
+
+            var filtered = query
                 .Where(b =>
                     (b.ApiModId.HasValue && b.ApiModId.Value.ToString() == modIdOrName)
                     || string.Equals(b.ModName, modIdOrName, StringComparison.OrdinalIgnoreCase)

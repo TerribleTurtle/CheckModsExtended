@@ -29,7 +29,8 @@ export const filterMethods = {
             if (this.filters.status && this.filters.status !== 'all') {
                 if (this.filters.status === 'ignored') return mod.isIgnored === true;
                 if (mod.isIgnored) return false;
-                const hasSptUpdate = mod.status === 'Incompatible' && Boolean(mod.compatibleVersion && mod.downloadUrl);
+                const isBlocked = Boolean(mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0));
+                const hasSptUpdate = mod.status === 'Incompatible' && !isBlocked && Boolean(mod.compatibleVersion && mod.downloadUrl);
                 if (this.filters.status === 'ok') return mod.status === 'UpToDate' || mod.status === 'NewerInstalled';
                 if (this.filters.status === 'attention') return mod.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
                 if (this.filters.status === 'unknown') return !mod.needsConfirmation && ['Unknown', 'NoVersionsFound', 'Error'].includes(mod.status);
@@ -155,7 +156,11 @@ export const filterMethods = {
 
     getModKey(mod) {
         if (!mod) return '';
-        return mod.localGuid || String(mod.id);
+        if (mod.filePath) return mod.filePath;
+        if (mod.localGuid) {
+            return (mod.isDuplicate && mod.localDirectory) ? `${mod.localGuid}::${mod.localDirectory}` : mod.localGuid;
+        }
+        return String(mod.id || mod.localName || '');
     },
 
     isSelected(mod) {
@@ -178,7 +183,7 @@ export const filterMethods = {
         if (typeof modOrId === 'object' && modOrId !== null) {
             key = this.getModKey(modOrId);
         } else {
-            const found = this.mods.find(m => String(m.id) === String(modOrId) || m.localGuid === modOrId);
+            const found = this.mods.find(m => String(m.id) === String(modOrId) || m.localGuid === modOrId || m.filePath === modOrId);
             key = found ? this.getModKey(found) : String(modOrId);
         }
 
@@ -240,7 +245,10 @@ export const filterMethods = {
     },
 
     get updatesAvailable() {
-        return this.activeMods.filter(m => m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && Boolean(m.compatibleVersion && m.downloadUrl)));
+        return this.activeMods.filter(m => {
+            const isBlocked = Boolean(m.blockReason || (m.blockingMods && m.blockingMods.length > 0));
+            return m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && !isBlocked && Boolean(m.compatibleVersion && m.downloadUrl));
+        });
     },
 
     get updatesBlocked() {
@@ -248,7 +256,10 @@ export const filterMethods = {
     },
 
     get incompatibleMods() {
-        return this.activeMods.filter(m => m.status === 'Incompatible' && !(m.compatibleVersion && m.downloadUrl));
+        return this.activeMods.filter(m => {
+            const isBlocked = Boolean(m.blockReason || (m.blockingMods && m.blockingMods.length > 0));
+            return m.status === 'Incompatible' && (isBlocked || !(m.compatibleVersion && m.downloadUrl));
+        });
     },
 
     get needsConfirmationMods() {

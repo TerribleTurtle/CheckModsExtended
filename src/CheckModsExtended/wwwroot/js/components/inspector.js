@@ -81,6 +81,9 @@ export const inspectorMethods = {
                 const cached = await ApiService.fetchCache();
                 if (cached?.response?.mods) {
                     this.mods = cached.response.mods;
+                    this.selectedMod = this.mods.find(m =>
+                        (mod.localGuid && m.localGuid === mod.localGuid) || m.localName === mod.localName
+                    ) || this.selectedMod;
                     this.updateFilteredMods();
                 }
             }
@@ -179,8 +182,14 @@ export const inspectorMethods = {
     async ignoreMod(id, localVer, latestVer, btnEvent) {
         if (btnEvent) btnEvent.target.classList.add('is-loading');
         try {
-            await ApiService.ignoreMod(id, localVer, latestVer);
             const target = this.mods.find(m => m.id === id);
+            await ApiService.ignoreMod(
+                id,
+                localVer,
+                latestVer,
+                target ? (target.name || target.localName || null) : null,
+                target ? (target.localGuid || null) : null
+            );
             if (target) {
                 target.isIgnored = true;
                 target.ignoreSource = 'User';
@@ -243,12 +252,20 @@ export const inspectorMethods = {
     },
 
     async bulkIgnore(btnEvent) {
-        const selectedMods = this.selectedMods.filter(mod => mod && mod.id > 0);
+        const selectedMods = this.selectedMods.filter(mod =>
+            mod && mod.id > 0 && mod.localVersion && mod.latestVersion && mod.latestVersion !== 'Unknown' && mod.status === 'UpdateAvailable'
+        );
         if (btnEvent) btnEvent.target.classList.add('is-loading');
         try {
             for (const mod of selectedMods) {
                 try {
-                    await ApiService.ignoreMod(mod.id, mod.localVersion, mod.latestVersion);
+                    await ApiService.ignoreMod(
+                        mod.id,
+                        mod.localVersion,
+                        mod.latestVersion,
+                        mod.name || mod.localName || null,
+                        mod.localGuid || null
+                    );
                     mod.isIgnored = true;
                     mod.ignoreSource = 'User';
                     this.showToast(`Successfully ignored ${mod.id}.`, 'success');
@@ -323,7 +340,7 @@ export const inspectorMethods = {
     },
 
     canUpdateMod(mod) {
-        if (!mod || mod.isIgnored) return false;
+        if (!mod || mod.isIgnored || mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0)) return false;
         if (mod.status === 'UpdateAvailable') return true;
         if (mod.status === 'Incompatible' && Boolean(mod.compatibleVersion && mod.downloadUrl)) return true;
         return false;
@@ -366,7 +383,7 @@ export const inspectorMethods = {
     },
 
     handleKeydown(e) {
-        const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal || this.ui.showDiagnosticsModal;
+        const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.showCommunityListModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal || this.ui.showDiagnosticsModal;
         if (e.key === 'Escape') {
             if (modalOpen) {
                 this.closeModals();
@@ -397,7 +414,11 @@ export const inspectorMethods = {
             this.selectedMod = this.filteredMods[idx];
             if (this.selectedMod) {
                 this.ui.keyboardFocusedGuid = this.selectedMod.localGuid;
-                document.querySelector(`tr[data-guid="${this.selectedMod.localGuid}"]`)?.scrollIntoView({ block: 'nearest' });
+                const rawGuid = this.selectedMod.localGuid || '';
+                const escapedGuid = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                    ? CSS.escape(rawGuid)
+                    : String(rawGuid).replace(/["\\]/g, '\\$&');
+                document.querySelector(`tr[data-guid="${escapedGuid}"]`)?.scrollIntoView({ block: 'nearest' });
             }
         }
     }

@@ -145,6 +145,74 @@ public static class WebEndpoints
         }
     }
 
+    internal static async Task<ScanCacheRecord?> LoadVerifiedCacheForPathAsync(
+        IScanCacheService cacheService,
+        string? activePath,
+        SemanticVersioning.Version? activeSptVer,
+        CancellationToken token
+    )
+    {
+        var cache = !string.IsNullOrWhiteSpace(activePath)
+            ? await cacheService.LoadCacheForPathAsync(activePath, token)
+            : await cacheService.LoadCacheAsync(token);
+
+        if (cache == null)
+        {
+            return null;
+        }
+
+        if (
+            !string.IsNullOrWhiteSpace(activePath)
+            && !string.IsNullOrWhiteSpace(cache.SptPath)
+            && !string.Equals(
+                activePath.TrimEnd('/', '\\'),
+                cache.SptPath.TrimEnd('/', '\\'),
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+        {
+            return null;
+        }
+
+        if (
+            activeSptVer != null
+            && !string.IsNullOrWhiteSpace(cache.Response?.SptVersion)
+            && !SemVer.AreVersionsEquivalent(activeSptVer.ToString(), cache.Response.SptVersion)
+        )
+        {
+            return null;
+        }
+
+        return cache;
+    }
+
+    internal static async Task SavePendingStateToCacheAsync(
+        IPendingScanState? pendingState,
+        IScanCacheService? cacheService,
+        CommandLineArgs? cmdArgs,
+        string? activePath,
+        CancellationToken token
+    )
+    {
+        if (pendingState == null || cacheService == null || pendingState.Mods.Count == 0)
+        {
+            return;
+        }
+
+        var contextForMap = new UpdateWorkflowContext
+        {
+            Args = cmdArgs?.Args ?? [],
+            Mods = pendingState.Mods.ToList(),
+            PendingConfirmations = pendingState.PendingConfirmations.ToList(),
+            SptPath = activePath,
+            SptVersion = pendingState.SptVersion,
+            MisplacedReport = pendingState.MisplacedReport,
+        };
+
+        var scanResponse = ScanResponseMapper.Map(contextForMap);
+        await cacheService.SaveCacheAsync(new ScanCacheRecord(DateTimeOffset.UtcNow, activePath, scanResponse), token);
+    }
+
     private static async Task<IResult> GetCacheAsync(
         [FromServices] IScanCacheService cacheService,
         [FromServices] IPendingScanState? pendingScanState = null,
@@ -155,40 +223,15 @@ public static class WebEndpoints
     )
     {
         var activePath = initService != null && cmdArgs != null ? initService.ResolveSptPath(cmdArgs.Args) : null;
-        ScanCacheRecord? cache = !string.IsNullOrWhiteSpace(activePath)
-            ? await cacheService.LoadCacheForPathAsync(activePath, token)
-            : await cacheService.LoadCacheAsync(token);
+        SemanticVersioning.Version? activeSptVer = pendingScanState?.SptVersion;
+        if (activeSptVer == null && !string.IsNullOrWhiteSpace(activePath) && sptInstall != null)
+        {
+            activeSptVer = await sptInstall.GetAndValidateSptVersionAsync(activePath, token);
+        }
+
+        var cache = await LoadVerifiedCacheForPathAsync(cacheService, activePath, activeSptVer, token);
         if (cache != null)
         {
-            if (!string.IsNullOrWhiteSpace(activePath))
-            {
-                if (
-                    !string.IsNullOrWhiteSpace(cache.SptPath)
-                    && !string.Equals(
-                        activePath.TrimEnd('/', '\\'),
-                        cache.SptPath.TrimEnd('/', '\\'),
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
-                {
-                    return Results.NotFound(new ErrorResponse("No cache available"));
-                }
-
-                if (sptInstall != null && !string.IsNullOrWhiteSpace(cache.Response?.SptVersion))
-                {
-                    var activeSptVer =
-                        pendingScanState?.SptVersion
-                        ?? await sptInstall.GetAndValidateSptVersionAsync(activePath, token);
-                    if (
-                        activeSptVer != null
-                        && !SemVer.AreVersionsEquivalent(activeSptVer.ToString(), cache.Response.SptVersion)
-                    )
-                    {
-                        return Results.NotFound(new ErrorResponse("No cache available"));
-                    }
-                }
-            }
-
             if (
                 pendingScanState != null
                 && (pendingScanState.Mods.Count == 0 || pendingScanState.PendingConfirmations.Count == 0)
@@ -200,6 +243,7 @@ public static class WebEndpoints
 
             return Results.Ok(cache);
         }
+
         return Results.NotFound(new ErrorResponse("No cache available"));
     }
 
@@ -281,31 +325,12 @@ public static class WebEndpoints
 
         if (pendingScanState != null && pendingScanState.Mods.Count == 0 && mods.Count > 0)
         {
-            var cached = cacheService != null ? await cacheService.LoadCacheAsync(token) : null;
-            var cacheMatches = cached != null;
-            if (cacheMatches && !string.IsNullOrWhiteSpace(cached!.SptPath))
-            {
-                if (
-                    !string.Equals(
-                        sptPath.TrimEnd('/', '\\'),
-                        cached.SptPath.TrimEnd('/', '\\'),
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
-                {
-                    cacheMatches = false;
-                }
-            }
+            var cached =
+                cacheService != null
+                    ? await LoadVerifiedCacheForPathAsync(cacheService, sptPath, activeSptVer, token)
+                    : null;
 
-            if (cacheMatches && activeSptVer != null && !string.IsNullOrWhiteSpace(cached!.Response?.SptVersion))
-            {
-                if (!SemVer.AreVersionsEquivalent(activeSptVer.ToString(), cached.Response.SptVersion))
-                {
-                    cacheMatches = false;
-                }
-            }
-
-            var cachedDtos = cacheMatches ? cached?.Response?.Mods : null;
+            var cachedDtos = cached?.Response?.Mods;
             var hydratedConfirmations = new List<PendingConfirmation>();
             var hydrated = mods.Select(m =>
                 {
@@ -361,7 +386,7 @@ public static class WebEndpoints
                 .ToList();
 
             SemanticVersioning.Version? sptVersionForState = activeSptVer;
-            if (sptVersionForState == null && cacheMatches && !string.IsNullOrWhiteSpace(cached?.Response?.SptVersion))
+            if (sptVersionForState == null && !string.IsNullOrWhiteSpace(cached?.Response?.SptVersion))
             {
                 _ = SemanticVersioning.Version.TryParse(cached.Response.SptVersion, out sptVersionForState);
             }
@@ -396,13 +421,23 @@ public static class WebEndpoints
             cacheManager.Clear();
             progressTracker.ReportStep(phase: "validating", text: "Validating SPT installation...", progress: 0);
 
+            var argsBefore = string.Join("|", cmdArgs.Args);
             var context = await orchestrator.RunPipelineAsync(cmdArgs.Args, token);
-            pendingScanState.UpdateState(
-                context.Mods,
-                context.PendingConfirmations,
-                context.SptVersion,
-                context.MisplacedReport
-            );
+            if (context.IsInvalidSptInstallation)
+            {
+                return Results.BadRequest(new ErrorResponse("The active directory is not a valid SPT installation."));
+            }
+
+            if (string.Equals(string.Join("|", cmdArgs.Args), argsBefore, StringComparison.Ordinal))
+            {
+                pendingScanState.UpdateState(
+                    context.Mods,
+                    context.PendingConfirmations,
+                    context.SptVersion,
+                    context.MisplacedReport
+                );
+            }
+
             var response = ScanResponseMapper.Map(context);
             return Results.Ok(response);
         }
@@ -416,6 +451,9 @@ public static class WebEndpoints
         [FromServices] IIgnoreService ignoreService,
         HttpRequest request,
         [FromServices] IPendingScanState? pendingScanState = null,
+        [FromServices] IScanCacheService? cacheService = null,
+        [FromServices] IInitializationService? initService = null,
+        [FromServices] CommandLineArgs? cmdArgs = null,
         CancellationToken token = default
     )
     {
@@ -431,11 +469,39 @@ public static class WebEndpoints
             && !string.IsNullOrEmpty(req.LatestVersion)
         )
         {
-            await ignoreService.AddIgnoreAsync(req.Id, req.LocalVersion, req.LatestVersion, token);
+            var activePath = initService != null && cmdArgs != null ? initService.ResolveSptPath(cmdArgs.Args) : null;
+            List<Mod> matches = [];
             if (pendingScanState != null)
             {
-                var match = pendingScanState.Mods.FirstOrDefault(m => m.Api.ApiModId == req.Id);
-                if (match != null)
+                if (pendingScanState.Mods.Count == 0 && cacheService != null)
+                {
+                    var cached = await LoadVerifiedCacheForPathAsync(cacheService, activePath, null, token);
+                    if (cached != null)
+                    {
+                        HydratePendingStateFromCacheRecord(cached, pendingScanState);
+                    }
+                }
+
+                matches = pendingScanState.Mods.Where(m => m.Api.ApiModId == req.Id).ToList();
+            }
+
+            var resolvedName = !string.IsNullOrWhiteSpace(req.Name) ? req.Name : matches.FirstOrDefault()?.DisplayName;
+            var resolvedGuid = !string.IsNullOrWhiteSpace(req.LocalGuid)
+                ? req.LocalGuid
+                : matches.FirstOrDefault()?.Local.Guid;
+
+            await ignoreService.AddIgnoreAsync(
+                req.Id,
+                req.LocalVersion,
+                req.LatestVersion,
+                resolvedName,
+                resolvedGuid,
+                token
+            );
+
+            if (pendingScanState != null)
+            {
+                foreach (var match in matches)
                 {
                     var updated = match with
                     {
@@ -447,6 +513,8 @@ public static class WebEndpoints
                     };
                     pendingScanState.UpdateMod(updated);
                 }
+
+                await SavePendingStateToCacheAsync(pendingScanState, cacheService, cmdArgs, activePath, token);
             }
             return Results.Ok(new MessageResponse($"Ignored {req.Id}"));
         }
@@ -466,21 +534,42 @@ public static class WebEndpoints
         [FromRoute] int modId,
         [FromServices] IIgnoreService ignoreService,
         [FromServices] IPendingScanState? pendingScanState = null,
+        [FromServices] IScanCacheService? cacheService = null,
+        [FromServices] IInitializationService? initService = null,
+        [FromServices] CommandLineArgs? cmdArgs = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken token = default
     )
     {
         await ignoreService.RemoveIgnoreAsync(modId, token);
+        var activePath = initService != null && cmdArgs != null ? initService.ResolveSptPath(cmdArgs.Args) : null;
         if (pendingScanState != null)
         {
-            var match = pendingScanState.Mods.FirstOrDefault(m => m.Api.ApiModId == modId);
-            if (match != null)
+            if (pendingScanState.Mods.Count == 0 && cacheService != null)
             {
+                var cached = await LoadVerifiedCacheForPathAsync(cacheService, activePath, null, token);
+                if (cached != null)
+                {
+                    HydratePendingStateFromCacheRecord(cached, pendingScanState);
+                }
+            }
+
+            var matches = pendingScanState.Mods.Where(m => m.Api.ApiModId == modId).ToList();
+            foreach (var match in matches)
+            {
+                var remaining = ignoredStore != null ? await ignoredStore.GetIgnoredUpdateAsync(match, token) : null;
                 var updated = match with
                 {
-                    Update = match.Update with { UpdateSuppressed = false, UpdateSuppressedSource = null },
+                    Update = match.Update with
+                    {
+                        UpdateSuppressed = remaining != null,
+                        UpdateSuppressedSource = remaining?.Source,
+                    },
                 };
                 pendingScanState.UpdateMod(updated);
             }
+
+            await SavePendingStateToCacheAsync(pendingScanState, cacheService, cmdArgs, activePath, token);
         }
         return Results.Ok(new MessageResponse($"Removed ignore for {modId}"));
     }
@@ -512,9 +601,13 @@ public static class WebEndpoints
             return Results.BadRequest(new ErrorResponse("Invalid request"));
         }
 
+        var path =
+            initService.ResolveSptPath(cmdArgs.Args)
+            ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
+
         if (!pendingState.TryGetConfirmation(req.LocalGuid, out var confirmation) || confirmation == null)
         {
-            var cached = await cacheService.LoadCacheAsync(token);
+            var cached = await LoadVerifiedCacheForPathAsync(cacheService, path, pendingState.SptVersion, token);
             if (cached?.Response?.Mods is { Count: > 0 })
             {
                 HydratePendingStateFromCacheRecord(cached, pendingState);
@@ -534,10 +627,6 @@ public static class WebEndpoints
         {
             return Results.NotFound(new ErrorResponse("Mod not found in state"));
         }
-
-        var path =
-            initService.ResolveSptPath(cmdArgs.Args)
-            ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
 
         var sptVer = pendingState.SptVersion;
 
@@ -618,17 +707,18 @@ public static class WebEndpoints
         [FromServices] IConfirmedMatchStore confirmedStore,
         [FromServices] IPendingScanState pendingState,
         [FromServices] IScanCacheService cacheService,
-        CancellationToken token
+        [FromServices] IInitializationService? initService = null,
+        [FromServices] CommandLineArgs? cmdArgs = null,
+        CancellationToken token = default
     )
     {
         var matches = await confirmedStore.LoadAsync(token);
+        List<ModDto>? cachedDtos = null;
         if (pendingState.Mods.Count == 0 && matches.Count > 0)
         {
-            var cached = await cacheService.LoadCacheAsync(token);
-            if (cached?.Response?.Mods is { Count: > 0 })
-            {
-                HydratePendingStateFromCacheRecord(cached, pendingState);
-            }
+            var activePath = initService != null && cmdArgs != null ? initService.ResolveSptPath(cmdArgs.Args) : null;
+            var cached = await LoadVerifiedCacheForPathAsync(cacheService, activePath, null, token);
+            cachedDtos = cached?.Response?.Mods;
         }
 
         var list = new List<ConfirmedMatchDto>(matches.Count);
@@ -637,12 +727,19 @@ public static class WebEndpoints
             var mod = pendingState.Mods.FirstOrDefault(m =>
                 string.Equals(m.Local.Guid, kvp.Key, StringComparison.OrdinalIgnoreCase)
             );
+            var dto =
+                mod == null && cachedDtos != null
+                    ? cachedDtos.FirstOrDefault(c =>
+                        !string.IsNullOrWhiteSpace(c.LocalGuid)
+                        && string.Equals(c.LocalGuid, kvp.Key, StringComparison.OrdinalIgnoreCase)
+                    )
+                    : null;
             list.Add(
                 new ConfirmedMatchDto(
                     LocalGuid: kvp.Key,
                     ApiModId: kvp.Value,
-                    LocalName: mod?.Local.LocalName,
-                    ApiName: mod?.Api.ApiName
+                    LocalName: mod?.Local.LocalName ?? dto?.LocalName,
+                    ApiName: mod?.Api.ApiName ?? dto?.Name ?? dto?.CandidateApiName
                 )
             );
         }
@@ -673,9 +770,13 @@ public static class WebEndpoints
 
         await confirmedStore.RemoveConfirmationAsync(req.LocalGuid, token);
 
+        var path =
+            initService.ResolveSptPath(cmdArgs.Args)
+            ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
+
         if (pendingState.Mods.Count == 0)
         {
-            var cached = await cacheService.LoadCacheAsync(token);
+            var cached = await LoadVerifiedCacheForPathAsync(cacheService, path, pendingState.SptVersion, token);
             if (cached?.Response?.Mods is { Count: > 0 })
             {
                 HydratePendingStateFromCacheRecord(cached, pendingState);
@@ -694,22 +795,7 @@ public static class WebEndpoints
         pendingState.RemoveConfirmation(req.LocalGuid);
         pendingState.UpdateMod(mod);
 
-        var path =
-            initService.ResolveSptPath(cmdArgs.Args)
-            ?? (cmdArgs.Args.Length > 0 ? cmdArgs.Args[0] : Environment.CurrentDirectory);
-
-        var contextForMap = new UpdateWorkflowContext
-        {
-            Args = cmdArgs.Args,
-            Mods = pendingState.Mods.ToList(),
-            PendingConfirmations = pendingState.PendingConfirmations.ToList(),
-            SptPath = path,
-            SptVersion = pendingState.SptVersion,
-            MisplacedReport = pendingState.MisplacedReport,
-        };
-
-        var scanResponse = ScanResponseMapper.Map(contextForMap);
-        await cacheService.SaveCacheAsync(new ScanCacheRecord(DateTimeOffset.UtcNow, path, scanResponse), token);
+        await SavePendingStateToCacheAsync(pendingState, cacheService, cmdArgs, path, token);
 
         return Results.Ok(mod.ToDto(pendingState.PendingConfirmations));
     }
@@ -733,10 +819,22 @@ public static class WebEndpoints
         mod = compatibleMods.Count > 0 ? compatibleMods[0] : mod;
         pendingState.UpdateMod(mod);
 
-        var installedGuids = pendingState
-            .Mods.Where(m => !string.IsNullOrWhiteSpace(m.Local.Guid))
-            .Select(m => m.Local.Guid)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var installedGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var existing in pendingState.Mods)
+        {
+            if (!string.IsNullOrWhiteSpace(existing.Local.Guid))
+            {
+                installedGuids.Add(existing.Local.Guid);
+            }
+
+            foreach (var alt in existing.Local.AlternateGuids)
+            {
+                if (!string.IsNullOrWhiteSpace(alt))
+                {
+                    installedGuids.Add(alt);
+                }
+            }
+        }
 
         var (updatedMods, _) = await dependencyService.AnalyzeDependenciesAsync(
             pendingState.Mods,

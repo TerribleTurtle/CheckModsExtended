@@ -131,7 +131,10 @@ public static class ScanResponseMapper
             CandidateApiName: confirmation?.ApiMatch.Name,
             CandidateApiAuthor: confirmation?.ApiMatch.Owner?.Name,
             CandidateApiSlug: confirmation?.ApiMatch.Slug,
-            LocalGuid: m.Local.Guid
+            LocalGuid: m.Local.Guid,
+            FilePath: m.Local.FilePath,
+            PairedComponentPath: m.Local.PairedComponentPath,
+            AlternateGuids: m.Local.AlternateGuids.Count > 0 ? m.Local.AlternateGuids : null
         );
     }
 
@@ -142,13 +145,28 @@ public static class ScanResponseMapper
             Local = new LocalModIdentity
             {
                 Guid = dto.LocalGuid ?? dto.Id?.ToString() ?? Guid.NewGuid().ToString(),
+                AlternateGuids = dto.AlternateGuids?.ToList() ?? [],
                 LocalName = dto.LocalName ?? dto.Name,
                 LocalAuthor = dto.Author,
                 LocalVersion = dto.LocalVersion,
                 IsServerMod = dto.IsServerMod,
-                FilePath = dto.LocalDirectory != null ? System.IO.Path.Combine(dto.LocalDirectory, "package.json") : "",
+                FilePath = !string.IsNullOrWhiteSpace(dto.FilePath)
+                    ? dto.FilePath
+                    : (
+                        dto.LocalDirectory != null
+                            ? (
+                                dto.IsServerMod
+                                    ? System.IO.Path.Combine(dto.LocalDirectory, "package.json")
+                                    : dto.LocalDirectory
+                            )
+                            : string.Empty
+                    ),
                 LocalSptVersion = dto.LocalSptVersion,
-                PairedComponentPath = dto.IsPaired ? "paired" : null,
+                PairedComponentPath =
+                    !string.IsNullOrWhiteSpace(dto.PairedComponentPath)
+                    && !string.Equals(dto.PairedComponentPath, "paired", StringComparison.OrdinalIgnoreCase)
+                        ? dto.PairedComponentPath
+                        : null,
             },
             Api = new ForgeApiMetadata
             {
@@ -166,6 +184,9 @@ public static class ScanResponseMapper
                 IncompatibilityReason = dto.IncompatibilityReason,
                 CompatibleVersionString = dto.CompatibleVersion,
                 BlockReason = dto.BlockReason,
+                BlockingMods = dto
+                    .BlockingMods?.Select(b => new BlockingModInfo(b.ModId, null, b.Name, null, b.Constraint, null))
+                    .ToList(),
                 IsLocalSptIncompatible =
                     status == UpdateStatus.Incompatible || !string.IsNullOrWhiteSpace(dto.IncompatibilityReason),
                 UpdateSuppressed = dto.IsIgnored,
@@ -175,12 +196,41 @@ public static class ScanResponseMapper
                 )
                     ? igSource
                     : null,
+                UpdateDependencyChanges =
+                    (dto.AddedDependencies is { Count: > 0 } || dto.RemovedDependencies is { Count: > 0 })
+                        ? new UpdateDependencyDelta(
+                            (dto.AddedDependencies ?? []).Select(MapDependencyChange).ToList(),
+                            (dto.RemovedDependencies ?? []).Select(MapDependencyChange).ToList()
+                        )
+                        : null,
             },
             Status = dto.NeedsConfirmation
                 ? ModStatus.NeedsConfirmation
-                : (Enum.TryParse<UpdateStatus>(dto.Status, out _) ? ModStatus.Verified : ModStatus.NoMatch),
+                : (
+                    dto.Id is > 0 && Enum.TryParse<UpdateStatus>(dto.Status, out _)
+                        ? ModStatus.Verified
+                        : ModStatus.NoMatch
+                ),
             IsDuplicate = dto.IsDuplicate,
             LoadWarnings = dto.LoadWarnings ?? [],
+        };
+    }
+
+    private static DependencyChange MapDependencyChange(DependencyChangeDto d)
+    {
+        return new DependencyChange
+        {
+            ModId = d.ModId,
+            Guid = string.Empty,
+            Slug = d.Slug,
+            Name = d.Name,
+            RecommendedVersion = d.RecommendedVersion,
+            InstalledVersion = d.InstalledVersion,
+            InstallState = Enum.TryParse<DependencyInstallState>(d.InstallState, out var installState)
+                ? installState
+                : DependencyInstallState.NotInstalled,
+            Conflict = d.Conflict,
+            DownloadLink = d.DownloadLink,
         };
     }
 

@@ -342,4 +342,77 @@ public class ScanResponseMapperTests
         Assert.True(domain.Update.IsLocalSptIncompatible);
         Assert.Equal(UpdateStatus.Incompatible, domain.Update.UpdateStatus);
     }
+
+    [Fact]
+    public void ToDto_and_ToDomain_roundtrip_preserves_file_path_paired_path_alternate_guids_blocking_mods_and_dependencies()
+    {
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.author.client",
+                AlternateGuids = ["com.author.server"],
+                LocalName = "DualMod",
+                FilePath = @"BepInEx\plugins\Dual\Client.dll",
+                PairedComponentPath = @"user\mods\Dual\package.json",
+                IsServerMod = false,
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiModId = 42, ApiName = "DualMod" },
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateBlocked,
+                LatestVersion = "2.0.0",
+                BlockReason = "Blocked by OtherMod",
+                BlockingMods = [new BlockingModInfo(77, "other.guid", "OtherMod", "1.0.0", "<2.0.0", null)],
+                UpdateDependencyChanges = new UpdateDependencyDelta(
+                    [
+                        new DependencyChange
+                        {
+                            ModId = 99,
+                            Guid = "dep.guid",
+                            Slug = "dep-slug",
+                            Name = "RequiredDep",
+                            RecommendedVersion = "1.2.0",
+                            InstallState = DependencyInstallState.NotInstalled,
+                            Conflict = false,
+                            DownloadLink = "https://example.com/dep.zip",
+                        },
+                    ],
+                    []
+                ),
+            },
+            Status = ModStatus.Verified,
+        };
+
+        var dto = mod.ToDto();
+        var domain = dto.ToDomain();
+
+        Assert.Equal(@"BepInEx\plugins\Dual\Client.dll", domain.Local.FilePath);
+        Assert.Equal(@"user\mods\Dual\package.json", domain.Local.PairedComponentPath);
+        Assert.Equal(["com.author.server"], domain.Local.AlternateGuids);
+        Assert.Single(domain.Update.BlockingMods!);
+        Assert.Equal(77, domain.Update.BlockingMods![0].ModId);
+        Assert.NotNull(domain.Update.UpdateDependencyChanges);
+        Assert.Single(domain.Update.UpdateDependencyChanges!.Added);
+        Assert.Equal(99, domain.Update.UpdateDependencyChanges.Added[0].ModId);
+
+        var unmatchedMod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "unmatched.guid",
+                LocalName = "UnmatchedMod",
+                FilePath = @"BepInEx\plugins\Unmatched.dll",
+                IsServerMod = false,
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Status = ModStatus.NoMatch,
+        };
+
+        var unmatchedDomain = unmatchedMod.ToDto().ToDomain();
+        Assert.Equal(ModStatus.NoMatch, unmatchedDomain.Status);
+    }
 }

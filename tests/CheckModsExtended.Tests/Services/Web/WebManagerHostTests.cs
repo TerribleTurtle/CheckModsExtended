@@ -46,4 +46,15 @@ public class WebManagerHostTests
         var cmdArgs = app.Services.GetRequiredService<CommandLineArgs>();
         Assert.Equal(new[] { "C:\\SPT" }, cmdArgs.Args);
     }
+
+    [Fact]
+    public void build_app_from_cli_strips_cli_flag_values_from_positional_spt_path()
+    {
+        var args = new[] { "-t", "server", "--fail-on", "outdated", "-f", "table", @"C:\Games\SPT", "--from-cli" };
+
+        var app = WebManagerHost.BuildApp(args);
+
+        var cmdArgs = app.Services.GetRequiredService<CommandLineArgs>();
+        Assert.Equal(new[] { @"C:\Games\SPT" }, cmdArgs.Args);
+    }
 }
