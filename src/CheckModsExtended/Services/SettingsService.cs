@@ -15,6 +15,8 @@ namespace CheckModsExtended.Services;
 /// </summary>
 public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
 {
+    private static readonly System.Threading.SemaphoreSlim _settingsLock = new(1, 1);
+
     /// <inheritdoc />
     public async Task<string> GetSettingsAsync(CancellationToken token = default)
     {
@@ -71,26 +73,13 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                 return new ApiError("JSON root must be an object");
             }
 
-            if (
-                TryGetAppDataDirectory(doc.RootElement, out var appDataDirectory)
-                && !string.IsNullOrWhiteSpace(appDataDirectory)
-            )
+            if (!TryValidateAllPathSettings(doc.RootElement, out var validationError))
             {
-                if (appDataDirectory.Contains("..") || SecurityHelper.GetSafePath(appDataDirectory) is null)
-                {
-                    return new ApiError("Invalid AppDataDirectory path");
-                }
-            }
-
-            if (TryGetLogFilePath(doc.RootElement, out var logFilePath) && !string.IsNullOrWhiteSpace(logFilePath))
-            {
-                if (logFilePath.Contains("..") || SecurityHelper.GetSafePath(logFilePath) is null)
-                {
-                    return new ApiError("Invalid LogFilePath path");
-                }
+                return new ApiError(validationError!);
             }
         }
 
+        await _settingsLock.WaitAsync(token);
         var tempPath = "appsettings.json.tmp";
         try
         {
@@ -106,12 +95,14 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
             {
                 fileSystem.DeleteFile(tempPath);
             }
+
+            _settingsLock.Release();
         }
     }
 
-    private static bool TryGetAppDataDirectory(JsonElement root, out string? appDataDirectory)
+    private static bool TryValidateAllPathSettings(JsonElement root, out string? errorMessage)
     {
-        appDataDirectory = null;
+        errorMessage = null;
 
         foreach (var prop in root.EnumerateObject())
         {
@@ -122,63 +113,91 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
             {
                 foreach (var childProp in prop.Value.EnumerateObject())
                 {
-                    if (string.Equals(childProp.Name, "AppDataDirectory", StringComparison.OrdinalIgnoreCase))
+                    if (
+                        string.Equals(childProp.Name, "AppDataDirectory", StringComparison.OrdinalIgnoreCase)
+                        && !IsSafePathJsonValue(childProp.Value, "AppDataDirectory", out errorMessage)
+                    )
                     {
-                        if (childProp.Value.ValueKind == JsonValueKind.String)
-                        {
-                            appDataDirectory = childProp.Value.GetString();
-                            return true;
-                        }
+                        return false;
                     }
                 }
             }
-            else if (string.Equals(prop.Name, "AppDataDirectory", StringComparison.OrdinalIgnoreCase))
-            {
-                if (prop.Value.ValueKind == JsonValueKind.String)
-                {
-                    appDataDirectory = prop.Value.GetString();
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private static bool TryGetLogFilePath(JsonElement root, out string? logFilePath)
-    {
-        logFilePath = null;
-
-        foreach (var prop in root.EnumerateObject())
-        {
-            if (
+            else if (
                 string.Equals(prop.Name, "LoggingOptions", StringComparison.OrdinalIgnoreCase)
                 && prop.Value.ValueKind == JsonValueKind.Object
             )
             {
                 foreach (var childProp in prop.Value.EnumerateObject())
                 {
-                    if (string.Equals(childProp.Name, "LogFilePath", StringComparison.OrdinalIgnoreCase))
+                    if (
+                        string.Equals(childProp.Name, "LogFilePath", StringComparison.OrdinalIgnoreCase)
+                        && !IsSafePathJsonValue(childProp.Value, "LogFilePath", out errorMessage)
+                    )
                     {
-                        if (childProp.Value.ValueKind == JsonValueKind.String)
-                        {
-                            logFilePath = childProp.Value.GetString();
-                            return true;
-                        }
+                        return false;
                     }
                 }
             }
-            else if (string.Equals(prop.Name, "LogFilePath", StringComparison.OrdinalIgnoreCase))
+            else if (
+                string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase)
+                && prop.Value.ValueKind == JsonValueKind.Object
+            )
             {
-                if (prop.Value.ValueKind == JsonValueKind.String)
+                foreach (var childProp in prop.Value.EnumerateObject())
                 {
-                    logFilePath = prop.Value.GetString();
-                    return true;
+                    if (
+                        string.Equals(childProp.Name, "FilePath", StringComparison.OrdinalIgnoreCase)
+                        && !IsSafePathJsonValue(childProp.Value, "IgnoredUpdateOptions.FilePath", out errorMessage)
+                    )
+                    {
+                        return false;
+                    }
+                }
+            }
+            else if (
+                string.Equals(prop.Name, "AppDataDirectory", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "AppPaths:AppDataDirectory", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "LogFilePath", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "LoggingOptions:LogFilePath", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "IgnoredUpdateOptions:FilePath", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                if (!IsSafePathJsonValue(prop.Value, prop.Name, out errorMessage))
+                {
+                    return false;
                 }
             }
         }
 
-        return false;
+        return true;
+    }
+
+    private static bool IsSafePathJsonValue(JsonElement value, string settingName, out string? errorMessage)
+    {
+        errorMessage = null;
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            return true;
+        }
+
+        var path = value.GetString();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return true;
+        }
+
+        if (
+            path.Contains("..", StringComparison.Ordinal)
+            || path.StartsWith(@"\\", StringComparison.Ordinal)
+            || path.StartsWith("//", StringComparison.Ordinal)
+            || SecurityHelper.GetSafePath(path) is null
+        )
+        {
+            errorMessage = $"Invalid {settingName} path";
+            return false;
+        }
+
+        return true;
     }
 
     /// <inheritdoc />

@@ -24,40 +24,76 @@ public sealed class DiagnosticService : IDiagnosticService
     /// <inheritdoc />
     public Task<string?> ExportLogsAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var logsDir = Path.Combine(_appPaths.AppDataDirectory, "logs");
         if (!Directory.Exists(logsDir))
         {
             return Task.FromResult<string?>(null);
         }
 
-        var zipPath = Path.Combine(
-            Directory.GetCurrentDirectory(),
-            $"spt-check-mods-logs-{DateTime.Now:yyyyMMdd-HHmmss}.zip"
-        );
+        var zipFileName = $"spt-check-mods-logs-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
+        var cwdZipPath = BuildUniqueZipPath(Directory.GetCurrentDirectory(), zipFileName);
 
-        var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
 
         try
         {
             foreach (var file in Directory.GetFiles(logsDir))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var fileName = Path.GetFileName(file);
                 var tempFile = Path.Combine(tempDir, fileName);
                 using var sourceStream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 using var destStream = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None);
                 sourceStream.CopyTo(destStream);
             }
-            ZipFile.CreateFromDirectory(tempDir, zipPath);
+
+            try
+            {
+                ZipFile.CreateFromDirectory(tempDir, cwdZipPath);
+                return Task.FromResult<string?>(cwdZipPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                var fallbackPath = BuildUniqueZipPath(Path.GetTempPath(), zipFileName);
+                ZipFile.CreateFromDirectory(tempDir, fallbackPath);
+                return Task.FromResult<string?>(fallbackPath);
+            }
         }
         finally
         {
             if (Directory.Exists(tempDir))
             {
-                Directory.Delete(tempDir, true);
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    private static string BuildUniqueZipPath(string directory, string baseFileName)
+    {
+        var candidate = Path.Combine(directory, baseFileName);
+        if (!File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(baseFileName);
+        var ext = Path.GetExtension(baseFileName);
+        for (var i = 1; i < 1000; i++)
+        {
+            var next = Path.Combine(directory, $"{stem}-{i}{ext}");
+            if (!File.Exists(next))
+            {
+                return next;
             }
         }
 
-        return Task.FromResult<string?>(zipPath);
+        return Path.Combine(directory, $"{stem}-{Guid.NewGuid():N}{ext}");
     }
 }

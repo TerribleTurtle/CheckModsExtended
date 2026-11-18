@@ -13,11 +13,34 @@ namespace CheckModsExtended.Services;
 /// </summary>
 public sealed class IgnoreService : IIgnoreService
 {
+    private static readonly SemaphoreSlim _mutationLock = new(1, 1);
     private readonly IIgnoredUpdateStore _store;
+    private readonly IScanCacheService? _scanCacheService;
+    private readonly IModSearchClient? _modSearchClient;
 
-    public IgnoreService(IIgnoredUpdateStore store)
+    /// <summary>
+    /// Initializes a new instance of the <see cref="IgnoreService"/> class.
+    /// </summary>
+    public IgnoreService(
+        IIgnoredUpdateStore store,
+        IScanCacheService? scanCacheService = null,
+        IModSearchClient? modSearchClient = null
+    )
     {
         _store = store;
+        _scanCacheService = scanCacheService;
+        _modSearchClient = modSearchClient;
+    }
+
+    /// <inheritdoc />
+    public Task<bool> AddIgnoreAsync(
+        int apiModId,
+        string localVersion,
+        string latestVersion,
+        CancellationToken cancellationToken = default
+    )
+    {
+        return AddIgnoreAsync(apiModId, localVersion, latestVersion, name: null, guid: null, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -25,46 +48,127 @@ public sealed class IgnoreService : IIgnoreService
         int apiModId,
         string localVersion,
         string latestVersion,
+        string? name,
+        string? guid = null,
         CancellationToken cancellationToken = default
     )
     {
-        var ignores = (await _store.LoadAsync(cancellationToken)).ToList();
-        var newIgnore = new IgnoredUpdate(
-            ApiModId: apiModId,
-            LocalVersion: localVersion,
-            IgnoredLatestVersion: latestVersion,
-            Source: IgnoreSource.User,
-            DismissedUtc: DateTimeOffset.UtcNow
-        );
+        await _mutationLock.WaitAsync(cancellationToken);
+        try
+        {
+            var ignores = (await _store.LoadAsync(cancellationToken)).ToList();
+            var resolvedName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+            var resolvedGuid = string.IsNullOrWhiteSpace(guid) ? null : guid.Trim();
 
-        if (
-            ignores.Any(i =>
+            if (resolvedName is null || resolvedGuid is null)
+            {
+                var prior = ignores.FirstOrDefault(i =>
+                    i.ApiModId == apiModId && (!string.IsNullOrWhiteSpace(i.Name) || !string.IsNullOrWhiteSpace(i.Guid))
+                );
+                if (prior is not null)
+                {
+                    resolvedName ??= string.IsNullOrWhiteSpace(prior.Name) ? null : prior.Name;
+                    resolvedGuid ??= string.IsNullOrWhiteSpace(prior.Guid) ? null : prior.Guid;
+                }
+            }
+
+            if ((resolvedName is null || resolvedGuid is null) && _scanCacheService is not null)
+            {
+                var cached = await _scanCacheService.LoadCacheAsync(cancellationToken);
+                var cachedMod = cached?.Response?.Mods?.FirstOrDefault(m =>
+                    m.Id == apiModId || m.CandidateApiModId == apiModId
+                );
+                if (cachedMod is not null)
+                {
+                    if (resolvedName is null && !string.IsNullOrWhiteSpace(cachedMod.Name))
+                    {
+                        resolvedName = cachedMod.Name;
+                    }
+
+                    if (resolvedGuid is null && !string.IsNullOrWhiteSpace(cachedMod.LocalGuid))
+                    {
+                        resolvedGuid = cachedMod.LocalGuid;
+                    }
+                }
+            }
+
+            if (resolvedName is null && _modSearchClient is not null)
+            {
+                var modResult = await _modSearchClient.GetModByIdAsync(apiModId, cancellationToken);
+                if (modResult.TryPickT0(out var foundMod, out _))
+                {
+                    if (!string.IsNullOrWhiteSpace(foundMod.Name))
+                    {
+                        resolvedName = foundMod.Name;
+                    }
+
+                    if (resolvedGuid is null && !string.IsNullOrWhiteSpace(foundMod.Guid))
+                    {
+                        resolvedGuid = foundMod.Guid;
+                    }
+                }
+            }
+
+            var existingIndex = ignores.FindIndex(i =>
                 i.ApiModId == apiModId
                 && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.LocalVersion, localVersion)
                 && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.IgnoredLatestVersion, latestVersion)
-            )
-        )
-        {
-            return false;
-        }
+            );
 
-        ignores.Add(newIgnore);
-        await _store.SaveAsync(ignores, cancellationToken);
-        return true;
+            if (existingIndex >= 0)
+            {
+                var existing = ignores[existingIndex];
+                var updatedName = string.IsNullOrWhiteSpace(existing.Name) ? resolvedName : existing.Name;
+                var updatedGuid = string.IsNullOrWhiteSpace(existing.Guid) ? resolvedGuid : existing.Guid;
+                if (updatedName != existing.Name || updatedGuid != existing.Guid)
+                {
+                    ignores[existingIndex] = existing with { Name = updatedName, Guid = updatedGuid };
+                    await _store.SaveAsync(ignores, cancellationToken);
+                }
+
+                return false;
+            }
+
+            var newIgnore = new IgnoredUpdate(
+                ApiModId: apiModId,
+                LocalVersion: localVersion,
+                IgnoredLatestVersion: latestVersion,
+                Name: resolvedName,
+                Guid: resolvedGuid,
+                Source: IgnoreSource.User,
+                DismissedUtc: DateTimeOffset.UtcNow
+            );
+
+            ignores.Add(newIgnore);
+            await _store.SaveAsync(ignores, cancellationToken);
+            return true;
+        }
+        finally
+        {
+            _mutationLock.Release();
+        }
     }
 
     /// <inheritdoc />
     public async Task<int> RemoveIgnoreAsync(int apiModId, CancellationToken cancellationToken = default)
     {
-        var ignores = (await _store.LoadAsync(cancellationToken)).ToList();
-        var removedCount = ignores.RemoveAll(i => i.ApiModId == apiModId);
-
-        if (removedCount > 0)
+        await _mutationLock.WaitAsync(cancellationToken);
+        try
         {
-            await _store.SaveAsync(ignores, cancellationToken);
-        }
+            var ignores = (await _store.LoadAsync(cancellationToken)).ToList();
+            var removedCount = ignores.RemoveAll(i => i.ApiModId == apiModId);
 
-        return removedCount;
+            if (removedCount > 0)
+            {
+                await _store.SaveAsync(ignores, cancellationToken);
+            }
+
+            return removedCount;
+        }
+        finally
+        {
+            _mutationLock.Release();
+        }
     }
 
     /// <inheritdoc />

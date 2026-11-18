@@ -75,7 +75,16 @@ public sealed class FakeIgnoredUpdateStore : IIgnoredUpdateStore
     public Task<int> SyncRemoteIgnoresAsync(
         IReadOnlyList<IgnoredUpdate> incoming,
         CancellationToken cancellationToken = default
-    ) => Task.FromResult(0);
+    )
+    {
+        return Task.FromResult(0);
+    }
+
+    /// <inheritdoc />
+    public void ClearCache()
+    {
+        _store.Clear();
+    }
 
     public Task<int> MergeWithoutOverwriteAsync(
         IReadOnlyList<IgnoredUpdate> incoming,

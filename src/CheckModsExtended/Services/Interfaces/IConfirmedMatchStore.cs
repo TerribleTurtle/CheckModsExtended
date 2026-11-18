@@ -32,4 +32,9 @@ public interface IConfirmedMatchStore
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>True if a confirmed match was found and removed; otherwise false.</returns>
     Task<bool> RemoveConfirmationAsync(string localGuid, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clears the in-memory confirmed matches cache so the next load reads from disk.
+    /// </summary>
+    void ClearCache();
 }

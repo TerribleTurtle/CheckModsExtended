@@ -80,11 +80,13 @@ public sealed class IgnoredUpdateStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Load_throws_on_corrupt_file()
+    public async Task LoadAsync_returns_empty_list_when_json_file_is_corrupt_or_zero_bytes()
     {
         await _fileSystem.WriteAllTextAsync(_path, "{ this is not valid json ");
+        Assert.Empty(await CreateStore().LoadAsync());
 
-        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => CreateStore().LoadAsync());
+        await _fileSystem.WriteAllTextAsync(_path, string.Empty);
+        Assert.Empty(await CreateStore().LoadAsync());
     }
 
     [Fact]
@@ -112,5 +114,37 @@ public sealed class IgnoredUpdateStoreTests : IDisposable
         await CreateStore().SaveAsync([Entry(1, "1.0.0", "1.0.1")]);
 
         Assert.False(_fileSystem.FileExists(_path + ".tmp"));
+    }
+
+    [Fact]
+    public async Task SyncRemoteIgnoresAsync_deduplicates_semantically_equivalent_user_versions()
+    {
+        var store = CreateStore();
+        await store.SaveAsync([Entry(1, "1.0.0.0", "1.0.1.0", IgnoreSource.User)]);
+
+        var added = await store.SyncRemoteIgnoresAsync([
+            Entry(1, "1.0.0", "1.0.1", IgnoreSource.Remote),
+            Entry(2, "2.0.0", "2.1.0", IgnoreSource.Remote),
+        ]);
+
+        Assert.Equal(1, added);
+        var loaded = await store.LoadAsync();
+        Assert.Equal(2, loaded.Count);
+        Assert.Single(loaded, e => e.ApiModId == 1);
+        Assert.Equal(IgnoreSource.User, loaded.Single(e => e.ApiModId == 1).Source);
+    }
+
+    [Fact]
+    public async Task ClearCache_forces_reload_from_disk_on_next_load()
+    {
+        var store = CreateStore();
+        await store.SaveAsync([Entry(1, "1.0.0", "1.0.1")]);
+        Assert.Single(await store.LoadAsync());
+
+        _fileSystem.DeleteFile(_path);
+        Assert.Single(await store.LoadAsync());
+
+        store.ClearCache();
+        Assert.Empty(await store.LoadAsync());
     }
 }

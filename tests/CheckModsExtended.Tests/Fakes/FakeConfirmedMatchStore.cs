@@ -24,4 +24,9 @@ public class FakeConfirmedMatchStore : IConfirmedMatchStore
     {
         return Task.FromResult(Matches.Remove(localGuid));
     }
+
+    public void ClearCache()
+    {
+        Matches.Clear();
+    }
 }

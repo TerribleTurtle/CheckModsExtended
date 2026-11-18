@@ -226,6 +226,25 @@ public sealed class SettingsServiceTests
         Assert.True(result.IsT0);
     }
 
+    [Fact]
+    public async Task UpdateSettingsAsync_RejectsTraversalOrUncInIgnoredFilePathFlatColonKeysAndDuplicateKeys()
+    {
+        var ignoredTraversal = "{\"IgnoredUpdateOptions\": {\"FilePath\": \"../escape.json\"}}";
+        var res1 = await _settingsService.UpdateSettingsAsync(ignoredTraversal);
+        Assert.True(res1.IsT1);
+
+        var flatColonUnc = "{\"AppPaths:AppDataDirectory\": \"\\\\\\\\evil-server\\\\share\"}";
+        var res2 = await _settingsService.UpdateSettingsAsync(flatColonUnc);
+        Assert.True(res2.IsT1);
+
+        var duplicateSecondMalicious =
+            "{\"AppPaths\": {\"AppDataDirectory\": \"C:\\\\Safe\", \"AppDataDirectory\": \"../bad\"}}";
+        var res3 = await _settingsService.UpdateSettingsAsync(duplicateSecondMalicious);
+        Assert.True(res3.IsT1);
+
+        Assert.False(_fileSystem.FileExists("appsettings.json"));
+    }
+
     private sealed class FailingMoveFileSystem(FakeFileSystem inner) : CheckModsExtended.Utils.IFileSystem
     {
         public bool FileExists(string path)

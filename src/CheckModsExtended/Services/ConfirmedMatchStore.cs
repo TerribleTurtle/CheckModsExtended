@@ -132,6 +132,20 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
         }
     }
 
+    /// <inheritdoc />
+    public void ClearCache()
+    {
+        _lock.Wait();
+        try
+        {
+            _cachedConfirmedMatches = null;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     private async Task<Dictionary<string, int>> LoadMatchesInternalAsync(CancellationToken cancellationToken)
     {
         var matches = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

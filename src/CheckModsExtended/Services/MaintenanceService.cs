@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,11 +23,86 @@ public sealed class MaintenanceService : IMaintenanceService
     /// <inheritdoc />
     public Task<bool> CleanAppDataAsync(CancellationToken cancellationToken = default)
     {
-        if (Directory.Exists(_appPaths.AppDataDirectory))
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(_appPaths.AppDataDirectory) || !Directory.Exists(_appPaths.AppDataDirectory))
         {
-            Directory.Delete(_appPaths.AppDataDirectory, true);
-            return Task.FromResult(true);
+            return Task.FromResult(false);
         }
-        return Task.FromResult(false);
+
+        foreach (var file in Directory.GetFiles(_appPaths.AppDataDirectory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            TryDeleteFile(file);
+        }
+
+        foreach (var subDir in Directory.GetDirectories(_appPaths.AppDataDirectory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var dirName = Path.GetFileName(subDir);
+            if (string.Equals(dirName, "backups", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            DeleteDirectoryBestEffort(subDir, cancellationToken);
+        }
+
+        if (Directory.GetFileSystemEntries(_appPaths.AppDataDirectory).Length == 0)
+        {
+            try
+            {
+                Directory.Delete(_appPaths.AppDataDirectory, false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best effort when directory is held open
+            }
+        }
+
+        return Task.FromResult(true);
+    }
+
+    private static void DeleteDirectoryBestEffort(string directory, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach (var file in Directory.GetFiles(directory))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                TryDeleteFile(file);
+            }
+
+            foreach (var childDir in Directory.GetDirectories(directory))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                DeleteDirectoryBestEffort(childDir, cancellationToken);
+            }
+
+            if (Directory.GetFileSystemEntries(directory).Length == 0)
+            {
+                Directory.Delete(directory, false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Tolerate locked files (such as the active Serilog log file on Windows)
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Tolerate locked files (such as the active Serilog log file on Windows)
+        }
     }
 }

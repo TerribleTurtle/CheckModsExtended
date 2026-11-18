@@ -10,6 +10,7 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace CheckModsExtended.Services;
@@ -21,13 +22,20 @@ namespace CheckModsExtended.Services;
 public sealed class IgnoredUpdateStore(
     IOptions<IgnoredUpdateOptions> options,
     IOptions<AppPaths> appPaths,
-    IFileSystem fileSystem
+    IFileSystem fileSystem,
+    ILogger<IgnoredUpdateStore>? logger = null
 ) : IIgnoredUpdateStore, IDisposable
 {
-    private readonly string _resolvedFilePath = Path.IsPathRooted(options.Value.FilePath)
-        ? options.Value.FilePath
-        : Path.Combine(appPaths.Value.AppDataDirectory, options.Value.FilePath);
+    private readonly string _resolvedFilePath = Path.IsPathRooted(
+        string.IsNullOrWhiteSpace(options.Value.FilePath) ? "ignored-updates.json" : options.Value.FilePath
+    )
+        ? (string.IsNullOrWhiteSpace(options.Value.FilePath) ? "ignored-updates.json" : options.Value.FilePath)
+        : Path.Combine(
+            appPaths.Value.AppDataDirectory,
+            string.IsNullOrWhiteSpace(options.Value.FilePath) ? "ignored-updates.json" : options.Value.FilePath
+        );
     private readonly IFileSystem _fileSystem = fileSystem;
+    private readonly ILogger<IgnoredUpdateStore> _logger = logger ?? NullLogger<IgnoredUpdateStore>.Instance;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     private List<IgnoredUpdate>? _cache;
@@ -165,8 +173,15 @@ public sealed class IgnoredUpdateStore(
             var added = 0;
             foreach (var entry in incoming)
             {
-                // Skip entries already present by key.
-                if (!keys.Add(entry.Key))
+                // Skip entries already present by key or semantic version equivalence.
+                if (
+                    !keys.Add(entry.Key)
+                    || current.Any(e =>
+                        e.ApiModId == entry.ApiModId
+                        && SemVer.AreVersionsEquivalent(e.LocalVersion, entry.LocalVersion)
+                        && SemVer.AreVersionsEquivalent(e.IgnoredLatestVersion, entry.IgnoredLatestVersion)
+                    )
+                )
                 {
                     continue;
                 }
@@ -216,7 +231,14 @@ public sealed class IgnoredUpdateStore(
             var added = 0;
             foreach (var entry in remoteList)
             {
-                if (userKeys.Contains(entry.Key))
+                if (
+                    userKeys.Contains(entry.Key)
+                    || current.Any(e =>
+                        e.ApiModId == entry.ApiModId
+                        && SemVer.AreVersionsEquivalent(e.LocalVersion, entry.LocalVersion)
+                        && SemVer.AreVersionsEquivalent(e.IgnoredLatestVersion, entry.IgnoredLatestVersion)
+                    )
+                )
                 {
                     continue;
                 }
@@ -243,25 +265,57 @@ public sealed class IgnoredUpdateStore(
         }
     }
 
+    /// <inheritdoc />
+    public void ClearCache()
+    {
+        _lock.Wait();
+        try
+        {
+            _cache = null;
+            _keys.Clear();
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     private async Task<List<IgnoredUpdate>> ReadFromDiskAsync(CancellationToken cancellationToken)
     {
-        if (!_fileSystem.FileExists(_resolvedFilePath))
+        try
         {
+            if (!_fileSystem.FileExists(_resolvedFilePath))
+            {
+                return [];
+            }
+
+            var json = await _fileSystem.ReadAllTextAsync(_resolvedFilePath, cancellationToken);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return [];
+            }
+
+            var file = JsonSerializer.Deserialize(
+                json,
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.IgnoredUpdatesFile
+            );
+            if (file?.Ignored is null)
+            {
+                return [];
+            }
+
+            // Keep only well-formed entries.
+            return file.Ignored.Where(e => e.IsWellFormed).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Could not read ignored updates file at {Path}; treating as empty",
+                _resolvedFilePath
+            );
             return [];
         }
-
-        var json = await _fileSystem.ReadAllTextAsync(_resolvedFilePath, cancellationToken);
-        var file = JsonSerializer.Deserialize(
-            json,
-            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.IgnoredUpdatesFile
-        );
-        if (file?.Ignored is null)
-        {
-            return [];
-        }
-
-        // Keep only well-formed entries.
-        return file.Ignored.Where(e => e.IsWellFormed).ToList();
     }
 
     private async Task WriteToDiskAsync(List<IgnoredUpdate> entries, CancellationToken cancellationToken)

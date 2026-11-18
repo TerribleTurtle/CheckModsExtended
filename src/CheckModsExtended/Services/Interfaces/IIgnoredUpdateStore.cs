@@ -51,4 +51,9 @@ public interface IIgnoredUpdateStore
         IReadOnlyList<IgnoredUpdate> remoteList,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Clears the in-memory ignored updates cache so the next load reads from disk.
+    /// </summary>
+    void ClearCache();
 }

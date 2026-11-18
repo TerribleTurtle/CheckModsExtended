@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
@@ -18,7 +19,8 @@ public sealed class MaybeFetchRemoteIgnoresStep(
     IModCheckReporter reporter,
     ILogger<MaybeFetchRemoteIgnoresStep> logger,
     IOptions<IgnoredUpdateOptions> options,
-    ISettingsService settingsService
+    ISettingsService settingsService,
+    RuntimeConfig? runtimeConfig = null
 ) : IWorkflowStep
 {
     /// <inheritdoc />
@@ -26,23 +28,30 @@ public sealed class MaybeFetchRemoteIgnoresStep(
     {
         logger.LogDebug("Offering remote ignore list refresh");
 
-        if (Console.IsInputRedirected || !remoteIgnoreFileClient.IsConfigured)
+        if (!remoteIgnoreFileClient.IsConfigured)
         {
             return;
         }
 
-        if (options.Value.UseCommunityList == false)
+        var useCommunityList = await ResolveUseCommunityListAsync(cancellationToken);
+
+        if (useCommunityList == false)
         {
             return;
         }
 
-        if (options.Value.UseCommunityList == true)
+        if (useCommunityList == true)
         {
             var remoteSilent = await remoteIgnoreFileClient.FetchAsync(cancellationToken);
             if (remoteSilent is not null)
             {
                 await ignoredUpdateStore.SyncRemoteIgnoresAsync(remoteSilent, cancellationToken);
             }
+            return;
+        }
+
+        if (Console.IsInputRedirected || runtimeConfig?.IsHeadless == true || !reporter.IsInteractive)
+        {
             return;
         }
 
@@ -71,5 +80,64 @@ public sealed class MaybeFetchRemoteIgnoresStep(
 
         reporter.Blank();
         reporter.Rule();
+    }
+
+    private async Task<bool?> ResolveUseCommunityListAsync(CancellationToken cancellationToken)
+    {
+        var liveValue = await TryReadLiveUseCommunityListAsync(cancellationToken);
+        return liveValue ?? options.Value.UseCommunityList;
+    }
+
+    private async Task<bool?> TryReadLiveUseCommunityListAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var rawJson = await settingsService.GetSettingsAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(rawJson))
+            {
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(
+                rawJson,
+                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
+            );
+
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (
+                    string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase)
+                    && prop.Value.ValueKind == JsonValueKind.Object
+                )
+                {
+                    foreach (var child in prop.Value.EnumerateObject())
+                    {
+                        if (string.Equals(child.Name, "UseCommunityList", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (child.Value.ValueKind == JsonValueKind.True)
+                            {
+                                return true;
+                            }
+
+                            if (child.Value.ValueKind == JsonValueKind.False)
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Fall back to IOptions when persisted settings JSON is malformed
+        }
+
+        return null;
     }
 }

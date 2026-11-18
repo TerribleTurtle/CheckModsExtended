@@ -106,4 +106,64 @@ public class IgnoreServiceTests
         Assert.Single(result);
         Assert.Equal(123, result[0].ApiModId);
     }
+
+    [Fact]
+    public async Task AddIgnoreAsync_resolves_mod_name_from_explicit_arg_or_scan_cache_or_mod_search_client()
+    {
+        var store = new FakeIgnoredUpdateStore();
+        var cache = new FakeScanCacheService();
+        await cache.SaveCacheAsync(
+            new ScanCacheRecord(
+                DateTimeOffset.UtcNow,
+                @"C:\SPT",
+                new CheckModsExtended.Services.Web.ScanResponse(
+                    [
+                        new CheckModsExtended.Services.Web.ModDto(
+                            Id: 200,
+                            Name: "Cached Mod Name",
+                            LocalName: "cachedmod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            LocalGuid: "com.author.cachedmod"
+                        ),
+                    ],
+                    null,
+                    "3.11.0"
+                )
+            )
+        );
+        var searchClient = new FakeModSearchClient
+        {
+            OnGetModById = id => new ModSearchResult(
+                Id: id,
+                HubId: null,
+                Name: "API Resolved Mod",
+                Slug: "api-resolved-mod",
+                Teaser: null,
+                Thumbnail: null,
+                Downloads: 0,
+                SourceCodeLinks: null,
+                DetailUrl: null,
+                Owner: null,
+                Versions: null,
+                Guid: "com.author.apimod"
+            ),
+        };
+        var service = new IgnoreService(store, cache, searchClient);
+
+        Assert.True(await service.AddIgnoreAsync(100, "1.0.0", "1.1.0", "Explicit Mod Name", "com.author.explicit"));
+        Assert.True(await service.AddIgnoreAsync(200, "1.0.0", "2.0.0"));
+        Assert.True(await service.AddIgnoreAsync(300, "1.0.0", "3.0.0"));
+
+        var ignores = await store.LoadAsync();
+        Assert.Equal("Explicit Mod Name", ignores.Single(i => i.ApiModId == 100).Name);
+        Assert.Equal("Cached Mod Name", ignores.Single(i => i.ApiModId == 200).Name);
+        Assert.Equal("com.author.cachedmod", ignores.Single(i => i.ApiModId == 200).Guid);
+        Assert.Equal("API Resolved Mod", ignores.Single(i => i.ApiModId == 300).Name);
+    }
 }

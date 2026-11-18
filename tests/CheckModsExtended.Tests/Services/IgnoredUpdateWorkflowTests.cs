@@ -363,4 +363,15 @@ public sealed class IgnoredUpdateWorkflowTests
 
         Assert.Empty(reportable);
     }
+
+    [Fact]
+    public void Selectreportableentries_excludes_entries_matching_community_list_semantically()
+    {
+        var chosen = new List<IgnoredUpdate> { Entry(1, local: "1.0.0.0", latest: "v1.0.1") };
+        var community = new List<IgnoredUpdate> { Entry(1, local: "1.0.0", latest: "1.0.1") };
+
+        var reportable = IgnoredUpdateWorkflow.SelectReportableEntries(chosen, community);
+
+        Assert.Empty(reportable);
+    }
 }

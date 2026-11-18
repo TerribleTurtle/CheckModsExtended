@@ -192,7 +192,16 @@ public sealed class IgnoredUpdateWorkflow(
     )
     {
         var communityKeys = community.Select(e => e.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return chosen.Where(e => !communityKeys.Contains(e.Key)).ToList();
+        return chosen
+            .Where(e =>
+                !communityKeys.Contains(e.Key)
+                && !community.Any(c =>
+                    c.ApiModId == e.ApiModId
+                    && SemVer.AreVersionsEquivalent(c.LocalVersion, e.LocalVersion)
+                    && SemVer.AreVersionsEquivalent(c.IgnoredLatestVersion, e.IgnoredLatestVersion)
+                )
+            )
+            .ToList();
     }
 
     /// <summary>
