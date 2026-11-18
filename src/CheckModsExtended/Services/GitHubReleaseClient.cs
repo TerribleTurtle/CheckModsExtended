@@ -6,7 +6,9 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
+using Polly.Timeout;
 
 namespace CheckModsExtended.Services;
 
@@ -24,7 +26,18 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
         [property: JsonPropertyName("browser_download_url")] string? BrowserDownloadUrl
     );
 
-    public async Task<string?> TryGetLatestReleaseAssetUrlAsync(string sourceCodeUrl, CancellationToken token = default)
+    /// <inheritdoc />
+    public Task<string?> TryGetLatestReleaseAssetUrlAsync(string sourceCodeUrl, CancellationToken token = default)
+    {
+        return TryGetLatestReleaseAssetUrlAsync(sourceCodeUrl, null, token);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> TryGetLatestReleaseAssetUrlAsync(
+        string sourceCodeUrl,
+        string? expectedVersion,
+        CancellationToken token = default
+    )
     {
         if (string.IsNullOrWhiteSpace(sourceCodeUrl))
         {
@@ -45,21 +58,22 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
             return null;
         }
 
-        var owner = segments[1].Trim('/');
-        var repo = segments[2].Trim('/');
+        var owner = Uri.UnescapeDataString(segments[1].Trim('/'));
+        var repo = Uri.UnescapeDataString(segments[2].Trim('/'));
 
         if (repo.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
         {
             repo = repo.Substring(0, repo.Length - 4);
         }
 
-        var apiUrl = $"https://api.github.com/repos/{owner}/{repo}/releases/latest";
+        var apiUrl =
+            $"https://api.github.com/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}/releases/latest";
 
         try
         {
             logger.LogDebug("Querying GitHub API for latest release of {Owner}/{Repo}", owner, repo);
 
-            var response = await httpClient.GetAsync(apiUrl, token);
+            using var response = await httpClient.GetAsync(apiUrl, token);
 
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
@@ -82,6 +96,20 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
                 return null;
             }
 
+            if (
+                !string.IsNullOrWhiteSpace(expectedVersion)
+                && !SemVer.AreVersionsEquivalent(release.TagName, expectedVersion)
+            )
+            {
+                logger.LogDebug(
+                    "Latest GitHub release tag {TagName} does not match expected version {ExpectedVersion} for {Repo}",
+                    release.TagName,
+                    expectedVersion,
+                    repo
+                );
+                return null;
+            }
+
             // Find an asset that looks like an archive
             var asset = release.Assets.FirstOrDefault(a =>
                 !string.IsNullOrWhiteSpace(a.Name)
@@ -93,6 +121,15 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
             );
 
             return asset?.BrowserDownloadUrl;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutRejectedException)
+        {
+            logger.LogDebug(ex, "Request timed out fetching GitHub release asset for {Repo}", repo);
+            return null;
         }
         catch (HttpRequestException ex)
         {
@@ -106,19 +143,21 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
         }
     }
 
+    /// <inheritdoc />
     public async Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(
         string owner,
         string repo,
         CancellationToken token = default
     )
     {
-        var apiUrl = $"https://api.github.com/repos/{owner}/{repo}/releases/latest";
+        var apiUrl =
+            $"https://api.github.com/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}/releases/latest";
 
         try
         {
             logger.LogDebug("Querying GitHub API for latest release of {Owner}/{Repo}", owner, repo);
 
-            var response = await httpClient.GetAsync(apiUrl, token);
+            using var response = await httpClient.GetAsync(apiUrl, token);
 
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
@@ -142,8 +181,17 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
                 return (null, null);
             }
 
-            var version = release.TagName?.TrimStart('v');
+            var version = release.TagName?.TrimStart('v', 'V');
             return (version, release.HtmlUrl);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutRejectedException)
+        {
+            logger.LogDebug(ex, "Request timed out fetching GitHub release version for {Repo}", repo);
+            return (null, null);
         }
         catch (HttpRequestException ex)
         {

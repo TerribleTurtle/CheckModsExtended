@@ -18,6 +18,20 @@ public interface IGitHubReleaseClient
     Task<string?> TryGetLatestReleaseAssetUrlAsync(string sourceCodeUrl, CancellationToken token = default);
 
     /// <summary>
+    /// Attempts to fetch the direct download URL for a release asset (e.g., .zip) from the latest GitHub release,
+    /// returning null if the release tag does not match <paramref name="expectedVersion"/> (when supplied).
+    /// </summary>
+    /// <param name="sourceCodeUrl">The source code URL to parse the repository from.</param>
+    /// <param name="expectedVersion">Optional expected release version tag to match against the latest GitHub release.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The direct asset download URL, or null.</returns>
+    Task<string?> TryGetLatestReleaseAssetUrlAsync(
+        string sourceCodeUrl,
+        string? expectedVersion,
+        CancellationToken token = default
+    );
+
+    /// <summary>
     /// Attempts to fetch the latest release version and its URL from a GitHub repository.
     /// </summary>
     /// <param name="owner">The repository owner.</param>

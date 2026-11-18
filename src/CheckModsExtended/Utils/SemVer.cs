@@ -26,6 +26,48 @@ public static class SemVer
     }
 
     /// <summary>
+    /// Compares two version strings numerically, handling leading <c>v</c> prefixes, 2-part versions, and
+    /// 4-part System.Version strings (preserving the fourth revision segment when three-part comparison ties).
+    /// </summary>
+    /// <param name="a">The first version string.</param>
+    /// <param name="b">The second version string.</param>
+    /// <returns>
+    /// A negative integer if <paramref name="a"/> is older than <paramref name="b"/>, zero if equivalent,
+    /// or a positive integer if <paramref name="a"/> is newer than <paramref name="b"/>.
+    /// </returns>
+    public static int CompareVersions(string? a, string? b)
+    {
+        if (AreVersionsEquivalent(a, b))
+        {
+            return 0;
+        }
+
+        var parsedCmp = a.ParseOrDefault().CompareTo(b.ParseOrDefault());
+        if (parsedCmp != 0)
+        {
+            return parsedCmp;
+        }
+
+        if (!string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b))
+        {
+            var aClean = a.Trim().TrimStart('v', 'V');
+            var bClean = b.Trim().TrimStart('v', 'V');
+
+            if (
+                !aClean.Contains('-', StringComparison.Ordinal)
+                && !bClean.Contains('-', StringComparison.Ordinal)
+                && System.Version.TryParse(aClean, out var va)
+                && System.Version.TryParse(bClean, out var vb)
+            )
+            {
+                return NormalizeSystemVersion(va).CompareTo(NormalizeSystemVersion(vb));
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
     /// Determines whether <paramref name="version"/> satisfies the given SPT version constraint (a semver range).
     /// If the version is a pre-release and is not satisfied by the range directly, it is re-evaluated using its release version (major.minor.patch).
     /// Returns false when the constraint is missing or cannot be parsed.

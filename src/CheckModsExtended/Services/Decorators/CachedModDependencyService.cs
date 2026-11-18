@@ -28,8 +28,14 @@ public sealed class CachedModDependencyService(
         CancellationToken cancellationToken = default
     )
     {
-        // Sort items for deterministic cache key
-        var modKey = string.Join(",", mods.Select(m => $"{m.Local.Guid}_{m.Local.LocalVersion}").OrderBy(x => x));
+        // Sort items for deterministic cache key (include match/update/suppression state so confirmations invalidate)
+        var modKey = string.Join(
+            ",",
+            mods.Select(m =>
+                    $"{m.Local.Guid}_{m.Local.LocalVersion}_{m.Api.ApiModId}_{m.Status}_{m.Update.UpdateStatus}_{m.Update.CompatibleVersionString ?? m.Update.LatestVersion}_{m.Update.UpdateSuppressed}"
+                )
+                .OrderBy(x => x)
+        );
         var installedKey = string.Join(",", installedModGuids.OrderBy(x => x));
         var key = $"ModDeps_{modKey}_{installedKey}_{sptVersion}";
 
@@ -52,7 +58,10 @@ public sealed class CachedModDependencyService(
             cancellationToken
         );
 
-        cache.Set(key, result, _cacheEntryOptions);
+        if (!result.Result.HadApiError)
+        {
+            cache.Set(key, result, _cacheEntryOptions);
+        }
 
         return result;
     }

@@ -363,4 +363,20 @@ public sealed class ModUpdateMethodsTests
         Assert.Equal("1.2.0", mod.Update.LatestVersion);
         Assert.Equal("https://download/1.2.0", mod.Update.DownloadLink);
     }
+
+    [Fact]
+    public void Withsafetoupdate_marks_four_part_higher_revision_as_newer_installed()
+    {
+        var mod = NewMod(version: "1.0.4.1");
+        var update = new SafeToUpdateMod(
+            CurrentVersion: UpdateVersion("1.0.4"),
+            RecommendedVersion: UpdateVersion("1.0.4", "https://download/1.0.4"),
+            UpdateReason: "newer_version_available"
+        );
+
+        mod = mod.WithSafeToUpdate(update);
+
+        Assert.Equal(UpdateStatus.NewerInstalled, mod.Update.UpdateStatus);
+        Assert.Equal("1.0.4", mod.Update.LatestVersion);
+    }
 }

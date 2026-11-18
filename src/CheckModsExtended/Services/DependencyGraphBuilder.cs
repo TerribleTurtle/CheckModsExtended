@@ -352,6 +352,6 @@ public static class DependencyGraphBuilder
     /// <returns>True if the current version is older than the recommended version; otherwise, false.</returns>
     private static bool IsVersionOlder(string? currentVersion, string? recommendedVersion)
     {
-        return currentVersion.ParseOrDefault() < recommendedVersion.ParseOrDefault();
+        return SemVer.CompareVersions(currentVersion, recommendedVersion) < 0;
     }
 }

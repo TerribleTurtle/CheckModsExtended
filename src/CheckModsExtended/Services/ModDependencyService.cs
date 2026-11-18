@@ -37,11 +37,25 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
         }
         logger.LogDebug("Analyzing dependencies for {ModCount} matched mods", matchedMods.Count);
 
-        // Build lookup maps for finding installed mods
-        var modByGuid = modList
-            .Where(m => !string.IsNullOrWhiteSpace(m.Local.Guid))
-            .GroupBy(m => m.Local.Guid, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        // Build lookup maps for finding installed mods (include both primary and alternate GUIDs)
+        var modByGuid = new Dictionary<string, Mod>(StringComparer.OrdinalIgnoreCase);
+        foreach (var mod in modList)
+        {
+            if (!string.IsNullOrWhiteSpace(mod.Local.Guid))
+            {
+                modByGuid.TryAdd(mod.Local.Guid, mod);
+            }
+        }
+        foreach (var mod in modList)
+        {
+            foreach (var altGuid in mod.Local.AlternateGuids)
+            {
+                if (!string.IsNullOrWhiteSpace(altGuid))
+                {
+                    modByGuid.TryAdd(altGuid, mod);
+                }
+            }
+        }
 
         var modById = matchedMods
             .Where(m => m.Api.ApiModId.HasValue)
@@ -62,14 +76,14 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
             .Select(g => g.First())
             .ToList();
 
-        // Mods with an available update get a second dependency fetch at the proposed version. Dedupe by API mod ID
+        // Mods eligible for an update get a second dependency fetch at the proposed version. Dedupe by API mod ID
         // (paired server/client components share an ID).
         var updatableGroups = modList
             .Where(m =>
                 m.IsMatched
                 && m.Api.ApiModId.HasValue
-                && m.Update.UpdateStatus == UpdateStatus.UpdateAvailable
-                && !string.IsNullOrWhiteSpace(m.Update.LatestVersion)
+                && m.IsEligibleForInstall()
+                && !string.IsNullOrWhiteSpace(m.Update.CompatibleVersionString ?? m.Update.LatestVersion)
             )
             .GroupBy(m => m.Api.ApiModId!.Value)
             .ToList();
@@ -96,6 +110,11 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
                 sptVersion,
                 cancellationToken
             );
+
+            if (depsResult.Value is ApiError)
+            {
+                result.HadApiError = true;
+            }
 
             var depsByModVersion = depsResult.Match(
                 dependencies => dependencies,
@@ -131,7 +150,10 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
                 .Select(group =>
                 {
                     var modId = group.Key;
-                    var targetVersion = SemVer.NormalizeForApiQuery(group.First().Update.LatestVersion!);
+                    var first = group.First();
+                    var targetVersion = SemVer.NormalizeForApiQuery(
+                        first.Update.CompatibleVersionString ?? first.Update.LatestVersion!
+                    );
                     return (
                         Group: group,
                         ModId: modId,
@@ -146,6 +168,11 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
                 sptVersion,
                 cancellationToken
             );
+
+            if (targetResult.Value is ApiError)
+            {
+                result.HadApiError = true;
+            }
 
             var targetDepsByModVersion = targetResult.Match(
                 dependencies => (Dictionary<string, List<ModDependency>>?)dependencies,

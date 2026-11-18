@@ -63,7 +63,7 @@ public static class ModExtensions
         }
         else if (
             !string.IsNullOrWhiteSpace(recommendedVersion)
-            && mod.Local.LocalVersion.ParseOrDefault() > recommendedVersion.ParseOrDefault()
+            && SemVer.CompareVersions(mod.Local.LocalVersion, recommendedVersion) > 0
         )
         {
             status = UpdateStatus.NewerInstalled;
@@ -197,5 +197,34 @@ public static class ModExtensions
     public static Mod WithUpdateDependencyChanges(this Mod mod, UpdateDependencyDelta delta)
     {
         return mod with { Update = mod.Update with { UpdateDependencyChanges = delta } };
+    }
+
+    /// <summary>
+    /// Determines whether the mod is eligible for automatic update installation.
+    /// </summary>
+    /// <param name="mod">The mod to evaluate.</param>
+    /// <returns>
+    /// <c>true</c> if the mod is not suppressed or blocked and either has <see cref="UpdateStatus.UpdateAvailable"/>
+    /// or has <see cref="UpdateStatus.Incompatible"/> with both a compatible version and download link; otherwise <c>false</c>.
+    /// </returns>
+    public static bool IsEligibleForInstall(this Mod mod)
+    {
+        if (
+            mod.Update.UpdateSuppressed
+            || !string.IsNullOrWhiteSpace(mod.Update.BlockReason)
+            || mod.Update.BlockingMods is { Count: > 0 }
+        )
+        {
+            return false;
+        }
+
+        if (mod.Update.UpdateStatus == UpdateStatus.UpdateAvailable)
+        {
+            return true;
+        }
+
+        return mod.Update.UpdateStatus == UpdateStatus.Incompatible
+            && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
+            && !string.IsNullOrWhiteSpace(mod.Update.DownloadLink);
     }
 }

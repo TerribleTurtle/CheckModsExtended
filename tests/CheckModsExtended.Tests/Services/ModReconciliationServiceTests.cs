@@ -86,4 +86,20 @@ public sealed class ModReconciliationServiceTests
         Assert.Single(result.UnmatchedClientMods);
         Assert.Equal(2, result.Mods.Count);
     }
+
+    [Fact]
+    public void ReconcileMods_preserves_counterpart_guid_in_selected_mod_alternate_guids()
+    {
+        var serverMod = ModFixture.CreateServerMod("com.author.server", name: "CoolMod-Server", version: "1.0.0");
+        var clientMod = ModFixture.CreateClientMod("com.author.client", name: "CoolMod-Client", version: "1.0.0");
+        clientMod = clientMod with { Local = clientMod.Local with { AlternateGuids = ["com.author.companion"] } };
+
+        var result = _service.ReconcileMods([serverMod], [clientMod]);
+
+        var pair = Assert.Single(result.ReconciledPairs);
+        Assert.Equal("com.author.server", pair.SelectedMod.Local.Guid);
+        Assert.Contains("com.author.client", pair.SelectedMod.Local.AlternateGuids);
+        Assert.Contains("com.author.companion", pair.SelectedMod.Local.AlternateGuids);
+        Assert.DoesNotContain("com.author.server", pair.SelectedMod.Local.AlternateGuids);
+    }
 }

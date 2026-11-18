@@ -92,7 +92,27 @@ public sealed class ScanAndReconcileModsStep(
             var newPairs = result.ReconciledPairs.ToList();
             foreach (var updatedPair in updatedPairs)
             {
-                var idx = newPairs.FindIndex(p => p.SelectedMod.Local.Guid == updatedPair.SelectedMod.Local.Guid);
+                var idx = newPairs.FindIndex(p =>
+                    (
+                        !string.IsNullOrWhiteSpace(p.ServerMod?.Local.FilePath)
+                        && !string.IsNullOrWhiteSpace(p.ClientMod?.Local.FilePath)
+                        && string.Equals(
+                            p.ServerMod.Local.FilePath,
+                            updatedPair.ServerMod?.Local.FilePath,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                        && string.Equals(
+                            p.ClientMod.Local.FilePath,
+                            updatedPair.ClientMod?.Local.FilePath,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    || string.Equals(
+                        p.SelectedMod.Local.Guid,
+                        updatedPair.SelectedMod.Local.Guid,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                );
                 if (idx >= 0)
                 {
                     newPairs[idx] = updatedPair;

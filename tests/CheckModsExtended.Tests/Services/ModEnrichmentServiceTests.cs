@@ -637,4 +637,103 @@ public sealed class ModEnrichmentServiceTests
         Assert.Equal("https://download/2.0.0", result.Update.DownloadLink);
         Assert.Contains("requires SPT ~3.8.0", result.Update.IncompatibilityReason);
     }
+
+    [Fact]
+    public async Task Enrichallwithversiondata_does_not_attach_github_asset_when_release_tag_mismatches_target_version()
+    {
+        var mod = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "com.test.mod",
+                FilePath = "test.dll",
+                IsServerMod = true,
+                LocalName = "Test Mod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+                Url = "https://github.com/author/testmod",
+            },
+        }.WithApiMatch(
+            new ModSearchResult(
+                123,
+                null,
+                "Test Mod",
+                "test-mod",
+                null,
+                null,
+                0,
+                null,
+                null,
+                null,
+                [new ModVersion(1, null, "1.5.0", null, null, "~3.9.0", null, 0, null, null, null)]
+            )
+        );
+
+        _forgeApiService.OnGetModUpdates = () =>
+            new ModUpdatesData(
+                SafeToUpdate:
+                [
+                    new SafeToUpdateMod(
+                        new ModUpdateVersion(1, 123, null, null, null, "1.0.0", null, null),
+                        new ModUpdateVersion(2, 123, null, null, null, "1.5.0", null, null),
+                        null
+                    ),
+                ],
+                Blocked: null,
+                UpToDate: null,
+                Incompatible: null
+            );
+
+        string? requestedExpectedVersion = null;
+        _gitHubClient.OnTryGetLatestReleaseAssetUrlAsyncWithVersion = (_, expectedVersion) =>
+        {
+            requestedExpectedVersion = expectedVersion;
+            return expectedVersion == "2.0.0"
+                ? "https://github.com/author/testmod/releases/download/v2.0.0/mod.zip"
+                : null;
+        };
+
+        var result = (await _service.EnrichAllWithVersionDataAsync([mod], _sptVersion))[0];
+
+        Assert.Equal("1.5.0", requestedExpectedVersion);
+        Assert.Null(result.Update.DownloadLink);
+    }
+
+    [Fact]
+    public void Resolveincompatiblelink_does_not_fall_back_to_unrelated_api_version_link()
+    {
+        var resolver = new CheckModsExtended.Services.ModLinkResolverService();
+        var mod = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "com.test.mod",
+                FilePath = "test.dll",
+                IsServerMod = true,
+                LocalName = "Test Mod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+        }.WithApiMatch(
+            new ModSearchResult(
+                123,
+                null,
+                "Test Mod",
+                "test-mod",
+                null,
+                null,
+                0,
+                null,
+                null,
+                null,
+                [new ModVersion(1, null, "2.0.0", null, "https://download/2.0.0", "~4.0.0", null, 0, null, null, null)]
+            )
+        );
+
+        var incompatible = new IncompatibleMod(null, 123, "com.test.mod", "Test Mod", "1.0.0", "no_version", null);
+
+        var link = resolver.ResolveIncompatibleLink(mod, incompatible);
+
+        Assert.Null(link);
+    }
 }

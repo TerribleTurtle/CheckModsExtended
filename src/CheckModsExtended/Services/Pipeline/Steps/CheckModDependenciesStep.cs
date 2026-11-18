@@ -31,8 +31,8 @@ public sealed class CheckModDependenciesStep(
         reporter.Blank();
 
         var installedGuids = context
-            .Mods.Where(m => !string.IsNullOrWhiteSpace(m.Local.Guid))
-            .Select(m => m.Local.Guid)
+            .Mods.SelectMany(m => new[] { m.Local.Guid }.Concat(m.Local.AlternateGuids))
+            .Where(g => !string.IsNullOrWhiteSpace(g))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var matchedCount = context.Mods.Count(m => m.IsMatched && m.Api.ApiModId.HasValue);
@@ -41,8 +41,8 @@ public sealed class CheckModDependenciesStep(
             .Mods.Where(m =>
                 m.IsMatched
                 && m.Api.ApiModId.HasValue
-                && m.Update.UpdateStatus == UpdateStatus.UpdateAvailable
-                && !string.IsNullOrWhiteSpace(m.Update.LatestVersion)
+                && m.IsEligibleForInstall()
+                && !string.IsNullOrWhiteSpace(m.Update.CompatibleVersionString ?? m.Update.LatestVersion)
             )
             .Select(m => m.Api.ApiModId!.Value)
             .Distinct()

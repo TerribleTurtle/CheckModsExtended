@@ -1,8 +1,10 @@
 using CheckModsExtended.Models;
 using CheckModsExtended.Services;
+using CheckModsExtended.Services.Decorators;
 using CheckModsExtended.Tests.Fakes;
 using CheckModsExtended.Tests.Fixtures;
 using CheckModsExtended.Utils;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CheckModsExtended.Tests.Services;
@@ -507,5 +509,79 @@ public sealed class ModDependencyServiceTests
                 Assert.Single(m.Update.UpdateDependencyChanges!.Added);
             }
         );
+    }
+
+    [Fact]
+    public async Task Analyzedependencies_recognizes_alternate_guids_as_installed_and_skips_suppressed_deltas()
+    {
+        var main = UpdatableMod("com.author.main", "Main", 100, "2.0.0").WithUpdateSuppressed(true, IgnoreSource.User);
+        var providerMod = MatchedMod("com.author.server", "Server", 200);
+        providerMod = providerMod with
+        {
+            Local = providerMod.Local with { AlternateGuids = ["com.author.client.dep"] },
+        };
+        var normalDepTarget = MatchedMod("com.author.other", "Other", 300);
+
+        var api = new FakeModUpdateClient
+        {
+            OnGetModDependenciesVersioned = key =>
+                key switch
+                {
+                    ("300", "1.0.0") => new List<ModDependency>
+                    {
+                        Dep("com.author.client.dep", "ClientDep", id: 201, version: "1.0.0"),
+                    },
+                    ("100", "2.0.0") => new List<ModDependency>
+                    {
+                        Dep("com.author.missing", "MissingDep", id: 999, version: "1.0.0"),
+                    },
+                    _ => new List<ModDependency>(),
+                },
+        };
+
+        var result = await CreateService(api)
+            .AnalyzeDependenciesAsync([main, providerMod, normalDepTarget], new HashSet<string>());
+
+        Assert.Empty(result.Result.MissingDependencies);
+        var updatedMain = result.UpdatedMods.First(m => m.Local.Guid == "com.author.main");
+        Assert.Null(updatedMain.Update.UpdateDependencyChanges);
+    }
+
+    [Fact]
+    public async Task CachedModDependencyService_does_not_hit_stale_cache_after_confirmation_or_cache_api_errors()
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var returnError = true;
+        var api = new FakeModUpdateClient
+        {
+            OnGetModDependencies = _ =>
+                returnError
+                    ? new ApiError("Transient failure")
+                    : new List<ModDependency> { Dep("com.dep.required", "RequiredDep", id: 505, version: "1.0.0") },
+        };
+        var inner = CreateService(api);
+        var sut = new CachedModDependencyService(inner, cache, NullLogger<CachedModDependencyService>.Instance);
+
+        var unconfirmed = UnmatchedMod("com.author.mod", "Mod") with
+        {
+            Status = ModStatus.NeedsConfirmation,
+            Api = new ForgeApiMetadata { ApiModId = 100, ApiName = "Mod" },
+        };
+        var confirmed = unconfirmed with { Status = ModStatus.Verified };
+
+        // 1. Pre-confirmation run caches empty graph for NeedsConfirmation
+        var preConfirm = await sut.AnalyzeDependenciesAsync([unconfirmed], new HashSet<string>());
+        Assert.Empty(preConfirm.Result.MissingDependencies);
+
+        // 2. Confirming mod changes Status to Verified -> must miss cache, hit API error, and NOT cache the error
+        var errorRun = await sut.AnalyzeDependenciesAsync([confirmed], new HashSet<string>());
+        Assert.True(errorRun.Result.HadApiError);
+        Assert.Empty(errorRun.Result.MissingDependencies);
+
+        // 3. Recovery run with same confirmed mod -> must hit API again and surface the dependency
+        returnError = false;
+        var recoveredRun = await sut.AnalyzeDependenciesAsync([confirmed], new HashSet<string>());
+        Assert.False(recoveredRun.Result.HadApiError);
+        Assert.Single(recoveredRun.Result.MissingDependencies);
     }
 }

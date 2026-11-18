@@ -67,6 +67,32 @@ public static class HttpServiceCollectionExtensions
             }
         );
 
+        // Register pacer outside the standard resilience handler so rate-limit waits/cooldowns
+        // occur before each 30s AttemptTimeout starts ticking.
+        httpClientBuilder.AddResilienceHandler(
+            "pacer",
+            (builder, context) =>
+            {
+                var rateLimiter = context.ServiceProvider.GetRequiredService<TokenBucketRateLimiter>();
+                var rateLimitGate = context.ServiceProvider.GetService<IForgeRateLimitGate>();
+
+                builder.AddRateLimiter(
+                    new Polly.RateLimiting.RateLimiterStrategyOptions
+                    {
+                        RateLimiter = async args =>
+                        {
+                            if (rateLimitGate is not null)
+                            {
+                                await rateLimitGate.WaitIfCoolingDownAsync(args.Context.CancellationToken);
+                            }
+
+                            return await rateLimiter.AcquireAsync(1, args.Context.CancellationToken);
+                        },
+                    }
+                );
+            }
+        );
+
         httpClientBuilder
             .AddStandardResilienceHandler(options =>
             {
@@ -111,30 +137,6 @@ public static class HttpServiceCollectionExtensions
                     }
                 }
             );
-
-        httpClientBuilder.AddResilienceHandler(
-            "pacer",
-            (builder, context) =>
-            {
-                var rateLimiter = context.ServiceProvider.GetRequiredService<TokenBucketRateLimiter>();
-                var rateLimitGate = context.ServiceProvider.GetService<IForgeRateLimitGate>();
-
-                builder.AddRateLimiter(
-                    new Polly.RateLimiting.RateLimiterStrategyOptions
-                    {
-                        RateLimiter = async args =>
-                        {
-                            if (rateLimitGate is not null)
-                            {
-                                await rateLimitGate.WaitIfCoolingDownAsync(args.Context.CancellationToken);
-                            }
-
-                            return await rateLimiter.AcquireAsync(1, args.Context.CancellationToken);
-                        },
-                    }
-                );
-            }
-        );
 
         // Register the remote ignore-list client as a typed HttpClient.
         services

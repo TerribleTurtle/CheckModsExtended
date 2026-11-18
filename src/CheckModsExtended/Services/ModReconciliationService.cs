@@ -92,6 +92,30 @@ public sealed class ModReconciliationService(ILogger<ModReconciliationService> l
 
                 var (selectedMod, notes) = SelectBestMod(updatedServer, updatedClient);
 
+                var alternateGuids = new[] { updatedServer.Local.Guid, updatedClient.Local.Guid }
+                    .Concat(updatedServer.Local.AlternateGuids)
+                    .Concat(updatedClient.Local.AlternateGuids)
+                    .Where(g =>
+                        !string.IsNullOrWhiteSpace(g)
+                        && !string.Equals(g, selectedMod.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                    )
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var fallbackSourceUrl = !string.IsNullOrWhiteSpace(selectedMod.Api.ApiSourceCodeUrl)
+                    ? selectedMod.Api.ApiSourceCodeUrl
+                    : (
+                        !string.IsNullOrWhiteSpace(updatedServer.Api.ApiSourceCodeUrl)
+                            ? updatedServer.Api.ApiSourceCodeUrl
+                            : updatedClient.Api.ApiSourceCodeUrl
+                    );
+
+                selectedMod = selectedMod with
+                {
+                    Local = selectedMod.Local with { AlternateGuids = alternateGuids },
+                    Api = selectedMod.Api with { ApiSourceCodeUrl = fallbackSourceUrl },
+                };
+
                 return new ModPair
                 {
                     ServerMod = updatedServer,
@@ -168,11 +192,17 @@ public sealed class ModReconciliationService(ILogger<ModReconciliationService> l
             notes.Add($"GUID mismatch: server '{serverMod.Local.Guid}' vs client '{clientMod.Local.Guid}'");
         }
 
-        var serverVersionResult = SemVer.TryParse(serverMod.Local.LocalVersion, "ModReconciliation_Server");
-        var clientVersionResult = SemVer.TryParse(clientMod.Local.LocalVersion, "ModReconciliation_Client");
+        var serverVersionResult = SemVer.TryParse(
+            SemVer.NormalizeForApiQuery(serverMod.Local.LocalVersion),
+            "ModReconciliation_Server"
+        );
+        var clientVersionResult = SemVer.TryParse(
+            SemVer.NormalizeForApiQuery(clientMod.Local.LocalVersion),
+            "ModReconciliation_Client"
+        );
 
-        var hasServerVer = serverVersionResult.TryPickT0(out var serverVersion, out _);
-        var hasClientVer = clientVersionResult.TryPickT0(out var clientVersion, out _);
+        var hasServerVer = serverVersionResult.TryPickT0(out _, out _);
+        var hasClientVer = clientVersionResult.TryPickT0(out _, out _);
 
         if (hasClientVer && !hasServerVer)
         {
@@ -188,19 +218,20 @@ public sealed class ModReconciliationService(ILogger<ModReconciliationService> l
 
         if (hasServerVer && hasClientVer)
         {
-            if (serverVersion != clientVersion)
+            var cmp = SemVer.CompareVersions(clientMod.Local.LocalVersion, serverMod.Local.LocalVersion);
+            if (cmp != 0)
             {
                 notes.Add(
                     $"Version mismatch: server '{serverMod.Local.LocalVersion}' vs client '{clientMod.Local.LocalVersion}'"
                 );
             }
 
-            if (clientVersion > serverVersion)
+            if (cmp > 0)
             {
                 return (clientMod, notes);
             }
 
-            if (serverVersion > clientVersion)
+            if (cmp < 0)
             {
                 return (serverMod, notes);
             }

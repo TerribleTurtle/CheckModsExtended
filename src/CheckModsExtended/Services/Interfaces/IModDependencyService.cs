@@ -52,6 +52,11 @@ public sealed class DependencyAnalysisResult
     public List<MissingDependency> MissingDependencies { get; init; } = [];
 
     /// <summary>
+    /// Whether an API error occurred while fetching dependencies.
+    /// </summary>
+    public bool HadApiError { get; set; }
+
+    /// <summary>
     /// Whether the analysis has any issues (conflicts or missing dependencies).
     /// </summary>
     public bool HasIssues

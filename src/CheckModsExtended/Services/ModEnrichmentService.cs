@@ -203,7 +203,7 @@ public sealed class ModEnrichmentService(
                         },
                     };
                 }
-                else if (mod.Local.LocalVersion.ParseOrDefault() > latestCompatibleVersion.ParseOrDefault())
+                else if (SemVer.CompareVersions(mod.Local.LocalVersion, latestCompatibleVersion) > 0)
                 {
                     modList[i] = mod with
                     {
@@ -238,9 +238,27 @@ public sealed class ModEnrichmentService(
                 ? mod.Api.ApiSourceCodeUrl
                 : mod.Local.Url;
 
-            if (string.IsNullOrWhiteSpace(mod.Update.DownloadLink) && !string.IsNullOrWhiteSpace(sourceUrl))
+            var targetVersion = mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion;
+            var shouldFetchGitHubAsset =
+                mod.Update.UpdateStatus == UpdateStatus.UpdateAvailable
+                || mod.Update.UpdateStatus == UpdateStatus.UpToDate
+                || (
+                    mod.Update.UpdateStatus == UpdateStatus.Incompatible
+                    && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
+                );
+
+            if (
+                string.IsNullOrWhiteSpace(mod.Update.DownloadLink)
+                && !string.IsNullOrWhiteSpace(sourceUrl)
+                && shouldFetchGitHubAsset
+                && !string.IsNullOrWhiteSpace(targetVersion)
+            )
             {
-                var assetUrl = await gitHubReleaseClient.TryGetLatestReleaseAssetUrlAsync(sourceUrl, cancellationToken);
+                var assetUrl = await gitHubReleaseClient.TryGetLatestReleaseAssetUrlAsync(
+                    sourceUrl,
+                    targetVersion,
+                    cancellationToken
+                );
                 if (!string.IsNullOrWhiteSpace(assetUrl))
                 {
                     modList[i] = mod with { Update = mod.Update with { DownloadLink = assetUrl } };

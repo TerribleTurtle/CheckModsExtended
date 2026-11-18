@@ -324,4 +324,51 @@ public sealed class CompatibilityValidationServiceTests
         Assert.Equal("Version 1.0.0 requires SPT ~3.8.0", mod.Update.IncompatibilityReason);
         Assert.Null(mod.Update.CompatibleVersionString);
     }
+
+    [Fact]
+    public void Iseligibleforinstall_excludes_blocked_incompatible_mods_and_allows_unblocked_compatible_ones()
+    {
+        var sptVersion = new Version("4.1.0");
+        var mod = ModFixture.CreateServerMod("test", "TestMod");
+        var apiResult = new ModSearchResult(
+            1,
+            null,
+            "Test Mod",
+            "test-mod",
+            null,
+            null,
+            0,
+            null,
+            "url",
+            new ModAuthor(1, "Author", null),
+            [
+                new ModVersion(1, null, "1.0.0", null, "https://download/1.0.0", "~4.0.0", null, 0, null, null, null),
+                new ModVersion(2, null, "2.0.0", null, "https://download/2.0.0", "~4.1.0", null, 0, null, null, null),
+            ]
+        );
+        mod = mod.WithApiMatch(apiResult);
+        var blocking = new BlockingModInfo(99, "com.other.mod", "Other Mod", "1.0.0", "<2.0.0", null);
+        mod = mod.WithBlocked(
+            new BlockedUpdateMod(
+                new ModUpdateVersion(1, 1, "test", "Test Mod", "test-mod", "1.0.0", null, null),
+                new ModUpdateVersion(2, 1, "test", "Test Mod", "test-mod", "2.0.0", "https://download/2.0.0", null),
+                "dependency_constraint_violation",
+                [blocking]
+            )
+        );
+
+        var validated = _sut.CheckModVersionCompatibility([mod], sptVersion).UpdatedMods[0];
+
+        Assert.Equal("dependency_constraint_violation", validated.Update.BlockReason);
+        Assert.NotNull(validated.Update.BlockingMods);
+        Assert.Single(validated.Update.BlockingMods!);
+        Assert.False(validated.IsEligibleForInstall());
+
+        var unblockedIncompatible = ModFixture
+            .CreateServerMod("test2", "TestMod2")
+            .WithApiMatch(apiResult)
+            .WithLocalSptIncompatible("Requires ~4.0.0", "2.0.0", "https://download/2.0.0");
+
+        Assert.True(unblockedIncompatible.IsEligibleForInstall());
+    }
 }

@@ -171,4 +171,12 @@ public sealed class SemVerTests
         Assert.Equal(new SemanticVersioning.Version(0, 0, 0), SemVer.ParseOrDefault(null));
         Assert.Equal(new SemanticVersioning.Version(0, 0, 0), SemVer.ParseOrDefault("invalid"));
     }
+
+    [Fact]
+    public void Compareversions_treats_nonzero_fourth_segment_as_newer_than_three_part()
+    {
+        Assert.True(SemVer.CompareVersions("1.0.4.1", "1.0.4") > 0);
+        Assert.Equal(0, SemVer.CompareVersions("1.0.4.0", "1.0.4"));
+        Assert.True(SemVer.CompareVersions("1.0.3.9", "1.0.4") < 0);
+    }
 }

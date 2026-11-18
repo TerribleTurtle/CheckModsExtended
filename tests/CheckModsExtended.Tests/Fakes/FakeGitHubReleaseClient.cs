@@ -8,9 +8,26 @@ namespace CheckModsExtended.Tests.Fakes;
 public sealed class FakeGitHubReleaseClient : IGitHubReleaseClient
 {
     public Func<string, string?>? OnTryGetLatestReleaseAssetUrlAsync;
+    public Func<string, string?, string?>? OnTryGetLatestReleaseAssetUrlAsyncWithVersion;
 
     public Task<string?> TryGetLatestReleaseAssetUrlAsync(string sourceCodeUrl, CancellationToken token = default)
     {
+        return TryGetLatestReleaseAssetUrlAsync(sourceCodeUrl, null, token);
+    }
+
+    public Task<string?> TryGetLatestReleaseAssetUrlAsync(
+        string sourceCodeUrl,
+        string? expectedVersion,
+        CancellationToken token = default
+    )
+    {
+        if (OnTryGetLatestReleaseAssetUrlAsyncWithVersion != null)
+        {
+            return Task.FromResult(
+                OnTryGetLatestReleaseAssetUrlAsyncWithVersion.Invoke(sourceCodeUrl, expectedVersion)
+            );
+        }
+
         return Task.FromResult(OnTryGetLatestReleaseAssetUrlAsync?.Invoke(sourceCodeUrl));
     }
 

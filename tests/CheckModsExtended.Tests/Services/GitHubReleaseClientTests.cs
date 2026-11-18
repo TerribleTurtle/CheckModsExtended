@@ -140,4 +140,76 @@ public sealed class GitHubReleaseClientTests
             client.TryGetLatestReleaseAssetUrlAsync("https://github.com/owner/repo", cts.Token)
         );
     }
+
+    [Fact]
+    public async Task TryGetLatestReleaseAssetUrlAsync_ReturnsNullOnTimeoutRejectedExceptionAndHttpTimeout()
+    {
+        var timeoutRejectedHandler = new FakeHttpMessageHandler
+        {
+            Handler = _ => throw new Polly.Timeout.TimeoutRejectedException("Polly timeout"),
+        };
+        var client1 = new GitHubReleaseClient(
+            new HttpClient(timeoutRejectedHandler),
+            new FakeLogger<GitHubReleaseClient>()
+        );
+        var result1 = await client1.TryGetLatestReleaseAssetUrlAsync(
+            "https://github.com/owner/repo",
+            CancellationToken.None
+        );
+
+        var httpTimeoutHandler = new FakeHttpMessageHandler
+        {
+            Handler = _ => throw new OperationCanceledException("HttpClient timeout"),
+        };
+        var client2 = new GitHubReleaseClient(
+            new HttpClient(httpTimeoutHandler),
+            new FakeLogger<GitHubReleaseClient>()
+        );
+        var result2 = await client2.TryGetLatestReleaseAssetUrlAsync(
+            "https://github.com/owner/repo",
+            CancellationToken.None
+        );
+
+        Assert.Null(result1);
+        Assert.Null(result2);
+    }
+
+    [Fact]
+    public async Task TryGetLatestReleaseAssetUrlAsync_ReturnsNullWhenExpectedVersionDoesNotMatchTag()
+    {
+        var handler = new FakeHttpMessageHandler
+        {
+            Handler = _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """
+                    {
+                        "tag_name": "v2.0.0",
+                        "assets": [
+                            {
+                                "name": "release.zip",
+                                "browser_download_url": "https://github.com/owner/repo/releases/download/v2.0.0/release.zip"
+                            }
+                        ]
+                    }
+                    """
+                ),
+            },
+        };
+        var client = new GitHubReleaseClient(new HttpClient(handler), new FakeLogger<GitHubReleaseClient>());
+
+        var mismatch = await client.TryGetLatestReleaseAssetUrlAsync(
+            "https://github.com/owner/repo",
+            "1.5.0",
+            CancellationToken.None
+        );
+        var match = await client.TryGetLatestReleaseAssetUrlAsync(
+            "https://github.com/owner/repo",
+            "2.0.0",
+            CancellationToken.None
+        );
+
+        Assert.Null(mismatch);
+        Assert.Equal("https://github.com/owner/repo/releases/download/v2.0.0/release.zip", match);
+    }
 }
