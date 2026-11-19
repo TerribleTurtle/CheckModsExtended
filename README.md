@@ -24,13 +24,13 @@ For a detailed list of architectural changes and features introduced in this for
 - **Forge API Integration**: Verifies mods against the official SPT Forge database
 - **Version Compatibility**: Checks installed mod versions against SPT version requirements
 - **Update Detection**: Identifies mods with available updates and provides download links
-- **Mod Updating & Rollback**: Downloads, verifies, backs up, and installs mod updates from `.zip`, `.7z`, and `.rar` archives while preserving existing user configuration files (`.new` files and added-key diffs) and retaining up to 3 rollback backups per mod
+- **Mod Updating & Rollback**: Downloads, verifies, backs up, and installs mod updates from `.zip`, `.7z`, and `.rar` archives while preserving existing user configuration files (`.new` files and added-key diffs) and retaining up to 3 rollback backups per mod per SPT installation
 - **Dependency Analysis**: Builds dependency trees, identifies missing dependencies, and detects conflicts
 - **Installation Checks**: Detects mods installed in the wrong folder, reports them in the CLI and Web Manager GUI, and excludes them from the rest of the run
 - **Mod Match Confirmation**: Confirm or reject fuzzy Forge API mod matches via the Web Manager or interactive CLI, with confirmed matches saved locally and enriched immediately
 - **Dismissable Update Prompts**: Lets you ignore false-positive "update available" prompts for mods whose files are already current, with an optional shared community list
 - **SPT & Self-Update Checking**: Notifies you when new SPT versions or CheckModsExtended app versions are available
-- **Web Manager GUI**: An offline-capable, locally hosted split-view web workspace with faceted status and scope filtering, an 8-column mod grid with SemVer diff badges (`MAJOR`/`MINOR`/`PATCH`), a 4-tab docked inspector (`Overview`, `Dependencies`, `Updater`, `Backups`), dry-run update previews, single and batch mod updating with `.new` configuration diff notices, backup rollback, native OS folder picker and saved multi-installation SPT path switching with per-folder scan caching, and Discord support report export
+- **Web Manager GUI**: An offline-capable, locally hosted split-view web workspace with faceted status and scope filtering, an 8-column mod grid with SemVer diff badges (`MAJOR`/`MINOR`/`PATCH`), a 4-tab docked inspector (`Overview`, `Dependencies` displaying `New Update Dependencies`, `Updater`, `Backups` scoped per SPT installation), dry-run update previews, single and batch mod updating with `.new` configuration diff notices, backup rollback, native OS folder picker and saved multi-installation SPT path switching with per-folder scan caching, and Discord support report export
 - **Offline CLI Commands**: Terminal commands allowing you to view and manage your mod list without an internet connection
 - **Security Analysis**: Statically extracts metadata without executing any underlying mod code
 - **Parallel Scanning**: Checks mods concurrently while respecting Forge API network limits
@@ -151,11 +151,11 @@ From the Web Manager GUI, you can:
 - Run a full Forge API compatibility scan (`RESCAN MODS`) or an offline local disk scan (`LOCAL SCAN`)
 - Monitor live scan progress with phase indicators, item counters, active mod names, and Forge API rate-limit cooldown timers
 - Filter mods by status (`All`, `Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Unknown`, `Ignored`) and scope (`All`, `Server`, `Client`, `Paired`)
-- Inspect mod metadata (`Forge ID`, `GUID`, target SPT version, load warnings, duplicate alerts, fallback GitHub source links), dependency chains, conflict badges, blocking constraints, and fuzzy Forge API match candidates in the docked side inspector
-- Confirm or unlink fuzzy Forge API mod matches (from the `CONFIRM?` modal, the Inspector `Unlink Match` button, `SETTINGS` → `Manually Linked Mods`, or the 6-second `Undo` notification toast)
-- Run dry-run update previews (planned file changes, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates (including locally incompatible mods that have a compatible SPT release available on Forge)
-- Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in the `BACKUPS` modal) and restore any backup from the Backups tab
-- Manage ignored mod updates with `All` / `User` / `Community` source filtering and search in the `IGNORED` modal
+- **Inspector & Dependency Delta**: Inspect mod metadata (`Forge ID`, `GUID`, target SPT version, load warnings, duplicate alerts, fallback GitHub source links), blocking constraints, conflict badges, fuzzy Forge API match candidates, and newly introduced update dependencies (`New Update Dependencies`) in the docked side inspector
+- **Match Confirmation**: Confirm or unlink fuzzy Forge API mod matches (from the `CONFIRM?` modal, the Inspector `Unlink Match` button, `SETTINGS` → `Manually Linked Mods`, or the 6-second `Undo` notification toast)
+- **Dry-Run & Updating**: Run dry-run update previews (planned file changes, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates (including locally incompatible mods that have a compatible SPT release available on Forge)
+- **Scoped Backups**: Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in the `BACKUPS` modal) and restore any backup from the Backups tab, scoped per active SPT installation
+- **Ignored Updates**: Manage ignored mod updates with `All` / `User` / `Community` source filtering, mod-name persistence, and search in the `IGNORED` modal
 - Export diagnostic log archives (`DIAGNOSTICS`), reset application caches (`SETTINGS` → `Clear Cache & Reset State`), and generate formatted Discord support summaries, Markdown tables, JSON exports, or plain mod lists (`DISCORD SUPPORT`)
 
 ### Command Line Interface (CLI)
@@ -200,9 +200,9 @@ CheckModsExtended provides subcommands for automated checking, updating, rollbac
 
 CheckModsExtended downloads, verifies, backs up, and installs mod updates while preserving existing user configurations:
 
-- **Archive Extraction**: `.zip` archives are extracted natively via .NET APIs. Extraction of `.7z` and `.rar` archives uses system `tar` (`bsdtar` on Windows 10/11 and macOS) or `bsdtar` (`libarchive-tools`) / `7z` (`7zip`) on Linux.
+- **Archive Extraction**: `.zip` archives are extracted natively via .NET APIs (rejecting symlinks, reparse points, and traversal entries). Extraction of `.7z` and `.rar` archives uses system `tar` (`bsdtar` on Windows 10/11 and macOS) or `bsdtar` (`libarchive-tools`) / `7z` (`7zip`) on Linux.
 - **Configuration Preservation**: Existing configuration files (`BepInEx/config/**`, `user/mods/<Mod>/config/**`, `*.cfg`, `config*.json*`, `settings*.json*`) are never overwritten. If an updated mod archive includes a modified default configuration file, your existing file is kept and the incoming default is written alongside it as `<filename>.new` with any newly added keys listed in the summary.
-- **Rollback Backups**: Up to 3 backup archives are retained per mod in `<AppData>/backups`. You can create a manual backup snapshot without rolling back using `rollback -c|--create [<MOD>]`, list backups using `rollback -l|--list`, or restore a previous version using `rollback -m|--mod <ID_OR_NAME>` or `--file <PATH>`.
+- **Rollback Backups**: Up to 3 backup archives are retained per mod per SPT installation in `<AppData>/backups` (legacy pathless backups remain readable across installations). You can create a manual backup snapshot without rolling back using `rollback -c|--create [<MOD>]`, list backups using `rollback -l|--list`, or restore a previous version using `rollback -m|--mod <ID_OR_NAME>` or `--file <PATH>`.
 
 ### Command-Line Options
 
@@ -221,7 +221,7 @@ The application supports the following subcommands and options:
   - `--no-backup`: Skip creating a pre-update backup archive
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
-- **Rollback Mods**: Creates on-demand mod backups or restores a mod from its backup archive (up to 3 backups are retained per mod in `<AppData>/backups`).
+- **Rollback Mods**: Creates on-demand mod backups or restores a mod from its backup archive (scoped per SPT installation while retaining up to 3 backups per mod per install in `<AppData>/backups`).
   ```bash
   CheckModsExtended-win-x64.exe rollback [SptPath] [OPTIONS]
   ```
@@ -255,27 +255,29 @@ The application supports the following subcommands and options:
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
   ```bash
-  CheckModsExtended-win-x64.exe ignore add <ApiModId> <LocalVersion> <LatestVersion>
+  CheckModsExtended-win-x64.exe ignore add <ApiModId> <LocalVersion> <LatestVersion> [-n|--name <NAME>] [-f|--format <TYPE>]
   ```
+  Displays resolved mod names in `ignore list` by recording `-n|--name` or resolving metadata from the scan cache or Forge API when omitted.
   ```bash
-  CheckModsExtended-win-x64.exe ignore remove <ApiModId>
+  CheckModsExtended-win-x64.exe ignore remove <ApiModId> [-f|--format <TYPE>]
   ```
 
-- **Clean Up**: Manage local app data (clears configuration overrides, ignored updates, confirmed matches, scan cache, and logs).
+- **Clean Up**: Clear cached scan data, ignored updates, confirmed matches, and logs while preserving user mod backups in `<AppData>/backups`. Prompts for `[y/N]` confirmation when running interactively unless `-y|--no-prompt` or structured `-f json|csv` output is passed.
   ```bash
-  CheckModsExtended-win-x64.exe clean
+  CheckModsExtended-win-x64.exe clean [-y|--no-prompt] [-f|--format <TYPE>]
   ```
 
-- **Diagnostics**: Zip and export the application's log files from AppData for sharing.
+- **Diagnostics**: Zip and export the application's log files from AppData for sharing (falls back to system temp directory if the working directory is read-only).
   ```bash
   CheckModsExtended-win-x64.exe diag [OPTIONS]
   ```
   Options:
-  - `-o`, `--output <PATH>`: Custom output directory or `.zip` file path for the exported diagnostic bundle
+  - `-o`, `--output <PATH>`: Custom output directory or `.zip` file path for the exported diagnostic bundle (rejects traversal/UNC paths)
+  - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
 - **License**: Display the application license.
   ```bash
-  CheckModsExtended-win-x64.exe license
+  CheckModsExtended-win-x64.exe license [-f|--format <TYPE>]
   ```
 
 **Global Options:**
@@ -327,7 +329,7 @@ Within this directory:
 - **Ignored updates**: `ignored-updates.json` (within the app data directory)
 - **Confirmed matches**: `confirmed_matches.json` (within the app data directory)
 - **Scan cache**: `scan_cache.json` (within the app data directory)
-- **Mod backups**: `backups\` (within the app data directory; retains up to 3 `.zip` backup archives per mod)
+- **Mod backups**: `backups\` (within the app data directory; retains up to 3 `.zip` backup archives per mod per SPT installation while preserving legacy pathless backups, and is preserved by `clean`)
 - **User configuration**: `appsettings.user.json` (within the app data directory)
 
 > **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTP GET request to that URL to fetch suppressed updates. You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
