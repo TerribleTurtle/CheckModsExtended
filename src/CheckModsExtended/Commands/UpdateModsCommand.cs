@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -230,7 +231,7 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
             foreach (var r in results)
             {
                 Console.WriteLine(
-                    $"{EscapeCsv(r.ModName)},{r.ApiModId?.ToString() ?? ""},{EscapeCsv(r.OldVersion)},{EscapeCsv(r.NewVersion)},{r.Success},{r.RolledBack},{EscapeCsv(r.ErrorMessage ?? "")}"
+                    $"{CliOutputFormatter.EscapeCsv(r.ModName)},{r.ApiModId?.ToString() ?? ""},{CliOutputFormatter.EscapeCsv(r.OldVersion)},{CliOutputFormatter.EscapeCsv(r.NewVersion)},{r.Success},{r.RolledBack},{CliOutputFormatter.EscapeCsv(r.ErrorMessage ?? "")}"
                 );
             }
 #pragma warning restore Spectre1000
@@ -326,20 +327,5 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 || mod.Local.LocalName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
             )
             .ToList();
-    }
-
-    private static string EscapeCsv(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        if (value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n'))
-        {
-            return $"\"{value.Replace("\"", "\"\"")}\"";
-        }
-
-        return value;
     }
 }

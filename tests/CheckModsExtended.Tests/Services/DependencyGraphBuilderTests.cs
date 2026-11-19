@@ -124,43 +124,44 @@ public class DependencyGraphBuilderTests
         Assert.Equal(DependencyInstallState.InstalledOk, result.Removed[0].InstallState);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void BuildDependencySubtree_HandlesNullOrEmptyGuid_WithoutThrowing(string? guid)
+    [Fact]
+    public void BuildDependencySubtree_HandlesNullOrEmptyGuid_WithoutThrowing()
     {
-        // Arrange
-        var missingDeps = new Dictionary<string, MissingDependency>();
-        var conflicts = new List<DependencyConflict>();
-        var visited = new HashSet<string>();
-        var dep = new ModDependency(
-            42,
-            guid!,
-            "NullGuidMod",
-            "null-guid-mod",
-            new DependencyVersionInfo(1, "1.0.0", null, null, null),
-            false,
-            null
-        );
+        string?[] guids = [null, "", "   "];
+        foreach (var guid in guids)
+        {
+            // Arrange
+            var missingDeps = new Dictionary<string, MissingDependency>();
+            var conflicts = new List<DependencyConflict>();
+            var visited = new HashSet<string>();
+            var dep = new ModDependency(
+                42,
+                guid!,
+                "NullGuidMod",
+                "null-guid-mod",
+                new DependencyVersionInfo(1, "1.0.0", null, null, null),
+                false,
+                null
+            );
 
-        // Act
-        var result = DependencyGraphBuilder.BuildDependencySubtree(
-            dep,
-            new Dictionary<string, Mod>(),
-            new Dictionary<int, Mod>(),
-            new HashSet<string>(),
-            missingDeps,
-            conflicts,
-            visited
-        );
+            // Act
+            var result = DependencyGraphBuilder.BuildDependencySubtree(
+                dep,
+                new Dictionary<string, Mod>(),
+                new Dictionary<int, Mod>(),
+                new HashSet<string>(),
+                missingDeps,
+                conflicts,
+                visited
+            );
 
-        // Assert
-        Assert.NotNull(result);
-        Assert.False(result!.IsInstalled);
-        var expectedKey = dep.Slug ?? $"id:{dep.Id}";
-        Assert.True(missingDeps.ContainsKey(expectedKey));
-        Assert.Equal("NullGuidMod", missingDeps[expectedKey].Name);
+            // Assert
+            Assert.NotNull(result);
+            Assert.False(result!.IsInstalled);
+            var expectedKey = dep.Slug ?? $"id:{dep.Id}";
+            Assert.True(missingDeps.ContainsKey(expectedKey));
+            Assert.Equal("NullGuidMod", missingDeps[expectedKey].Name);
+        }
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.UI;
+using CheckModsExtended.Utils;
 using SemanticVersioning;
 
 namespace CheckModsExtended.Services;
@@ -484,7 +485,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             foreach (var ignore in filtered)
             {
                 Console.WriteLine(
-                    $"{ignore.ApiModId},{EscapeCsv(ignore.Name ?? "Unknown")},{EscapeCsv(ignore.LocalVersion)},{EscapeCsv(ignore.IgnoredLatestVersion)},{ignore.Source}"
+                    $"{ignore.ApiModId},{CliOutputFormatter.EscapeCsv(ignore.Name ?? "Unknown")},{CliOutputFormatter.EscapeCsv(ignore.LocalVersion)},{CliOutputFormatter.EscapeCsv(ignore.IgnoredLatestVersion)},{ignore.Source}"
                 );
             }
 #pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
@@ -523,7 +524,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             foreach (var item in filtered)
             {
                 Console.WriteLine(
-                    $"{EscapeCsv(item.Mod.DisplayName)},{EscapeCsv(item.Mod.DisplayAuthor ?? "Unknown")},{EscapeCsv(item.Mod.Local.LocalVersion)},{item.Type}"
+                    $"{CliOutputFormatter.EscapeCsv(item.Mod.DisplayName)},{CliOutputFormatter.EscapeCsv(item.Mod.DisplayAuthor ?? "Unknown")},{CliOutputFormatter.EscapeCsv(item.Mod.Local.LocalVersion)},{item.Type}"
                 );
             }
 #pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
@@ -532,21 +533,6 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         {
             _miscTableRenderer.InstalledModsList(serverMods, clientMods, options);
         }
-    }
-
-    private static string EscapeCsv(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        if (value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n'))
-        {
-            return $"\"{value.Replace("\"", "\"\"")}\"";
-        }
-
-        return value;
     }
 
     private static string DeterminePhase(string? heading)

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace CheckModsExtended.Services.Pipeline.Steps;
@@ -50,7 +51,7 @@ public sealed class DisplayResultsStep(
                 var latestVersion = mod.Update.LatestVersion ?? string.Empty;
 
                 Console.WriteLine(
-                    $"{EscapeCsv(mod.DisplayName)},{EscapeCsv(mod.Update.UpdateStatus.ToString())},{EscapeCsv(mod.Local.LocalVersion)},{EscapeCsv(latestVersion)},{isClientMod},{isServerMod},{apiModId}"
+                    $"{CliOutputFormatter.EscapeCsv(mod.DisplayName)},{CliOutputFormatter.EscapeCsv(mod.Update.UpdateStatus.ToString())},{CliOutputFormatter.EscapeCsv(mod.Local.LocalVersion)},{CliOutputFormatter.EscapeCsv(latestVersion)},{isClientMod},{isServerMod},{apiModId}"
                 );
             }
 #pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
@@ -63,20 +64,5 @@ public sealed class DisplayResultsStep(
         logger.LogInformation("Mod check workflow completed successfully");
 
         return Task.CompletedTask;
-    }
-
-    private static string EscapeCsv(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        if (value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n'))
-        {
-            return $"\"{value.Replace("\"", "\"\"")}\"";
-        }
-
-        return value;
     }
 }

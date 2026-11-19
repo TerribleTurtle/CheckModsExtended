@@ -396,7 +396,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             foreach (var b in backups)
             {
                 Console.WriteLine(
-                    $"{EscapeCsv(b.ModName)},{b.ApiModId?.ToString() ?? ""},{EscapeCsv(b.Version)},{b.CreatedAtUtc:O},{EscapeCsv(b.BackupZipPath)}"
+                    $"{CliOutputFormatter.EscapeCsv(b.ModName)},{b.ApiModId?.ToString() ?? ""},{CliOutputFormatter.EscapeCsv(b.Version)},{b.CreatedAtUtc:O},{CliOutputFormatter.EscapeCsv(b.BackupZipPath)}"
                 );
             }
 #pragma warning restore Spectre1000
@@ -519,20 +519,5 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         }
 
         return enriched;
-    }
-
-    private static string EscapeCsv(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        if (value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n'))
-        {
-            return $"\"{value.Replace("\"", "\"\"")}\"";
-        }
-
-        return value;
     }
 }
