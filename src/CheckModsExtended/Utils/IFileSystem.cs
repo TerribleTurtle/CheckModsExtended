@@ -86,6 +86,13 @@ public interface IFileSystem
     bool DirectoryExists(string path);
 
     /// <summary>
+    /// Deletes the specified directory and, if indicated, any subdirectories and files in the directory.
+    /// </summary>
+    /// <param name="path">The name of the directory to remove.</param>
+    /// <param name="recursive">true to remove directories, subdirectories, and files in path; otherwise, false.</param>
+    void DeleteDirectory(string path, bool recursive);
+
+    /// <summary>
     /// Returns the names of subdirectories (including their paths) in the specified directory.
     /// </summary>
     /// <param name="path">The relative or absolute path to the directory to search.</param>
@@ -185,6 +192,12 @@ public sealed class FileSystem : IFileSystem
     public bool DirectoryExists(string path)
     {
         return Directory.Exists(path);
+    }
+
+    /// <inheritdoc />
+    public void DeleteDirectory(string path, bool recursive)
+    {
+        Directory.Delete(path, recursive);
     }
 
     /// <inheritdoc />

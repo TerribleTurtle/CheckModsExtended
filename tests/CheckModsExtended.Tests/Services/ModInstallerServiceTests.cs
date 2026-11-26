@@ -1107,4 +1107,109 @@ public sealed class ModInstallerServiceTests : IDisposable
     }
 
     #endregion
+
+    [Fact]
+    public async Task InstallModUpdateAsync_failed_rollback_reports_accurate_error_message()
+    {
+        var mod = CreateTestMod("BrokenRollbackMod");
+        var modDir = Path.Combine(_sptDir, "user", "mods", "BrokenRollbackMod");
+        Directory.CreateDirectory(modDir);
+        await File.WriteAllTextAsync(Path.Combine(modDir, "package.json"), "{\"version\":\"1.0.0\"}");
+
+        var zipSource = Path.Combine(_testRoot, "broken-rollback.zip");
+        CreateZipArchive(zipSource, new Dictionary<string, string> { ["package.json"] = "{\"version\":\"1.1.0\"}" });
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService
+        {
+            RestoreBackupResult = new BackupRestoreError("BrokenRollbackMod", "disk full"),
+        };
+        var scanner = new FakeModScannerService(); // Empty -> post-install verification fails
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(CreateBackup: true));
+
+        Assert.False(result.Success);
+        Assert.False(result.RolledBack);
+        Assert.NotNull(result.ErrorMessage);
+        Assert.DoesNotContain("and was rolled back", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("rollback failed", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_loose_patcher_does_not_false_match_unrelated_sibling_patcher()
+    {
+        var patcherPath = Path.Combine(_sptDir, "BepInEx", "patchers", "TargetPatcher.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(patcherPath)!);
+        await File.WriteAllTextAsync(patcherPath, "old-patcher");
+
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.test.targetpatcher",
+                FilePath = patcherPath,
+                IsServerMod = false,
+                LocalName = "TargetPatcher",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiModId = 456, ApiName = "TargetPatcher" },
+            Update = new ModUpdateState
+            {
+                LatestVersion = "1.1.0",
+                DownloadLink = "https://hub.sp-tarkov.com/files/download/patcher.zip",
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+            },
+        };
+
+        var zipSource = Path.Combine(_testRoot, "patcher-update.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string> { ["BepInEx/patchers/TargetPatcher.dll"] = "new-patcher" }
+        );
+
+        var downloader = new FakeModArchiveDownloader(zipSource);
+        var backupService = new FakeModBackupService();
+        var scanner = new FakeModScannerService();
+        // Scanner ONLY sees an unrelated sibling DLL in BepInEx/patchers/
+        scanner.ScannedMods.Add(
+            new Mod
+            {
+                Local = new LocalModIdentity
+                {
+                    Guid = "com.other.siblingpatcher",
+                    FilePath = Path.Combine(_sptDir, "BepInEx", "patchers", "OtherPatcher.dll"),
+                    IsServerMod = false,
+                    LocalName = "OtherPatcher",
+                    LocalAuthor = "Other",
+                    LocalVersion = "1.1.0",
+                },
+            }
+        );
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(CreateBackup: false));
+
+        Assert.False(result.Success);
+        Assert.Contains("not detected", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
 }

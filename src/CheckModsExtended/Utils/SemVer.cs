@@ -153,8 +153,23 @@ public static class SemVer
             return false;
         }
 
-        var aClean = a!.TrimStart('v', 'V');
-        var bClean = b!.TrimStart('v', 'V');
+        var aClean = a!.Trim().TrimStart('v', 'V');
+        var bClean = b!.Trim().TrimStart('v', 'V');
+
+        if (int.TryParse(aClean, out var aInt) && aInt >= 0)
+        {
+            aClean = $"{aInt}.0.0";
+        }
+
+        if (int.TryParse(bClean, out var bInt) && bInt >= 0)
+        {
+            bClean = $"{bInt}.0.0";
+        }
+
+        if (string.Equals(aClean, bClean, System.StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
 
         // Try System.Version first (handles 1.0.0 vs 1.0.0.0)
         if (System.Version.TryParse(aClean, out var va) && System.Version.TryParse(bClean, out var vb))

@@ -134,6 +134,36 @@ public class FakeFileSystem : IFileSystem
         return Directories.Contains(path);
     }
 
+    public void DeleteDirectory(string path, bool recursive)
+    {
+        if (!recursive)
+        {
+            Directories.Remove(path);
+            return;
+        }
+
+        var normalizedPath =
+            path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (
+            var file in Files.Keys.Where(f => f.StartsWith(normalizedPath, StringComparison.OrdinalIgnoreCase)).ToList()
+        )
+        {
+            Files.Remove(file);
+        }
+
+        foreach (
+            var dir in Directories
+                .Where(d =>
+                    string.Equals(d, path, StringComparison.OrdinalIgnoreCase)
+                    || d.StartsWith(normalizedPath, StringComparison.OrdinalIgnoreCase)
+                )
+                .ToList()
+        )
+        {
+            Directories.Remove(dir);
+        }
+    }
+
     public string[] GetDirectories(string path)
     {
         var normalizedPath =

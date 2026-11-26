@@ -45,6 +45,8 @@ public class RemoveLegacyApiKeyStepTests
 
         public bool DirectoryExists(string path) => false;
 
+        public void DeleteDirectory(string path, bool recursive) { }
+
         public string GetCurrentDirectory() => "";
 
         public string ReadAllText(string path) => "";

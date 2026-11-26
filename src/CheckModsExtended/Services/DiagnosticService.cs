@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Services.Interfaces;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace CheckModsExtended.Services;
@@ -15,10 +17,15 @@ namespace CheckModsExtended.Services;
 public sealed class DiagnosticService : IDiagnosticService
 {
     private readonly AppPaths _appPaths;
+    private readonly ILogger<DiagnosticService> _logger;
 
-    public DiagnosticService(IOptions<AppPaths> appPaths)
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DiagnosticService"/> class.
+    /// </summary>
+    public DiagnosticService(IOptions<AppPaths> appPaths, ILogger<DiagnosticService>? logger = null)
     {
         _appPaths = appPaths.Value;
+        _logger = logger ?? NullLogger<DiagnosticService>.Instance;
     }
 
     /// <inheritdoc />
@@ -70,7 +77,10 @@ public sealed class DiagnosticService : IDiagnosticService
                 {
                     Directory.Delete(tempDir, true);
                 }
-                catch (IOException) { }
+                catch (IOException ex)
+                {
+                    _logger.LogDebug(ex, "Failed to delete temporary diagnostics staging directory {TempDir}", tempDir);
+                }
             }
         }
     }

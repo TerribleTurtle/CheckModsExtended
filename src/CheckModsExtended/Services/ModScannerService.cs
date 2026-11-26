@@ -216,11 +216,6 @@ public sealed class ModScannerService(
         return mods;
     }
 
-    /// <summary>
-    /// Groups DLL files by their immediate parent directory.
-    /// </summary>
-    /// <param name="dllFiles">A list of all discovered DLL files.</param>
-    /// <param name="pluginsDir">The absolute path to the plugins directory.</param>
     /// <inheritdoc />
     public async Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAllModsAsync(
         string sptPath,

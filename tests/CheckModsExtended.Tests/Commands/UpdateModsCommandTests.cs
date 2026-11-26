@@ -625,6 +625,59 @@ public sealed class UpdateModsCommandTests
         Assert.Equal(0, doc.RootElement.GetArrayLength());
     }
 
+    [Fact]
+    public async Task Execute_async_restores_component_filter_and_honors_settings_format_over_default_table()
+    {
+        var mod = CreateTestMod("FilterFormatMod");
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = @"C:\Games\SPT",
+                Mods = [mod],
+            },
+        };
+        var installer = new FakeModInstallerService();
+        var runtimeConfig = new RuntimeConfig
+        {
+            IsHeadless = true,
+            Format = "table",
+            ComponentFilter = "all",
+        };
+        var command = new UpdateModsCommand(orchestrator, installer, runtimeConfig);
+
+        var originalOut = Console.Out;
+        var sw = new StringWriter();
+        Console.SetOut(sw);
+
+        int exitCode;
+        try
+        {
+            exitCode = await command.ExecuteAsync(
+                null!,
+                new UpdateModsCommand.Settings
+                {
+                    SptPath = @"C:\Games\SPT",
+                    All = true,
+                    Type = "server",
+                    Format = "json",
+                },
+                CancellationToken.None
+            );
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Equal("all", runtimeConfig.ComponentFilter);
+        using var doc = JsonDocument.Parse(sw.ToString().Trim());
+        Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
+        Assert.Equal(1, doc.RootElement.GetArrayLength());
+    }
+
     private sealed class CallbackUpdateWorkflowOrchestrator(Func<UpdateWorkflowContext> callback)
         : IUpdateWorkflowOrchestrator
     {

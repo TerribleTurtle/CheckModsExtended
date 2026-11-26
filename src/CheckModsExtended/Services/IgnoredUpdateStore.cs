@@ -39,27 +39,19 @@ public sealed class IgnoredUpdateStore(
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     private List<IgnoredUpdate>? _cache;
-    private HashSet<string> _keys = new(StringComparer.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<IgnoredUpdate>> LoadAsync(CancellationToken cancellationToken = default)
     {
-        if (_cache is not null)
-        {
-            return _cache;
-        }
-
         await _lock.WaitAsync(cancellationToken);
         try
         {
-            if (_cache is not null)
+            if (_cache is null)
             {
-                return _cache;
+                _cache = await ReadFromDiskAsync(cancellationToken);
             }
 
-            _cache = await ReadFromDiskAsync(cancellationToken);
-            RebuildKeys();
-            return _cache;
+            return _cache.ToList();
         }
         finally
         {
@@ -118,16 +110,16 @@ public sealed class IgnoredUpdateStore(
         CancellationToken cancellationToken = default
     )
     {
-        await LoadAsync(cancellationToken);
+        var entries = await LoadAsync(cancellationToken);
 
         var key = MakeKey(apiModId, localVersion, latestVersion);
-        var exactMatch = _cache?.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase));
+        var exactMatch = entries.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase));
         if (exactMatch is not null)
         {
             return exactMatch;
         }
 
-        return _cache?.FirstOrDefault(x =>
+        return entries.FirstOrDefault(x =>
             x.ApiModId == apiModId
             && SemVer.AreVersionsEquivalent(x.LocalVersion, localVersion)
             && SemVer.AreVersionsEquivalent(x.IgnoredLatestVersion, latestVersion)
@@ -144,7 +136,6 @@ public sealed class IgnoredUpdateStore(
         {
             await WriteToDiskAsync(list, cancellationToken);
             _cache = list;
-            RebuildKeys();
         }
         finally
         {
@@ -164,7 +155,6 @@ public sealed class IgnoredUpdateStore(
             if (_cache is null)
             {
                 _cache = await ReadFromDiskAsync(cancellationToken);
-                RebuildKeys();
             }
 
             var current = _cache.ToList();
@@ -200,7 +190,6 @@ public sealed class IgnoredUpdateStore(
             {
                 await WriteToDiskAsync(current, cancellationToken);
                 _cache = current;
-                RebuildKeys();
             }
 
             return added;
@@ -255,7 +244,6 @@ public sealed class IgnoredUpdateStore(
 
             await WriteToDiskAsync(current, cancellationToken);
             _cache = current;
-            RebuildKeys();
 
             return added;
         }
@@ -272,7 +260,6 @@ public sealed class IgnoredUpdateStore(
         try
         {
             _cache = null;
-            _keys.Clear();
         }
         finally
         {
@@ -336,11 +323,6 @@ public sealed class IgnoredUpdateStore(
         var tempPath = _resolvedFilePath + ".tmp";
         await _fileSystem.WriteAllTextAsync(tempPath, json, cancellationToken);
         _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
-    }
-
-    private void RebuildKeys()
-    {
-        _keys = (_cache ?? []).Select(e => e.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     private static string MakeKey(int apiModId, string localVersion, string latestVersion)

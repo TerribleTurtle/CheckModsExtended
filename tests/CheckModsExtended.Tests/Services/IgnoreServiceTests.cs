@@ -166,4 +166,19 @@ public class IgnoreServiceTests
         Assert.Equal("com.author.cachedmod", ignores.Single(i => i.ApiModId == 200).Guid);
         Assert.Equal("API Resolved Mod", ignores.Single(i => i.ApiModId == 300).Name);
     }
+
+    [Fact]
+    public async Task AddIgnoreAsync_rejects_malformed_entries_without_saving()
+    {
+        var store = new FakeIgnoredUpdateStore();
+        var service = new IgnoreService(store);
+
+        Assert.False(await service.AddIgnoreAsync(0, "1.0.0", "2.0.0"));
+        Assert.False(await service.AddIgnoreAsync(-4, "1.0.0", "2.0.0"));
+        Assert.False(await service.AddIgnoreAsync(100, "   ", "2.0.0"));
+        Assert.False(await service.AddIgnoreAsync(100, "1.0.0", ""));
+
+        var ignores = await store.LoadAsync();
+        Assert.Empty(ignores);
+    }
 }

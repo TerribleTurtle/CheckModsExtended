@@ -690,6 +690,66 @@ public sealed class RollbackModsCommandTests
         }
     }
 
+    [Fact]
+    public async Task Execute_async_list_and_create_with_invalid_path_returns_invalid_path_without_throwing()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = null };
+        var backupService = new FakeModBackupService();
+        var command = new RollbackModsCommand(initService, backupService);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings
+            {
+                SptPath = "missing/path",
+                ListOnly = true,
+                Create = true,
+            },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.InvalidPath, exitCode);
+        Assert.Empty(backupService.CreateBackupCalls);
+    }
+
+    [Fact]
+    public async Task Execute_async_settings_format_overrides_default_table_runtime_config()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backup = CreateBackupEntry("FormatOverrideMod", 321, "1.0.0");
+        var backupService = new FakeModBackupService { Backups = [backup] };
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true, Format = "table" };
+        var command = new RollbackModsCommand(initService, backupService, runtimeConfig);
+
+        var originalOut = Console.Out;
+        var sw = new StringWriter();
+        Console.SetOut(sw);
+
+        int exitCode;
+        try
+        {
+            exitCode = await command.ExecuteAsync(
+                null!,
+                new RollbackModsCommand.Settings
+                {
+                    SptPath = @"C:\Games\SPT",
+                    ListOnly = true,
+                    Format = "json",
+                },
+                CancellationToken.None
+            );
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        using var doc = JsonDocument.Parse(sw.ToString().Trim());
+        Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
+        Assert.Single(doc.RootElement.EnumerateArray());
+    }
+
     private sealed class FakeModBackupService : IModBackupService
     {
         public List<ModBackupEntry> Backups { get; set; } = [];

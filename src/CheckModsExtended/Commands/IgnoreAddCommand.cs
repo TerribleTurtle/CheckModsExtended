@@ -73,16 +73,50 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
         CancellationToken cancellationToken
     )
     {
+        var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
+
+        if (
+            settings.ApiModId <= 0
+            || string.IsNullOrWhiteSpace(settings.LocalVersion)
+            || string.IsNullOrWhiteSpace(settings.LatestVersion)
+        )
+        {
+            const string validationMessage =
+                "Invalid ignore entry: ApiModId must be greater than 0 and both versions must be non-empty.";
+            if (CliOutputFormatter.IsStructured(format))
+            {
+                RenderStructured(
+                    new IgnoreAddCommandResult(
+                        settings.ApiModId,
+                        string.IsNullOrWhiteSpace(settings.Name) ? null : settings.Name.Trim(),
+                        settings.LocalVersion,
+                        settings.LatestVersion,
+                        false,
+                        false,
+                        validationMessage
+                    ),
+                    format
+                );
+            }
+            else
+            {
+                _reporter.Error(validationMessage);
+            }
+
+            return ExitCodes.Error;
+        }
+
+        var localVersion = settings.LocalVersion.Trim();
+        var latestVersion = settings.LatestVersion.Trim();
         var added = await _ignoreService.AddIgnoreAsync(
             settings.ApiModId,
-            settings.LocalVersion,
-            settings.LatestVersion,
+            localVersion,
+            latestVersion,
             settings.Name,
             null,
             cancellationToken
         );
 
-        var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
         if (CliOutputFormatter.IsStructured(format))
         {
             var resolvedName = string.IsNullOrWhiteSpace(settings.Name) ? null : settings.Name.Trim();
@@ -102,13 +136,13 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
             }
 
             var message = added
-                ? $"Successfully ignored update for API Mod ID {settings.ApiModId} ({settings.LocalVersion} -> {settings.LatestVersion})."
-                : $"Update is already ignored (ID: {settings.ApiModId}, {settings.LocalVersion} -> {settings.LatestVersion}).";
+                ? $"Successfully ignored update for API Mod ID {settings.ApiModId} ({localVersion} -> {latestVersion})."
+                : $"Update is already ignored (ID: {settings.ApiModId}, {localVersion} -> {latestVersion}).";
             var result = new IgnoreAddCommandResult(
                 settings.ApiModId,
                 resolvedName,
-                settings.LocalVersion,
-                settings.LatestVersion,
+                localVersion,
+                latestVersion,
                 added,
                 !added,
                 message
@@ -119,11 +153,11 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
 
         if (!added)
         {
-            _reporter.IgnoreAddAlreadyIgnored(settings.ApiModId, settings.LocalVersion, settings.LatestVersion);
+            _reporter.IgnoreAddAlreadyIgnored(settings.ApiModId, localVersion, latestVersion);
             return ExitCodes.Success;
         }
 
-        _reporter.IgnoreAddSuccess(settings.ApiModId, settings.LocalVersion, settings.LatestVersion);
+        _reporter.IgnoreAddSuccess(settings.ApiModId, localVersion, latestVersion);
         return ExitCodes.Success;
     }
 

@@ -30,34 +30,38 @@ public sealed class MaintenanceService : IMaintenanceService
             return Task.FromResult(false);
         }
 
-        foreach (var file in Directory.GetFiles(_appPaths.AppDataDirectory))
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            TryDeleteFile(file);
-        }
-
-        foreach (var subDir in Directory.GetDirectories(_appPaths.AppDataDirectory))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var dirName = Path.GetFileName(subDir);
-            if (string.Equals(dirName, "backups", StringComparison.OrdinalIgnoreCase))
+            foreach (var file in Directory.GetFiles(_appPaths.AppDataDirectory))
             {
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                TryDeleteFile(file);
             }
 
-            DeleteDirectoryBestEffort(subDir, cancellationToken);
-        }
+            foreach (var subDir in Directory.GetDirectories(_appPaths.AppDataDirectory))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var dirName = Path.GetFileName(subDir);
+                if (string.Equals(dirName, "backups", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
 
-        if (Directory.GetFileSystemEntries(_appPaths.AppDataDirectory).Length == 0)
-        {
-            try
+                DeleteDirectoryBestEffort(subDir, cancellationToken);
+            }
+
+            if (Directory.GetFileSystemEntries(_appPaths.AppDataDirectory).Length == 0)
             {
                 Directory.Delete(_appPaths.AppDataDirectory, false);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Best effort when directory is held open
-            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Tolerate locked files or restricted directories during best-effort cleanup
         }
 
         return Task.FromResult(true);

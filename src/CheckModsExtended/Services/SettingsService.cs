@@ -20,6 +20,19 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
     /// <inheritdoc />
     public async Task<string> GetSettingsAsync(CancellationToken token = default)
     {
+        await _settingsLock.WaitAsync(token);
+        try
+        {
+            return await GetSettingsUnlockedAsync(token);
+        }
+        finally
+        {
+            _settingsLock.Release();
+        }
+    }
+
+    private async Task<string> GetSettingsUnlockedAsync(CancellationToken token)
+    {
         var path = "appsettings.json";
         if (!fileSystem.FileExists(path))
         {
@@ -50,9 +63,28 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         CancellationToken token = default
     )
     {
+        var validationError = ValidateSettingsPayload(jsonPayload);
+        if (validationError is not null)
+        {
+            return new ApiError(validationError);
+        }
+
+        await _settingsLock.WaitAsync(token);
+        try
+        {
+            return await WriteSettingsUnlockedAsync(jsonPayload, token);
+        }
+        finally
+        {
+            _settingsLock.Release();
+        }
+    }
+
+    private static string? ValidateSettingsPayload(string jsonPayload)
+    {
         if (jsonPayload.Length > 65536)
         {
-            return new ApiError("Payload exceeds maximum allowed length of 65536 characters.");
+            return "Payload exceeds maximum allowed length of 65536 characters.";
         }
 
         // Validate JSON before saving
@@ -63,23 +95,30 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         }
         catch (JsonException)
         {
-            return new ApiError("Invalid JSON payload");
+            return "Invalid JSON payload";
         }
 
         using (doc)
         {
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return new ApiError("JSON root must be an object");
+                return "JSON root must be an object";
             }
 
             if (!TryValidateAllPathSettings(doc.RootElement, out var validationError))
             {
-                return new ApiError(validationError!);
+                return validationError!;
             }
         }
 
-        await _settingsLock.WaitAsync(token);
+        return null;
+    }
+
+    private async Task<OneOf<MessageResponse, ApiError>> WriteSettingsUnlockedAsync(
+        string jsonPayload,
+        CancellationToken token
+    )
+    {
         var tempPath = "appsettings.json.tmp";
         try
         {
@@ -95,8 +134,6 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
             {
                 fileSystem.DeleteFile(tempPath);
             }
-
-            _settingsLock.Release();
         }
     }
 
@@ -206,56 +243,70 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         CancellationToken token = default
     )
     {
-        var settingsJson = await GetSettingsAsync(token);
-
-        // Parse the current settings dynamically
-        var nodeOptions = new System.Text.Json.Nodes.JsonNodeOptions { PropertyNameCaseInsensitive = true };
-        var docOptions = new JsonDocumentOptions
-        {
-            CommentHandling = JsonCommentHandling.Skip,
-            AllowTrailingCommas = true,
-        };
-
-        System.Text.Json.Nodes.JsonObject jsonObject = new();
+        await _settingsLock.WaitAsync(token);
         try
         {
-            if (!string.IsNullOrWhiteSpace(settingsJson))
+            var settingsJson = await GetSettingsUnlockedAsync(token);
+
+            // Parse the current settings dynamically
+            var nodeOptions = new System.Text.Json.Nodes.JsonNodeOptions { PropertyNameCaseInsensitive = true };
+            var docOptions = new JsonDocumentOptions
             {
-                var parsedNode = System.Text.Json.Nodes.JsonNode.Parse(settingsJson, nodeOptions, docOptions);
-                if (parsedNode is System.Text.Json.Nodes.JsonObject parsedObj)
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            };
+
+            System.Text.Json.Nodes.JsonObject jsonObject = new();
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(settingsJson))
                 {
-                    jsonObject = parsedObj;
+                    var parsedNode = System.Text.Json.Nodes.JsonNode.Parse(settingsJson, nodeOptions, docOptions);
+                    if (parsedNode is System.Text.Json.Nodes.JsonObject parsedObj)
+                    {
+                        jsonObject = parsedObj;
+                    }
                 }
             }
+            catch (JsonException)
+            {
+                // If the file is completely malformed, start fresh
+                jsonObject = new System.Text.Json.Nodes.JsonObject();
+            }
+            var jsonNode = jsonObject;
+
+            // Extract or create the IgnoredUpdateOptions block
+            CheckModsExtended.Configuration.IgnoredUpdateOptions options = new();
+            if (jsonNode.TryGetPropertyValue("IgnoredUpdateOptions", out var optionsNode) && optionsNode is not null)
+            {
+                options =
+                    JsonSerializer.Deserialize<CheckModsExtended.Configuration.IgnoredUpdateOptions>(
+                        optionsNode.ToJsonString(),
+                        s_deserializeOptions
+                    ) ?? new();
+            }
+
+            // Apply the requested updates
+            updateAction(options);
+
+            // Save back into the JSON node
+            jsonNode["IgnoredUpdateOptions"] = System.Text.Json.Nodes.JsonNode.Parse(
+                JsonSerializer.Serialize(options, s_serializeOptions)
+            );
+
+            // Validate and write the updated document atomically inside the lock
+            var newSettingsJson = jsonNode.ToJsonString(s_serializeOptions);
+            var validationError = ValidateSettingsPayload(newSettingsJson);
+            if (validationError is not null)
+            {
+                return new ApiError(validationError);
+            }
+
+            return await WriteSettingsUnlockedAsync(newSettingsJson, token);
         }
-        catch (JsonException)
+        finally
         {
-            // If the file is completely malformed, start fresh
-            jsonObject = new System.Text.Json.Nodes.JsonObject();
+            _settingsLock.Release();
         }
-        var jsonNode = jsonObject;
-
-        // Extract or create the IgnoredUpdateOptions block
-        CheckModsExtended.Configuration.IgnoredUpdateOptions options = new();
-        if (jsonNode.TryGetPropertyValue("IgnoredUpdateOptions", out var optionsNode) && optionsNode is not null)
-        {
-            options =
-                JsonSerializer.Deserialize<CheckModsExtended.Configuration.IgnoredUpdateOptions>(
-                    optionsNode.ToJsonString(),
-                    s_deserializeOptions
-                ) ?? new();
-        }
-
-        // Apply the requested updates
-        updateAction(options);
-
-        // Save back into the JSON node
-        jsonNode["IgnoredUpdateOptions"] = System.Text.Json.Nodes.JsonNode.Parse(
-            JsonSerializer.Serialize(options, s_serializeOptions)
-        );
-
-        // Write the updated document
-        var newSettingsJson = jsonNode.ToJsonString(s_serializeOptions);
-        return await UpdateSettingsAsync(newSettingsJson, token);
     }
 }

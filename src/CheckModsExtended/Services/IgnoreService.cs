@@ -53,6 +53,14 @@ public sealed class IgnoreService : IIgnoreService
         CancellationToken cancellationToken = default
     )
     {
+        if (apiModId <= 0 || string.IsNullOrWhiteSpace(localVersion) || string.IsNullOrWhiteSpace(latestVersion))
+        {
+            return false;
+        }
+
+        var trimmedLocalVersion = localVersion.Trim();
+        var trimmedLatestVersion = latestVersion.Trim();
+
         await _mutationLock.WaitAsync(cancellationToken);
         try
         {
@@ -111,8 +119,8 @@ public sealed class IgnoreService : IIgnoreService
 
             var existingIndex = ignores.FindIndex(i =>
                 i.ApiModId == apiModId
-                && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.LocalVersion, localVersion)
-                && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.IgnoredLatestVersion, latestVersion)
+                && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.LocalVersion, trimmedLocalVersion)
+                && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.IgnoredLatestVersion, trimmedLatestVersion)
             );
 
             if (existingIndex >= 0)
@@ -131,13 +139,18 @@ public sealed class IgnoreService : IIgnoreService
 
             var newIgnore = new IgnoredUpdate(
                 ApiModId: apiModId,
-                LocalVersion: localVersion,
-                IgnoredLatestVersion: latestVersion,
+                LocalVersion: trimmedLocalVersion,
+                IgnoredLatestVersion: trimmedLatestVersion,
                 Name: resolvedName,
                 Guid: resolvedGuid,
                 Source: IgnoreSource.User,
                 DismissedUtc: DateTimeOffset.UtcNow
             );
+
+            if (!newIgnore.IsWellFormed)
+            {
+                return false;
+            }
 
             ignores.Add(newIgnore);
             await _store.SaveAsync(ignores, cancellationToken);

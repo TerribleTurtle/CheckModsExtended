@@ -245,6 +245,133 @@ public sealed class SettingsServiceTests
         Assert.False(_fileSystem.FileExists("appsettings.json"));
     }
 
+    [Fact]
+    public async Task UpdateIgnoredUpdateOptionsAsync_serializes_concurrent_updates_without_losing_changes()
+    {
+        var innerFs = new FakeFileSystem();
+        innerFs.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes("{}");
+        var delayedFs = new DelayedReadFileSystem(innerFs, delayMs: 40);
+        var service = new SettingsService(delayedFs);
+
+        var taskA = service.UpdateIgnoredUpdateOptionsAsync(o =>
+        {
+            o.UseCommunityList = true;
+        });
+        var taskB = service.UpdateIgnoredUpdateOptionsAsync(o =>
+        {
+            o.FilePath = "custom-ignores.json";
+        });
+
+        var results = await Task.WhenAll(taskA, taskB);
+        Assert.All(results, r => Assert.True(r.IsT0));
+
+        var savedJson = await innerFs.ReadAllTextAsync("appsettings.json");
+        using var doc = System.Text.Json.JsonDocument.Parse(savedJson);
+        var ignored = doc.RootElement.GetProperty("IgnoredUpdateOptions");
+        Assert.True(ignored.GetProperty("UseCommunityList").GetBoolean());
+        Assert.Equal("custom-ignores.json", ignored.GetProperty("FilePath").GetString());
+    }
+
+    private sealed class DelayedReadFileSystem(FakeFileSystem inner, int delayMs) : CheckModsExtended.Utils.IFileSystem
+    {
+        public bool FileExists(string path)
+        {
+            return inner.FileExists(path);
+        }
+
+        public System.IO.Stream OpenRead(string path)
+        {
+            return inner.OpenRead(path);
+        }
+
+        public System.IO.Stream Open(
+            string path,
+            System.IO.FileMode mode,
+            System.IO.FileAccess access,
+            System.IO.FileShare share
+        )
+        {
+            return inner.Open(path, mode, access, share);
+        }
+
+        public void DeleteFile(string path)
+        {
+            inner.DeleteFile(path);
+        }
+
+        public System.Threading.Tasks.Task DeleteFileAsync(
+            string path,
+            System.Threading.CancellationToken cancellationToken = default
+        )
+        {
+            return inner.DeleteFileAsync(path, cancellationToken);
+        }
+
+        public async System.Threading.Tasks.Task<string> ReadAllTextAsync(
+            string path,
+            System.Threading.CancellationToken cancellationToken = default
+        )
+        {
+            var text = await inner.ReadAllTextAsync(path, cancellationToken);
+            await System.Threading.Tasks.Task.Delay(delayMs, cancellationToken);
+            return text;
+        }
+
+        public System.Threading.Tasks.Task WriteAllTextAsync(
+            string path,
+            string contents,
+            System.Threading.CancellationToken cancellationToken = default
+        )
+        {
+            return inner.WriteAllTextAsync(path, contents, cancellationToken);
+        }
+
+        public void MoveFile(string sourceFileName, string destFileName, bool overwrite)
+        {
+            inner.MoveFile(sourceFileName, destFileName, overwrite);
+        }
+
+        public void CreateDirectory(string path)
+        {
+            inner.CreateDirectory(path);
+        }
+
+        public bool DirectoryExists(string path)
+        {
+            return inner.DirectoryExists(path);
+        }
+
+        public void DeleteDirectory(string path, bool recursive)
+        {
+            inner.DeleteDirectory(path, recursive);
+        }
+
+        public string[] GetDirectories(string path)
+        {
+            return inner.GetDirectories(path);
+        }
+
+        public string[] GetFiles(string path, string searchPattern, System.IO.SearchOption searchOption)
+        {
+            return inner.GetFiles(path, searchPattern, searchOption);
+        }
+
+        public string GetCurrentDirectory()
+        {
+            return inner.GetCurrentDirectory();
+        }
+
+        public string? GetFileVersion(string path)
+        {
+            return inner.GetFileVersion(path);
+        }
+
+        public long GetFileLength(string path)
+        {
+            return inner.GetFileLength(path);
+        }
+    }
+
     private sealed class FailingMoveFileSystem(FakeFileSystem inner) : CheckModsExtended.Utils.IFileSystem
     {
         public bool FileExists(string path)
@@ -310,6 +437,11 @@ public sealed class SettingsServiceTests
         public bool DirectoryExists(string path)
         {
             return inner.DirectoryExists(path);
+        }
+
+        public void DeleteDirectory(string path, bool recursive)
+        {
+            inner.DeleteDirectory(path, recursive);
         }
 
         public string[] GetDirectories(string path)

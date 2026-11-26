@@ -561,4 +561,98 @@ public sealed class ModBackupServiceTests : IDisposable
         Assert.DoesNotContain(scopedB, b => b.Version == "1.0.0");
         Assert.Contains(scopedB, b => b.Version == "0.9.0");
     }
+
+    [Fact]
+    public async Task RestoreBackupAsync_corrupt_zip_preserves_existing_and_newly_added_files()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("CorruptBackupMod", "1.0.0", 601);
+
+        var modRelDir = Path.Combine("user", "mods", "CorruptBackupMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        Directory.CreateDirectory(absModDir);
+
+        var relPkg = Path.Combine(modRelDir, "package.json");
+        var absPkg = Path.Combine(_sptDirectory, relPkg);
+        await File.WriteAllTextAsync(absPkg, "{\"version\":\"1.0.0\"}");
+
+        var backupResult = await service.CreateBackupAsync(mod, _sptDirectory, [relPkg]);
+        Assert.True(backupResult.IsT0);
+
+        var addedFile = Path.Combine(absModDir, "extra.js");
+        var dotNewFile = absPkg + ".new";
+        await File.WriteAllTextAsync(addedFile, "keep-me");
+        await File.WriteAllTextAsync(dotNewFile, "{\"version\":\"2.0.0\"}");
+
+        // Corrupt the backup ZIP on disk before attempting restore
+        await File.WriteAllTextAsync(backupResult.AsT0.BackupZipPath, "not-a-valid-zip");
+
+        var restoreResult = await service.RestoreBackupAsync(backupResult.AsT0, _sptDirectory);
+
+        Assert.True(restoreResult.IsT1);
+        Assert.True(File.Exists(addedFile));
+        Assert.True(File.Exists(dotNewFile));
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_zip_slip_entry_preserves_existing_and_newly_added_files()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("SlipBackupMod", "1.0.0", 602);
+
+        var modRelDir = Path.Combine("user", "mods", "SlipBackupMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        Directory.CreateDirectory(absModDir);
+
+        var relPkg = Path.Combine(modRelDir, "package.json");
+        var absPkg = Path.Combine(_sptDirectory, relPkg);
+        await File.WriteAllTextAsync(absPkg, "{\"version\":\"1.0.0\"}");
+
+        var backupResult = await service.CreateBackupAsync(mod, _sptDirectory, [relPkg]);
+        Assert.True(backupResult.IsT0);
+
+        var addedFile = Path.Combine(absModDir, "newly-added.js");
+        await File.WriteAllTextAsync(addedFile, "still-here");
+
+        // Replace backup ZIP with a malicious entry escaping the SPT root
+        using (var fs = File.Create(backupResult.AsT0.BackupZipPath))
+        using (var archive = new ZipArchive(fs, ZipArchiveMode.Create))
+        {
+            var slipEntry = archive.CreateEntry("../../escaped.txt");
+            using var writer = new StreamWriter(slipEntry.Open());
+            await writer.WriteAsync("bad");
+        }
+
+        var restoreResult = await service.RestoreBackupAsync(backupResult.AsT0, _sptDirectory);
+
+        Assert.True(restoreResult.IsT1);
+        Assert.Contains("Zip slip", restoreResult.AsT1.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(addedFile));
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_removes_newly_added_files_under_nested_spt_user_mods_root()
+    {
+        var service = CreateService();
+        var gameRoot = Path.Combine(_testRoot, "NestedGameRoot");
+        var modRelDir = Path.Combine("SPT", "user", "mods", "NestedRollbackMod");
+        var absModDir = Path.Combine(gameRoot, modRelDir);
+        Directory.CreateDirectory(absModDir);
+
+        var relPkg = Path.Combine(modRelDir, "package.json");
+        await File.WriteAllTextAsync(Path.Combine(gameRoot, relPkg), "{\"version\":\"1.0.0\"}");
+
+        var mod = CreateTestMod("NestedRollbackMod", "1.0.0", 603);
+        var backupResult = await service.CreateBackupAsync(mod, gameRoot, [relPkg]);
+        Assert.True(backupResult.IsT0);
+
+        var extraFile = Path.Combine(absModDir, "stale_from_update.js");
+        await File.WriteAllTextAsync(extraFile, "stale");
+
+        var restoreResult = await service.RestoreBackupAsync(backupResult.AsT0, gameRoot);
+
+        Assert.True(restoreResult.IsT0);
+        Assert.False(File.Exists(extraFile));
+        Assert.True(File.Exists(Path.Combine(gameRoot, relPkg)));
+    }
 }

@@ -61,16 +61,17 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
     {
         var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
 
+        string? zipPath = null;
         try
         {
-            if (!string.IsNullOrWhiteSpace(settings.OutputPath))
+            var trimmedOutput = string.IsNullOrWhiteSpace(settings.OutputPath) ? null : settings.OutputPath.Trim();
+            if (trimmedOutput is not null)
             {
-                var trimmedOutput = settings.OutputPath.Trim();
                 if (
                     trimmedOutput.Contains("..", StringComparison.Ordinal)
                     || trimmedOutput.StartsWith(@"\\", StringComparison.Ordinal)
                     || trimmedOutput.StartsWith("//", StringComparison.Ordinal)
-                    || SecurityHelper.GetSafePath(settings.OutputPath) is null
+                    || SecurityHelper.GetSafePath(trimmedOutput) is null
                 )
                 {
                     RenderResult(new DiagCommandResult(false, null, "Invalid output path."), format);
@@ -78,7 +79,7 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
                 }
             }
 
-            var zipPath = await _diagnosticService.ExportLogsAsync(cancellationToken);
+            zipPath = await _diagnosticService.ExportLogsAsync(cancellationToken);
             if (zipPath == null)
             {
                 RenderResult(
@@ -90,9 +91,9 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
             }
 
             var finalPath = zipPath;
-            if (!string.IsNullOrWhiteSpace(settings.OutputPath))
+            if (trimmedOutput is not null)
             {
-                var destination = settings.OutputPath;
+                var destination = trimmedOutput;
                 var isZipFile = destination.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
 
                 if (
@@ -132,6 +133,18 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            if (!string.IsNullOrWhiteSpace(zipPath) && File.Exists(zipPath))
+            {
+                try
+                {
+                    File.Delete(zipPath);
+                }
+                catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
+                {
+                    // Best-effort cleanup of orphaned diagnostic archive
+                }
+            }
+
             RenderResult(new DiagCommandResult(false, null, $"Failed to export logs: {ex.Message}"), format);
             return ExitCodes.Error;
         }

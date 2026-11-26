@@ -279,4 +279,76 @@ public class DiagCommandTests
             Console.SetOut(originalOut);
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenOutputPathHasSurroundingWhitespace_TrimsPathAndMovesZip()
+    {
+        var tempSourceDir = Path.Combine(Path.GetTempPath(), "diag_trim_src_" + Guid.NewGuid().ToString("N"));
+        var tempDestDir = Path.Combine(Path.GetTempPath(), "diag_trim_dest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempSourceDir);
+        var sourceZip = Path.Combine(tempSourceDir, "exported_diag.zip");
+        await File.WriteAllTextAsync(sourceZip, "zip-content");
+        var customZip = Path.Combine(tempDestDir, "trimmed_archive.zip");
+
+        try
+        {
+            var fakeService = new FakeDiagnosticService { ZipPathToReturn = sourceZip };
+            var command = new DiagCommand(fakeService);
+            var settings = new DiagCommand.Settings { OutputPath = $"  {customZip}  " };
+
+            var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
+
+            Assert.Equal(ExitCodes.Success, result);
+            Assert.True(File.Exists(customZip));
+            Assert.False(File.Exists(sourceZip));
+        }
+        finally
+        {
+            if (Directory.Exists(tempSourceDir))
+            {
+                Directory.Delete(tempSourceDir, true);
+            }
+            if (Directory.Exists(tempDestDir))
+            {
+                Directory.Delete(tempDestDir, true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenMoveFails_DeletesOrphanedSourceZip()
+    {
+        var tempSourceDir = Path.Combine(Path.GetTempPath(), "diag_orphan_src_" + Guid.NewGuid().ToString("N"));
+        var tempDestDir = Path.Combine(Path.GetTempPath(), "diag_orphan_dest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempSourceDir);
+        Directory.CreateDirectory(tempDestDir);
+        var sourceZip = Path.Combine(tempSourceDir, "exported_diag.zip");
+        await File.WriteAllTextAsync(sourceZip, "zip-content");
+        // Create a directory at the exact target file path so File.Move fails with IOException/UnauthorizedAccessException
+        var blockingTargetDir = Path.Combine(tempDestDir, "exported_diag.zip");
+        Directory.CreateDirectory(blockingTargetDir);
+
+        try
+        {
+            var fakeService = new FakeDiagnosticService { ZipPathToReturn = sourceZip };
+            var command = new DiagCommand(fakeService);
+            var settings = new DiagCommand.Settings { OutputPath = tempDestDir };
+
+            var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
+
+            Assert.Equal(ExitCodes.Error, result);
+            Assert.False(File.Exists(sourceZip));
+        }
+        finally
+        {
+            if (Directory.Exists(tempSourceDir))
+            {
+                Directory.Delete(tempSourceDir, true);
+            }
+            if (Directory.Exists(tempDestDir))
+            {
+                Directory.Delete(tempDestDir, true);
+            }
+        }
+    }
 }

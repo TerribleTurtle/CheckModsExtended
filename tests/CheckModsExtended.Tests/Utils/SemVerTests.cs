@@ -179,4 +179,14 @@ public sealed class SemVerTests
         Assert.Equal(0, SemVer.CompareVersions("1.0.4.0", "1.0.4"));
         Assert.True(SemVer.CompareVersions("1.0.3.9", "1.0.4") < 0);
     }
+
+    [Fact]
+    public void Areversionsequivalent_handles_surrounding_whitespace_and_single_integer_parity()
+    {
+        Assert.True(SemVer.AreVersionsEquivalent(" v1.0.0 ", "1.0.0"));
+        Assert.True(SemVer.AreVersionsEquivalent(" 1.2.3 ", "1.2.3"));
+        Assert.True(SemVer.AreVersionsEquivalent("1", "1.0.0"));
+        Assert.True(SemVer.AreVersionsEquivalent(" v2 ", "2.0.0"));
+        Assert.False(SemVer.AreVersionsEquivalent("1.0.0.1", "1.0.0.2"));
+    }
 }

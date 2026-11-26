@@ -305,6 +305,9 @@ public sealed class ModInstallerService(
                 if (options.CreateBackup && backupEntry is not null)
                 {
                     var restoreResult = await backupService.RestoreBackupAsync(backupEntry, sptPath, cancellationToken);
+                    var errorMessage = restoreResult.IsT0
+                        ? "Mod was not detected by scanner after installation and was rolled back."
+                        : $"Mod was not detected by scanner after installation and rollback failed: {restoreResult.AsT1.Message}";
                     return new ModInstallResult(
                         mod.DisplayName,
                         mod.Api.ApiModId,
@@ -313,7 +316,7 @@ public sealed class ModInstallerService(
                         Success: false,
                         RolledBack: restoreResult.IsT0,
                         AuthorUnbumpedVersionWarning: false,
-                        ErrorMessage: "Mod was not detected by scanner after installation and was rolled back.",
+                        ErrorMessage: errorMessage,
                         BackupPath: backupPath,
                         ConfigNotices: configNotices,
                         PlannedActions: plan.Actions,
@@ -636,7 +639,14 @@ public sealed class ModInstallerService(
                 {
                     process.StandardInput.Close();
                 }
-                catch { }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException)
+                {
+                    _logger.LogDebug(
+                        ex,
+                        "Failed to close standard input for archive extractor {FileName}",
+                        candidate.FileName
+                    );
+                }
 
                 try
                 {
@@ -663,7 +673,19 @@ public sealed class ModInstallerService(
                             process.Kill(entireProcessTree: true);
                         }
                     }
-                    catch { }
+                    catch (Exception ex)
+                        when (ex
+                                is InvalidOperationException
+                                    or System.ComponentModel.Win32Exception
+                                    or NotSupportedException
+                        )
+                    {
+                        _logger.LogDebug(
+                            ex,
+                            "Failed to terminate archive extractor process {FileName} during cancellation",
+                            candidate.FileName
+                        );
+                    }
 
                     throw;
                 }
@@ -804,6 +826,10 @@ public sealed class ModInstallerService(
                 Path.GetFullPath(Path.Combine(sptPath, "user", "mods"))
                     .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
+            var sptServerModsRoot =
+                Path.GetFullPath(Path.Combine(sptPath, "SPT", "user", "mods"))
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
             var runtimeModsRoot =
                 Path.GetFullPath(Path.Combine(sptPath, "SPT_Runtime", "user", "mods"))
                     .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -815,6 +841,22 @@ public sealed class ModInstallerService(
                 if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
                 {
                     var modDir = Path.Combine(sptPath, "user", "mods", segments[0]);
+                    if (Directory.Exists(modDir))
+                    {
+                        foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories))
+                        {
+                            relativePaths.Add(Path.GetRelativePath(sptPath, file));
+                        }
+                    }
+                }
+            }
+            else if (fullPath.StartsWith(sptServerModsRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                var rel = fullPath.Substring(sptServerModsRoot.Length);
+                var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
+                {
+                    var modDir = Path.Combine(sptPath, "SPT", "user", "mods", segments[0]);
                     if (Directory.Exists(modDir))
                     {
                         foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories))
@@ -1118,33 +1160,7 @@ public sealed class ModInstallerService(
 
     private static HashSet<string> ParseIniEntries(string[] lines)
     {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string currentSection = string.Empty;
-
-        foreach (var rawLine in lines)
-        {
-            var line = rawLine.Trim();
-            if (string.IsNullOrWhiteSpace(line) || line.StartsWith('#') || line.StartsWith(';'))
-            {
-                continue;
-            }
-
-            if (line.StartsWith('[') && line.EndsWith(']'))
-            {
-                currentSection = line.Substring(1, line.Length - 2).Trim();
-                continue;
-            }
-
-            var eqIdx = line.IndexOf('=');
-            if (eqIdx > 0)
-            {
-                var keyName = line.Substring(0, eqIdx).Trim();
-                var fullKey = string.IsNullOrEmpty(currentSection) ? keyName : $"[{currentSection}]/{keyName}";
-                set.Add(fullKey);
-            }
-        }
-
-        return set;
+        return new HashSet<string>(ParseIniEntriesOrdered(lines), StringComparer.OrdinalIgnoreCase);
     }
 
     private static List<string> ParseIniEntriesOrdered(string[] lines)
@@ -1252,6 +1268,7 @@ public sealed class ModInstallerService(
             directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
         );
         return folderName.Equals("plugins", StringComparison.OrdinalIgnoreCase)
+            || folderName.Equals("patchers", StringComparison.OrdinalIgnoreCase)
             || folderName.Equals("mods", StringComparison.OrdinalIgnoreCase);
     }
 }

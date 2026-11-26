@@ -232,7 +232,6 @@ public sealed class ModBackupService(
         {
             var fullSptPath = Path.GetFullPath(sptPath);
             var clientRoot = ResolveClientRoot(fullSptPath);
-            RemoveNewlyAddedFiles(backup, fullSptPath, clientRoot);
 
             using var zipStream = fileSystem.OpenRead(backup.BackupZipPath);
             using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read);
@@ -243,6 +242,8 @@ public sealed class ModBackupService(
             var normalizedClientBepInExRoot =
                 Path.GetFullPath(Path.Combine(clientRoot, "BepInEx"))
                     .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+            var entriesToExtract = new List<(ZipArchiveEntry Entry, string FullTargetPath)>();
 
             foreach (var entry in archive.Entries)
             {
@@ -277,6 +278,15 @@ public sealed class ModBackupService(
                         $"Zip slip attempt detected in entry: {entry.FullName}"
                     );
                 }
+
+                entriesToExtract.Add((entry, fullTargetPath));
+            }
+
+            RemoveNewlyAddedFiles(backup, fullSptPath, clientRoot);
+
+            foreach (var (entry, fullTargetPath) in entriesToExtract)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
 
                 var targetDir = Path.GetDirectoryName(fullTargetPath);
                 if (!string.IsNullOrEmpty(targetDir) && !fileSystem.DirectoryExists(targetDir))
@@ -404,6 +414,9 @@ public sealed class ModBackupService(
         var serverModsRoot =
             Path.GetFullPath(Path.Combine(fullSptPath, "user", "mods"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var sptServerModsRoot =
+            Path.GetFullPath(Path.Combine(fullSptPath, "SPT", "user", "mods"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var runtimeModsRoot =
             Path.GetFullPath(Path.Combine(fullSptPath, "SPT_Runtime", "user", "mods"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -445,11 +458,13 @@ public sealed class ModBackupService(
                         + Path.DirectorySeparatorChar;
                     var isDedicatedSubfolder =
                         !string.Equals(parentDirWithSep, serverModsRoot, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(parentDirWithSep, sptServerModsRoot, StringComparison.OrdinalIgnoreCase)
                         && !string.Equals(parentDirWithSep, runtimeModsRoot, StringComparison.OrdinalIgnoreCase)
                         && !string.Equals(parentDirWithSep, clientPluginsRoot, StringComparison.OrdinalIgnoreCase)
                         && !string.Equals(parentDirWithSep, clientPatchersRoot, StringComparison.OrdinalIgnoreCase)
                         && (
                             parentDirWithSep.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase)
+                            || parentDirWithSep.StartsWith(sptServerModsRoot, StringComparison.OrdinalIgnoreCase)
                             || parentDirWithSep.StartsWith(runtimeModsRoot, StringComparison.OrdinalIgnoreCase)
                             || parentDirWithSep.StartsWith(clientPluginsRoot, StringComparison.OrdinalIgnoreCase)
                             || parentDirWithSep.StartsWith(clientPatchersRoot, StringComparison.OrdinalIgnoreCase)
@@ -476,6 +491,22 @@ public sealed class ModBackupService(
                     if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
                     {
                         var modDir = Path.Combine(fullSptPath, "user", "mods", segments[0]);
+                        if (fs.DirectoryExists(modDir))
+                        {
+                            foreach (var file in fs.GetFiles(modDir, "*", SearchOption.AllDirectories))
+                            {
+                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
+                            }
+                        }
+                    }
+                }
+                else if (fullPath.StartsWith(sptServerModsRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = fullPath.Substring(sptServerModsRoot.Length);
+                    var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
+                    {
+                        var modDir = Path.Combine(fullSptPath, "SPT", "user", "mods", segments[0]);
                         if (fs.DirectoryExists(modDir))
                         {
                             foreach (var file in fs.GetFiles(modDir, "*", SearchOption.AllDirectories))
@@ -615,6 +646,9 @@ public sealed class ModBackupService(
         var serverModsRoot =
             Path.GetFullPath(Path.Combine(fullSptPath, "user", "mods"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var sptServerModsRoot =
+            Path.GetFullPath(Path.Combine(fullSptPath, "SPT", "user", "mods"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var runtimeServerModsRoot =
             Path.GetFullPath(Path.Combine(fullSptPath, "SPT_Runtime", "user", "mods"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -645,6 +679,15 @@ public sealed class ModBackupService(
                 if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
                 {
                     dedicatedDirs.Add(Path.Combine(fullSptPath, "user", "mods", segments[0]));
+                }
+            }
+            else if (fullBackedUpPath.StartsWith(sptServerModsRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                var subRel = fullBackedUpPath.Substring(sptServerModsRoot.Length);
+                var segments = subRel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
+                {
+                    dedicatedDirs.Add(Path.Combine(fullSptPath, "SPT", "user", "mods", segments[0]));
                 }
             }
             else if (fullBackedUpPath.StartsWith(runtimeServerModsRoot, StringComparison.OrdinalIgnoreCase))
@@ -748,11 +791,14 @@ public sealed class ModBackupService(
                     }
                 }
 
-                if (fileSystem.GetFiles(dir, "*", SearchOption.AllDirectories).Length == 0 && Directory.Exists(dir))
+                if (
+                    fileSystem.GetFiles(dir, "*", SearchOption.AllDirectories).Length == 0
+                    && fileSystem.DirectoryExists(dir)
+                )
                 {
                     try
                     {
-                        Directory.Delete(dir, true);
+                        fileSystem.DeleteDirectory(dir, true);
                     }
                     catch (Exception ex)
                     {

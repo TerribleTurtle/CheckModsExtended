@@ -115,4 +115,24 @@ public class IgnoreAddCommandTests
             System.Console.SetOut(originalOut);
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_with_invalid_id_or_blank_versions_returns_error_without_calling_service()
+    {
+        var fakeService = new FakeIgnoreService { ReturnValue = true };
+        var fakeReporter = new FakeModCheckReporter();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IIgnoreService>(fakeService);
+        services.AddSingleton<IModCheckReporter>(fakeReporter);
+        var app = new CommandApp<IgnoreAddCommand>(new TypeRegistrar(services));
+        app.Configure(config => config.ConfigureConsole(new TestConsole()));
+
+        var invalidIdExit = await app.RunAsync(new[] { "0", "1.0.0", "2.0.0" });
+        var blankVersionExit = await app.RunAsync(new[] { "42", "   ", "2.0.0" });
+
+        Assert.Equal(ExitCodes.Error, invalidIdExit);
+        Assert.Equal(ExitCodes.Error, blankVersionExit);
+        Assert.False(fakeService.AddCalled);
+    }
 }

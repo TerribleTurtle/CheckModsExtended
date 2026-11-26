@@ -118,12 +118,12 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         var args = string.IsNullOrWhiteSpace(settings.SptPath) ? [] : new[] { settings.SptPath };
         var sptPath = _initializationService.GetValidatedSptPath(args);
 
-        if (!settings.ListOnly && sptPath is null)
+        if ((settings.Create || !settings.ListOnly) && sptPath is null)
         {
             return ExitCodes.InvalidPath;
         }
 
-        var format = !string.IsNullOrWhiteSpace(_runtimeConfig?.Format) ? _runtimeConfig.Format : settings.Format;
+        var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
 
         if (settings.Create)
         {
@@ -168,10 +168,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
 
             if (match is null)
             {
-                if (
-                    string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
-                )
+                if (CliOutputFormatter.IsStructured(format))
                 {
                     RenderBackupsList([], format);
                 }
@@ -191,10 +188,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         {
             if (backups.Count == 0)
             {
-                if (
-                    string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
-                )
+                if (CliOutputFormatter.IsStructured(format))
                 {
                     RenderBackupsList([], format);
                 }
@@ -211,10 +205,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
 
         var restoreResult = await _backupService.RestoreBackupAsync(targetBackup, sptPath!, cancellationToken);
 
-        if (
-            string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
-        )
+        if (CliOutputFormatter.IsStructured(format))
         {
             RenderBackupsList(restoreResult.IsT0 ? [targetBackup] : [], format);
             return restoreResult.IsT0 ? ExitCodes.Success : ExitCodes.Error;
@@ -316,10 +307,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
 
         if (targetMods.Count == 0)
         {
-            if (
-                string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
-            )
+            if (CliOutputFormatter.IsStructured(format))
             {
                 RenderBackupsList([], format);
             }
@@ -350,10 +338,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             result.Switch(entry => created.Add(entry), err => errors.Add($"{mod.DisplayName}: {err.Message}"));
         }
 
-        if (
-            string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
-        )
+        if (CliOutputFormatter.IsStructured(format))
         {
             RenderBackupsList(created, format);
         }
@@ -377,29 +362,25 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
 
     private static void RenderBackupsList(IReadOnlyList<ModBackupEntry> backups, string format)
     {
-        if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+        if (CliOutputFormatter.IsJson(format))
         {
             var json = JsonSerializer.Serialize(
                 backups,
                 CheckModsExtendedJsonSerializerContext.Default.IReadOnlyListModBackupEntry
             );
-#pragma warning disable Spectre1000 // Use AnsiConsole instead of System.Console
-            Console.WriteLine(json);
-#pragma warning restore Spectre1000
+            CliOutputFormatter.WriteLineRaw(json);
             return;
         }
 
-        if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
+        if (CliOutputFormatter.IsCsv(format))
         {
-#pragma warning disable Spectre1000
-            Console.WriteLine("ModName,ApiModId,Version,CreatedAtUtc,BackupZipPath");
+            CliOutputFormatter.WriteLineRaw("ModName,ApiModId,Version,CreatedAtUtc,BackupZipPath");
             foreach (var b in backups)
             {
-                Console.WriteLine(
+                CliOutputFormatter.WriteLineRaw(
                     $"{CliOutputFormatter.EscapeCsv(b.ModName)},{b.ApiModId?.ToString() ?? ""},{CliOutputFormatter.EscapeCsv(b.Version)},{b.CreatedAtUtc:O},{CliOutputFormatter.EscapeCsv(b.BackupZipPath)}"
                 );
             }
-#pragma warning restore Spectre1000
             return;
         }
 

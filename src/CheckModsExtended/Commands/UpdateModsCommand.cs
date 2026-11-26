@@ -106,6 +106,7 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
     )
     {
         var originalSuppress = _runtimeConfig?.SuppressPipelineOutput ?? false;
+        var originalComponentFilter = _runtimeConfig?.ComponentFilter;
         if (_runtimeConfig is not null)
         {
             _runtimeConfig.SuppressPipelineOutput = true;
@@ -157,14 +158,11 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 .Select(g => g.First())
                 .ToList();
 
-            var format = !string.IsNullOrWhiteSpace(_runtimeConfig?.Format) ? _runtimeConfig.Format : settings.Format;
+            var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
 
             if (!string.IsNullOrWhiteSpace(settings.ModFilter) && deduplicated.Count == 0)
             {
-                if (
-                    string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
-                )
+                if (CliOutputFormatter.IsStructured(format))
                 {
                     RenderResults([], format);
                 }
@@ -206,35 +204,32 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
             if (_runtimeConfig is not null)
             {
                 _runtimeConfig.SuppressPipelineOutput = originalSuppress;
+                _runtimeConfig.ComponentFilter = originalComponentFilter ?? "all";
             }
         }
     }
 
     internal static void RenderResults(IReadOnlyList<ModInstallResult> results, string format)
     {
-        if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+        if (CliOutputFormatter.IsJson(format))
         {
             var json = JsonSerializer.Serialize(
                 results,
                 CheckModsExtendedJsonSerializerContext.Default.IReadOnlyListModInstallResult
             );
-#pragma warning disable Spectre1000 // Use AnsiConsole instead of System.Console
-            Console.WriteLine(json);
-#pragma warning restore Spectre1000
+            CliOutputFormatter.WriteLineRaw(json);
             return;
         }
 
-        if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
+        if (CliOutputFormatter.IsCsv(format))
         {
-#pragma warning disable Spectre1000
-            Console.WriteLine("ModName,ApiModId,OldVersion,NewVersion,Success,RolledBack,ErrorMessage");
+            CliOutputFormatter.WriteLineRaw("ModName,ApiModId,OldVersion,NewVersion,Success,RolledBack,ErrorMessage");
             foreach (var r in results)
             {
-                Console.WriteLine(
+                CliOutputFormatter.WriteLineRaw(
                     $"{CliOutputFormatter.EscapeCsv(r.ModName)},{r.ApiModId?.ToString() ?? ""},{CliOutputFormatter.EscapeCsv(r.OldVersion)},{CliOutputFormatter.EscapeCsv(r.NewVersion)},{r.Success},{r.RolledBack},{CliOutputFormatter.EscapeCsv(r.ErrorMessage ?? "")}"
                 );
             }
-#pragma warning restore Spectre1000
             return;
         }
 

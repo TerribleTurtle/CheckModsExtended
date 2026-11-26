@@ -582,4 +582,37 @@ public sealed class ArchiveLayoutAnalyzerTests : IDisposable
         );
         Assert.True(ArchiveLayoutAnalyzer.IsConfigFile(Path.Combine("BepInEx", "config", "mod.cfg")));
     }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_SptWrapperInsideRootContainingSptSubfolder_MapsServerAndClient()
+    {
+        var gameRoot = Path.Combine(_testRoot, "GameRoot");
+        Directory.CreateDirectory(Path.Combine(gameRoot, "SPT", "user", "mods"));
+        Directory.CreateDirectory(Path.Combine(gameRoot, "BepInEx", "plugins"));
+
+        var mod = CreateServerMod("NestedSptMod");
+        var stagedServer = Path.Combine(_stagingDirectory, "SPT", "user", "mods", "NestedSptMod");
+        var stagedClient = Path.Combine(_stagingDirectory, "SPT", "BepInEx", "plugins", "NestedSptMod");
+        Directory.CreateDirectory(stagedServer);
+        Directory.CreateDirectory(stagedClient);
+        File.WriteAllText(Path.Combine(stagedServer, "package.json"), "{\"name\":\"NestedSptMod\"}");
+        File.WriteAllText(Path.Combine(stagedClient, "NestedSptMod.dll"), "dll");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, gameRoot, _stagingDirectory);
+
+        Assert.True(result.IsT0);
+        var plan = result.AsT0;
+        var serverAction = Assert.Single(plan.Actions, a => a.IsServerComponent);
+        Assert.Equal(
+            Path.Combine(gameRoot, "SPT", "user", "mods", "NestedSptMod", "package.json"),
+            serverAction.TargetAbsolutePath
+        );
+        var clientAction = Assert.Single(plan.Actions, a => !a.IsServerComponent);
+        Assert.Equal(
+            Path.Combine(gameRoot, "BepInEx", "plugins", "NestedSptMod", "NestedSptMod.dll"),
+            clientAction.TargetAbsolutePath
+        );
+        Assert.Contains(Path.Combine(gameRoot, "SPT", "user", "mods", "NestedSptMod"), plan.TargetDirectoriesToClean);
+        Assert.Contains(Path.Combine(gameRoot, "BepInEx", "plugins", "NestedSptMod"), plan.TargetDirectoriesToClean);
+    }
 }

@@ -66,7 +66,10 @@ public sealed class LicenseCommand : AsyncCommand<LicenseCommand.Settings>
     )
     {
         assembly ??= Assembly.GetExecutingAssembly();
-        var format = !string.IsNullOrWhiteSpace(formatOverride) ? formatOverride : settings.Format;
+        var runtimeOverride = string.IsNullOrWhiteSpace(formatOverride)
+            ? null
+            : new RuntimeConfig { Format = formatOverride };
+        var format = CliOutputFormatter.ResolveFormat(runtimeOverride, settings);
         var resourceName = "CheckModsExtended.LICENSE";
 
         using Stream? stream = assembly.GetManifestResourceStream(resourceName);

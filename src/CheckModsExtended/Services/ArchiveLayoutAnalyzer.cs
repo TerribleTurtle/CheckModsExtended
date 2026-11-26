@@ -114,6 +114,22 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
                     targetAbsolutePath = Path.GetFullPath(Path.Combine(sptPath, targetRel));
                 }
+                else if (normalizedRel.StartsWith("SPT/user/", StringComparison.OrdinalIgnoreCase))
+                {
+                    isServerComponent = true;
+                    var suffix = CanonicalizeUserRelativePath(normalizedRel.Substring("SPT/".Length));
+                    targetAbsolutePath = Path.GetFullPath(
+                        Path.Combine(sptPath, "SPT", suffix.Replace('/', Path.DirectorySeparatorChar))
+                    );
+                }
+                else if (normalizedRel.StartsWith("SPT/BepInEx/", StringComparison.OrdinalIgnoreCase))
+                {
+                    isServerComponent = false;
+                    var canonicalBep = CanonicalizeBepInExRelativePath(normalizedRel.Substring("SPT/".Length));
+                    targetAbsolutePath = Path.GetFullPath(
+                        Path.Combine(clientRoot, canonicalBep.Replace('/', Path.DirectorySeparatorChar))
+                    );
+                }
                 else if (normalizedRel.StartsWith("SPT_Runtime/user/", StringComparison.OrdinalIgnoreCase))
                 {
                     isServerComponent = true;
@@ -527,6 +543,9 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         var serverModsRoot =
             Path.GetFullPath(Path.Combine(sptPath, "user", "mods"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var sptServerModsRoot =
+            Path.GetFullPath(Path.Combine(sptPath, "SPT", "user", "mods"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var runtimeServerModsRoot =
             Path.GetFullPath(Path.Combine(sptPath, "SPT_Runtime", "user", "mods"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -535,6 +554,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
             + Path.DirectorySeparatorChar;
 
         return fullDir.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase)
+            || fullDir.StartsWith(sptServerModsRoot, StringComparison.OrdinalIgnoreCase)
             || fullDir.StartsWith(runtimeServerModsRoot, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -550,6 +570,9 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
         var serverModsRoot =
             Path.GetFullPath(Path.Combine(sptPath, "user", "mods"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var sptServerModsRoot =
+            Path.GetFullPath(Path.Combine(sptPath, "SPT", "user", "mods"))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var runtimeServerModsRoot =
             Path.GetFullPath(Path.Combine(sptPath, "SPT_Runtime", "user", "mods"))
@@ -579,6 +602,15 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                     if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
                     {
                         cleanDirs.Add(Path.Combine(sptPath, "user", "mods", segments[0]));
+                    }
+                }
+                else if (targetFull.StartsWith(sptServerModsRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = targetFull.Substring(sptServerModsRoot.Length);
+                    var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
+                    {
+                        cleanDirs.Add(Path.Combine(sptPath, "SPT", "user", "mods", segments[0]));
                     }
                 }
                 else if (targetFull.StartsWith(runtimeServerModsRoot, StringComparison.OrdinalIgnoreCase))
@@ -643,6 +675,15 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                     if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
                     {
                         cleanDirs.Add(Path.Combine(sptPath, "user", "mods", segments[0]));
+                    }
+                }
+                else if (fp.StartsWith(sptServerModsRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = fp.Substring(sptServerModsRoot.Length);
+                    var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
+                    {
+                        cleanDirs.Add(Path.Combine(sptPath, "SPT", "user", "mods", segments[0]));
                     }
                 }
                 else if (fp.StartsWith(runtimeServerModsRoot, StringComparison.OrdinalIgnoreCase))
