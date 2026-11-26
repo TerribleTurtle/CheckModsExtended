@@ -990,6 +990,99 @@ public sealed class BackupEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task Restore_backup_clears_incompatible_flag_and_hydrates_cache_on_warm_start()
+    {
+        var sptPath = @"C:\SPT_WarmRestore";
+        var zipPath = @"C:\backups\CompatRestoreMod-1.0.0.zip";
+        var backup = new ModBackupEntry(
+            zipPath,
+            404,
+            "CompatRestoreMod",
+            "1.0.0",
+            DateTimeOffset.UtcNow,
+            ["user/mods/CompatRestoreMod/package.json"],
+            SptPath: sptPath
+        );
+        var fakeBackup = new FakeModBackupService { Backups = [backup] };
+        var pendingState = new PendingScanState();
+        var cacheService = new FakeScanCacheService();
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(
+                DateTimeOffset.UtcNow,
+                sptPath,
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 404,
+                            Name: "CompatRestoreMod",
+                            LocalName: "CompatRestoreMod",
+                            Author: "Author",
+                            LocalVersion: "2.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "Incompatible",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            IncompatibilityReason: "Only supports SPT 4.0",
+                            LocalSptVersion: "~4.0.0",
+                            LocalGuid: "com.test.compatrestore"
+                        ),
+                    ],
+                    null,
+                    "4.1.0"
+                )
+            )
+        );
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var sptInstall = new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 1, 0) };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/backups/restore",
+                new RestoreBackupRequest(BackupZipPath: zipPath),
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var mod = Assert.Single(pendingState.Mods);
+            Assert.Equal("1.0.0", mod.Local.LocalVersion);
+            Assert.False(mod.Update.IsLocalSptIncompatible);
+            Assert.Null(mod.Update.IncompatibilityReason);
+            Assert.NotNull(cacheService.SavedRecord);
+            Assert.Equal("UpdateAvailable", cacheService.SavedRecord!.Response.Mods[0].Status);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     private sealed class FakeModBackupService : IModBackupService
     {
         public List<ModBackupEntry> Backups { get; set; } = [];

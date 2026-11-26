@@ -18,6 +18,14 @@ namespace CheckModsExtended.Services.Web;
 /// </summary>
 public static class SystemEndpoints
 {
+    private static string? s_lastExportedDiagnosticsDirectory;
+
+    internal static string? LastExportedDiagnosticsDirectory
+    {
+        get { return Volatile.Read(ref s_lastExportedDiagnosticsDirectory); }
+        set { Volatile.Write(ref s_lastExportedDiagnosticsDirectory, value); }
+    }
+
     /// <summary>
     /// Maps the system endpoints to the provided route group builder.
     /// </summary>
@@ -43,7 +51,7 @@ public static class SystemEndpoints
         string? targetPath;
         if (!string.IsNullOrWhiteSpace(path))
         {
-            if (path.Contains("..", StringComparison.Ordinal))
+            if (SecurityHelper.ContainsTraversalSegment(path))
             {
                 return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
             }
@@ -127,14 +135,13 @@ public static class SystemEndpoints
         [FromServices] IPluginScanCache pluginScanCache,
         [FromServices] IInitializationService? initService = null,
         [FromServices] ICacheManager? cacheManager = null,
-        [FromServices] IScanCacheService? scanCacheService = null,
         CancellationToken token = default
     )
     {
         if (
             request == null
             || string.IsNullOrWhiteSpace(request.Path)
-            || request.Path.Contains("..", StringComparison.Ordinal)
+            || SecurityHelper.ContainsTraversalSegment(request.Path)
         )
         {
             return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
@@ -146,19 +153,29 @@ public static class SystemEndpoints
             return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
         }
 
-        var resolvedPath = initService?.ResolveSptPath([safePath]) ?? safePath;
-        var sptVer = await sptInstall.GetAndValidateSptVersionAsync(resolvedPath, token);
-        if (sptVer == null)
+        await WebEndpoints.WorkspaceLock.WaitAsync(token);
+        try
         {
-            return Results.BadRequest(new ErrorResponse("The specified directory is not a valid SPT installation."));
+            var resolvedPath = initService?.ResolveSptPath([safePath]) ?? safePath;
+            var sptVer = await sptInstall.GetAndValidateSptVersionAsync(resolvedPath, token);
+            if (sptVer == null)
+            {
+                return Results.BadRequest(
+                    new ErrorResponse("The specified directory is not a valid SPT installation.")
+                );
+            }
+
+            cmdArgs.SetSptPath(resolvedPath);
+            cacheManager?.Clear();
+            pluginScanCache.Clear();
+            pendingScanState.UpdateState([], []);
+
+            return Results.Ok(new SetSptPathResponse(resolvedPath, sptVer.ToString(), true));
         }
-
-        cmdArgs.SetSptPath(resolvedPath);
-        cacheManager?.Clear();
-        pluginScanCache.Clear();
-        pendingScanState.UpdateState([], []);
-
-        return Results.Ok(new SetSptPathResponse(resolvedPath, sptVer.ToString(), true));
+        finally
+        {
+            WebEndpoints.WorkspaceLock.Release();
+        }
     }
 
     private static async Task<IResult> ExportDiagnosticsAsync(
@@ -194,7 +211,7 @@ public static class SystemEndpoints
             if (
                 requestedDest.StartsWith(@"\\", StringComparison.Ordinal)
                 || requestedDest.StartsWith("//", StringComparison.Ordinal)
-                || requestedDest.Contains("..", StringComparison.Ordinal)
+                || SecurityHelper.ContainsTraversalSegment(requestedDest)
             )
             {
                 return Results.BadRequest(
@@ -242,10 +259,28 @@ public static class SystemEndpoints
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
+                if (File.Exists(archivePath))
+                {
+                    try
+                    {
+                        File.Delete(archivePath);
+                    }
+                    catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
+                    {
+                        // Best-effort cleanup of orphaned diagnostic zip
+                    }
+                }
+
                 return Results.BadRequest(
                     new ErrorResponse($"Could not write diagnostic bundle to the specified path: {ex.Message}")
                 );
             }
+        }
+
+        var exportedDir = Path.GetDirectoryName(Path.GetFullPath(archivePath));
+        if (!string.IsNullOrWhiteSpace(exportedDir))
+        {
+            LastExportedDiagnosticsDirectory = exportedDir;
         }
 
         return Results.Ok(new DiagExportResponse(archivePath, $"Diagnostic bundle exported to {archivePath}."));
@@ -288,20 +323,28 @@ public static class SystemEndpoints
         CancellationToken token = default
     )
     {
-        pluginScanCache.Clear();
-        cacheManager.Clear();
-        pendingScanState.UpdateState([], []);
-        ignoredUpdateStore?.ClearCache();
-        confirmedMatchStore?.ClearCache();
-
-        var success = await maintenanceService.CleanAppDataAsync(token);
-        if (!success)
+        await WebEndpoints.WorkspaceLock.WaitAsync(token);
+        try
         {
-            return Results.BadRequest(
-                new ErrorResponse("Application data directory does not exist or could not be cleaned.")
-            );
-        }
+            pluginScanCache.Clear();
+            cacheManager.Clear();
+            pendingScanState.UpdateState([], []);
+            ignoredUpdateStore?.ClearCache();
+            confirmedMatchStore?.ClearCache();
 
-        return Results.Ok(new MessageResponse("Application cache and state cleared."));
+            var success = await maintenanceService.CleanAppDataAsync(token);
+            if (!success)
+            {
+                return Results.BadRequest(
+                    new ErrorResponse("Application data directory does not exist or could not be cleaned.")
+                );
+            }
+
+            return Results.Ok(new MessageResponse("Application cache and state cleared."));
+        }
+        finally
+        {
+            WebEndpoints.WorkspaceLock.Release();
+        }
     }
 }

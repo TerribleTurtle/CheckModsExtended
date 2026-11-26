@@ -18,8 +18,6 @@ namespace CheckModsExtended.Services.Web;
 /// </summary>
 public static class UpdateEndpoints
 {
-    private static readonly SemaphoreSlim _updateLock = new(1, 1);
-
     /// <summary>
     /// Maps the update endpoints to the provided route group builder.
     /// </summary>
@@ -37,6 +35,8 @@ public static class UpdateEndpoints
         [FromServices] IInitializationService initService,
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IWebProgressTracker progressTracker,
+        [FromServices] IScanCacheService? cacheService = null,
+        [FromServices] ISptInstallationService? sptInstall = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -48,7 +48,8 @@ public static class UpdateEndpoints
             initService,
             cmdArgs,
             progressTracker,
-            cacheService: null,
+            cacheService,
+            sptInstall,
             cancellationToken
         );
     }
@@ -61,6 +62,7 @@ public static class UpdateEndpoints
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IWebProgressTracker progressTracker,
         [FromServices] IScanCacheService? cacheService = null,
+        [FromServices] ISptInstallationService? sptInstall = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -73,6 +75,7 @@ public static class UpdateEndpoints
             cmdArgs,
             progressTracker,
             cacheService,
+            sptInstall,
             cancellationToken
         );
     }
@@ -86,82 +89,91 @@ public static class UpdateEndpoints
         CommandLineArgs cmdArgs,
         IWebProgressTracker progressTracker,
         IScanCacheService? cacheService,
+        ISptInstallationService? sptInstall,
         CancellationToken cancellationToken
     )
     {
-        var sptPath = initService.ResolveSptPath(cmdArgs.Args);
-        if (string.IsNullOrWhiteSpace(sptPath))
+        await WebEndpoints.WorkspaceLock.WaitAsync(cancellationToken);
+        try
         {
-            return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));
-        }
-
-        var req = request ?? new UpdateModsRequest();
-        var mods = pendingScanState.Mods;
-        if (mods == null || mods.Count == 0)
-        {
-            return Results.BadRequest(new ErrorResponse("No scan state available or no mods found."));
-        }
-
-        var hasIdFilter = req.ModIds is { Count: > 0 };
-        var hasNameFilter = req.ModNames is { Count: > 0 };
-
-        IEnumerable<Mod> candidateMods;
-        if (hasIdFilter || hasNameFilter)
-        {
-            candidateMods = mods.Where(m =>
+            var sptPath = initService.ResolveSptPath(cmdArgs.Args);
+            if (string.IsNullOrWhiteSpace(sptPath))
             {
-                var idMatch = hasIdFilter && m.Api.ApiModId.HasValue && req.ModIds!.Contains(m.Api.ApiModId.Value);
-                var nameMatch =
-                    hasNameFilter
-                    && req.ModNames!.Any(name =>
-                        string.Equals(name, m.DisplayName, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(name, m.Local.LocalName, StringComparison.OrdinalIgnoreCase)
-                    );
-                return (idMatch || nameMatch) && IsModEligibleForUpdate(m);
-            });
-        }
-        else
-        {
-            candidateMods = mods.Where(IsModEligibleForUpdate);
-        }
+                return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));
+            }
 
-        var seenApiIds = new HashSet<int>();
-        var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
-        var targetMods = new List<Mod>();
+            await WebEndpoints.EnsurePendingStateHydratedAsync(
+                pendingScanState,
+                cacheService,
+                sptInstall,
+                sptPath,
+                cancellationToken
+            );
 
-        foreach (var mod in candidateMods)
-        {
-            if (mod.Api.ApiModId.HasValue)
+            var req = request ?? new UpdateModsRequest();
+            var mods = pendingScanState.Mods;
+            if (mods == null || mods.Count == 0)
             {
-                if (seenApiIds.Add(mod.Api.ApiModId.Value))
+                return Results.BadRequest(new ErrorResponse("No scan state available or no mods found."));
+            }
+
+            var hasIdFilter = req.ModIds is { Count: > 0 };
+            var hasNameFilter = req.ModNames is { Count: > 0 };
+
+            IEnumerable<Mod> candidateMods;
+            if (hasIdFilter || hasNameFilter)
+            {
+                candidateMods = mods.Where(m =>
                 {
-                    targetMods.Add(mod);
-                }
+                    var idMatch = hasIdFilter && m.Api.ApiModId.HasValue && req.ModIds!.Contains(m.Api.ApiModId.Value);
+                    var nameMatch =
+                        hasNameFilter
+                        && req.ModNames!.Any(name =>
+                            string.Equals(name, m.DisplayName, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(name, m.Local.LocalName, StringComparison.OrdinalIgnoreCase)
+                        );
+                    return (idMatch || nameMatch) && IsModEligibleForUpdate(m);
+                });
             }
             else
             {
-                if (seenMods.Add(mod))
+                candidateMods = mods.Where(IsModEligibleForUpdate);
+            }
+
+            var seenApiIds = new HashSet<int>();
+            var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
+            var targetMods = new List<Mod>();
+
+            foreach (var mod in candidateMods)
+            {
+                if (mod.Api.ApiModId.HasValue)
                 {
-                    targetMods.Add(mod);
+                    if (seenApiIds.Add(mod.Api.ApiModId.Value))
+                    {
+                        targetMods.Add(mod);
+                    }
+                }
+                else
+                {
+                    if (seenMods.Add(mod))
+                    {
+                        targetMods.Add(mod);
+                    }
                 }
             }
-        }
 
-        if (targetMods.Count == 0)
-        {
-            return Results.BadRequest(new ErrorResponse("No matching mods found for update."));
-        }
+            if (targetMods.Count == 0)
+            {
+                return Results.BadRequest(new ErrorResponse("No matching mods found for update."));
+            }
 
-        var options = new ModInstallOptions(
-            ComponentFilter: string.IsNullOrWhiteSpace(req.ComponentFilter) ? "all" : req.ComponentFilter,
-            DryRun: dryRun,
-            KeepExtraFiles: req.KeepExtraFiles,
-            CreateBackup: req.CreateBackup
-        );
+            var options = new ModInstallOptions(
+                ComponentFilter: string.IsNullOrWhiteSpace(req.ComponentFilter) ? "all" : req.ComponentFilter,
+                DryRun: dryRun,
+                KeepExtraFiles: req.KeepExtraFiles,
+                CreateBackup: req.CreateBackup
+            );
 
-        await _updateLock.WaitAsync(cancellationToken);
-        try
-        {
             var results = new List<ModInstallResult>();
             for (var i = 0; i < targetMods.Count; i++)
             {
@@ -233,7 +245,7 @@ public static class UpdateEndpoints
         }
         finally
         {
-            _updateLock.Release();
+            WebEndpoints.WorkspaceLock.Release();
         }
     }
 

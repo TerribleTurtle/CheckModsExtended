@@ -28,7 +28,7 @@ public sealed class AppPaths
                 return;
             }
 
-            if (value.Contains("..") || SecurityHelper.GetSafePath(value) is null)
+            if (SecurityHelper.ContainsTraversalSegment(value) || SecurityHelper.GetSafePath(value) is null)
             {
                 throw new ArgumentException("Invalid AppDataDirectory path.", nameof(value));
             }

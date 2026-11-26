@@ -68,7 +68,7 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
             if (trimmedOutput is not null)
             {
                 if (
-                    trimmedOutput.Contains("..", StringComparison.Ordinal)
+                    SecurityHelper.ContainsTraversalSegment(trimmedOutput)
                     || trimmedOutput.StartsWith(@"\\", StringComparison.Ordinal)
                     || trimmedOutput.StartsWith("//", StringComparison.Ordinal)
                     || SecurityHelper.GetSafePath(trimmedOutput) is null

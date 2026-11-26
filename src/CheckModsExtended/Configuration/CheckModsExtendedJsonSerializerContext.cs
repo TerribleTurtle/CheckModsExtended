@@ -36,7 +36,6 @@ namespace CheckModsExtended.Configuration;
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.MisplacedModDto))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.CrossInstalledDirectoryDto))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.MisplacedModReportDto))]
-[JsonSerializable(typeof(CheckModsExtended.Services.Web.ExportModDto))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.OpenSystemRequest))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.ConfirmMatchRequest))]
 [JsonSerializable(typeof(CheckModsExtended.Services.Web.UnlinkMatchRequest))]

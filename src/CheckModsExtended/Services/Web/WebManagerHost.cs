@@ -97,7 +97,7 @@ public static class WebManagerHost
                     var origin = originValues.ToString();
                     if (
                         !Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
-                        || !IsAllowedOrigin(originUri, context.Request.Host, isLoopbackBinding)
+                        || !IsAllowedOrigin(originUri, context.Request.Scheme, context.Request.Host, isLoopbackBinding)
                     )
                     {
                         context.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -329,11 +329,33 @@ public static class WebManagerHost
         return FindAvailablePort(BasePort, MaxPort);
     }
 
-    private static bool IsAllowedOrigin(Uri originUri, HostString requestHost, bool isLoopbackBinding)
+    internal static bool IsAllowedOrigin(
+        Uri originUri,
+        string requestScheme,
+        HostString requestHost,
+        bool isLoopbackBinding
+    )
     {
-        if (originUri.IsLoopback)
+        if (
+            !string.Equals(originUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(originUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+        )
         {
-            return true;
+            return false;
+        }
+
+        if (!string.Equals(originUri.Scheme, requestScheme, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var expectedPort =
+            requestHost.Port
+            ?? (string.Equals(requestScheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ? 443 : 80);
+
+        if (originUri.IsLoopback && IsLoopbackHost(requestHost.Host))
+        {
+            return originUri.Port == expectedPort;
         }
 
         if (isLoopbackBinding)
@@ -341,8 +363,8 @@ public static class WebManagerHost
             return false;
         }
 
-        return string.Equals(originUri.Authority, requestHost.Value, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(originUri.Host, requestHost.Host, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(originUri.Host, requestHost.Host, StringComparison.OrdinalIgnoreCase)
+            && originUri.Port == expectedPort;
     }
 
     private static int FindAvailablePort(int startingPort, int maxPort)

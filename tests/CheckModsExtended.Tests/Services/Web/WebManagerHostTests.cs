@@ -57,4 +57,70 @@ public class WebManagerHostTests
         var cmdArgs = app.Services.GetRequiredService<CommandLineArgs>();
         Assert.Equal(new[] { @"C:\Games\SPT" }, cmdArgs.Args);
     }
+
+    [Fact]
+    public void is_allowed_origin_enforces_scheme_and_port_matching_including_default_ports()
+    {
+        var httpLoopbackDefault = new Microsoft.AspNetCore.Http.HostString("localhost");
+        Assert.True(
+            WebManagerHost.IsAllowedOrigin(
+                new Uri("http://localhost"),
+                "http",
+                httpLoopbackDefault,
+                isLoopbackBinding: true
+            )
+        );
+        Assert.True(
+            WebManagerHost.IsAllowedOrigin(
+                new Uri("http://127.0.0.1:80"),
+                "http",
+                httpLoopbackDefault,
+                isLoopbackBinding: true
+            )
+        );
+        Assert.False(
+            WebManagerHost.IsAllowedOrigin(
+                new Uri("https://localhost"),
+                "http",
+                httpLoopbackDefault,
+                isLoopbackBinding: true
+            )
+        );
+
+        var loopbackPort = new Microsoft.AspNetCore.Http.HostString("127.0.0.1", 37194);
+        Assert.True(
+            WebManagerHost.IsAllowedOrigin(
+                new Uri("http://localhost:37194"),
+                "http",
+                loopbackPort,
+                isLoopbackBinding: true
+            )
+        );
+        Assert.False(
+            WebManagerHost.IsAllowedOrigin(
+                new Uri("http://localhost:8080"),
+                "http",
+                loopbackPort,
+                isLoopbackBinding: true
+            )
+        );
+
+        var lanHost = new Microsoft.AspNetCore.Http.HostString("192.168.1.50", 37194);
+        Assert.True(
+            WebManagerHost.IsAllowedOrigin(
+                new Uri("http://192.168.1.50:37194"),
+                "http",
+                lanHost,
+                isLoopbackBinding: false
+            )
+        );
+        Assert.False(
+            WebManagerHost.IsAllowedOrigin(
+                new Uri("http://192.168.1.50:9999"),
+                "http",
+                lanHost,
+                isLoopbackBinding: false
+            )
+        );
+    }
 }

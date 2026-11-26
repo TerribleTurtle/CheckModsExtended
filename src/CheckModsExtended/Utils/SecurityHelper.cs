@@ -9,6 +9,35 @@ namespace CheckModsExtended.Utils;
 public static class SecurityHelper
 {
     /// <summary>
+    /// Determines whether the supplied path contains a relative parent-directory traversal segment (<c>..</c>).
+    /// Unlike a raw substring check, this permits legitimate folder names that merely contain consecutive dots.
+    /// </summary>
+    /// <param name="path">The path to inspect.</param>
+    /// <returns><c>true</c> if any path segment is <c>..</c>; otherwise, <c>false</c>.</returns>
+    public static bool ContainsTraversalSegment(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var segments = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        foreach (var segment in segments)
+        {
+            var trimmed = segment.Trim();
+            if (
+                string.Equals(trimmed, "..", StringComparison.Ordinal)
+                || trimmed.EndsWith(":..", StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Validates and returns a safe absolute path, preventing directory traversal attacks. Resolves relative path
     /// segments and ensures the result stays within the base path if provided.
     /// </summary>

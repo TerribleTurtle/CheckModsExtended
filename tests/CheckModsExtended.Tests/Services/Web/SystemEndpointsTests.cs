@@ -729,6 +729,165 @@ public sealed class SystemEndpointsTests
         catch (OperationCanceledException) { }
     }
 
+    [Fact]
+    public async Task Download_diagnostics_streams_zip_and_deletes_temp_archive()
+    {
+        var tempZip = Path.Combine(Path.GetTempPath(), "cme_diag_dl_" + Guid.NewGuid().ToString("N") + ".zip");
+        await File.WriteAllBytesAsync(
+            tempZip,
+            [0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+        var fakeDiag = new FakeDiagnosticService { ArchivePath = tempZip };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IDiagnosticService>(fakeDiag);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.GetAsync($"{url}/api/system/diag/download");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            Assert.Equal(22, bytes.Length);
+            Assert.False(File.Exists(tempZip));
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+            if (File.Exists(tempZip))
+            {
+                File.Delete(tempZip);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Export_diagnostics_when_move_fails_cleans_up_orphaned_source_zip()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_diag_fail_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var sourceZip = Path.Combine(tempDir, "diag.zip");
+        await File.WriteAllTextAsync(sourceZip, "zip");
+        var destDir = Path.Combine(tempDir, "dest");
+        Directory.CreateDirectory(Path.Combine(destDir, "diag.zip")); // Directory colliding with target file name
+
+        var fakeDiag = new FakeDiagnosticService { ArchivePath = sourceZip };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IDiagnosticService>(fakeDiag);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/system/diag",
+                new DiagExportRequest(destDir),
+                CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest
+            );
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.False(File.Exists(sourceZip));
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Settings_endpoints_get_post_and_reject_oversized_payload()
+    {
+        var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+        fakeFs.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+            "{\"LoggingOptions\":{\"LogLevel\":\"Info\"}}"
+        );
+        var settingsService = new SettingsService(fakeFs);
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<ISettingsService>(settingsService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var getResp = await client.GetAsync($"{url}/api/settings");
+            Assert.Equal(HttpStatusCode.OK, getResp.StatusCode);
+            Assert.Contains("LogLevel", await getResp.Content.ReadAsStringAsync());
+
+            var postResp = await client.PostAsync(
+                $"{url}/api/settings",
+                new StringContent(
+                    "{\"LoggingOptions\":{\"LogLevel\":\"Debug\"}}",
+                    System.Text.Encoding.UTF8,
+                    "application/json"
+                )
+            );
+            Assert.Equal(HttpStatusCode.OK, postResp.StatusCode);
+
+            var oversized = "{\"k\":\"" + new string('a', 70000) + "\"}";
+            var bigResp = await client.PostAsync(
+                $"{url}/api/settings",
+                new StringContent(oversized, System.Text.Encoding.UTF8, "application/json")
+            );
+            Assert.Equal(HttpStatusCode.BadRequest, bigResp.StatusCode);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     private sealed class FakeFolderPickerService : IFolderPickerService
     {
         public string? SelectedPath { get; set; }

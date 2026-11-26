@@ -1112,4 +1112,417 @@ public class WebEndpointsTests
             catch (System.OperationCanceledException) { }
         }
     }
+
+    [Fact]
+    public async Task Get_local_preserves_full_cached_metadata_and_returns_misplaced_mods()
+    {
+        var sptPath = Path.Combine(Path.GetTempPath(), "cme_local_meta_" + System.Guid.NewGuid().ToString("N"));
+        var pendingState = new PendingScanState();
+        var cacheService = new FakeScanCacheService();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var sptInstall = new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) };
+        var localMod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.test.richmod",
+                LocalName = "RichMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+                IsServerMod = true,
+                FilePath = Path.Combine(sptPath, "user", "mods", "RichMod", "package.json"),
+            },
+        };
+        var misplaced = new MisplacedModReport(
+            [
+                new MisplacedMod(
+                    true,
+                    "com.test.wrong",
+                    "WrongMod",
+                    "1.0.0",
+                    Path.Combine(sptPath, "BepInEx", "plugins", "WrongMod")
+                ),
+            ],
+            []
+        );
+        var scanner = new LocalRichScannerFake([localMod], misplaced);
+
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(
+                System.DateTimeOffset.UtcNow,
+                sptPath,
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 901,
+                            Name: "RichMod",
+                            LocalName: "RichMod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpdateBlocked",
+                            IsServerMod: true,
+                            ModUrl: "https://forge.sp-tarkov.com/mod/901",
+                            DownloadUrl: "https://forge.sp-tarkov.com/dl/901.zip",
+                            IncompatibilityReason: null,
+                            CompatibleVersion: "1.5.0",
+                            BlockReason: "Blocked by DepMod",
+                            BlockingMods: [new BlockingModDto(902, "DepMod", "<2.0.0")],
+                            AddedDependencies:
+                            [
+                                new DependencyChangeDto(
+                                    903,
+                                    "lib",
+                                    "LibMod",
+                                    "1.0.0",
+                                    null,
+                                    "NotInstalled",
+                                    false,
+                                    null
+                                ),
+                            ],
+                            RemovedDependencies: null,
+                            IsIgnored: true,
+                            IgnoreSource: "User",
+                            LocalGuid: "com.test.richmod"
+                        ),
+                    ],
+                    null,
+                    "4.0.0"
+                )
+            )
+        );
+
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IModScannerService>(scanner);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.GetAsync($"{url}/api/local");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var payload = await response.Content.ReadFromJsonAsync(
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.LocalScanResponse
+            );
+            Assert.NotNull(payload);
+            Assert.NotNull(payload.MisplacedMods);
+            Assert.Single(payload.MisplacedMods.WrongFolder);
+
+            var hydrated = Assert.Single(pendingState.Mods);
+            Assert.Equal("1.5.0", hydrated.Update.CompatibleVersionString);
+            Assert.Equal("Blocked by DepMod", hydrated.Update.BlockReason);
+            Assert.NotNull(hydrated.Update.BlockingMods);
+            Assert.Single(hydrated.Update.BlockingMods);
+            Assert.Equal(IgnoreSource.User, hydrated.Update.UpdateSuppressedSource);
+            Assert.NotNull(hydrated.Update.UpdateDependencyChanges);
+            Assert.Single(hydrated.Update.UpdateDependencyChanges.Added);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Get_cache_warm_hydration_reconstructs_misplaced_report_and_survives_subsequent_ignore()
+    {
+        var sptPath = @"C:\SPT_Misplaced";
+        var pendingState = new PendingScanState();
+        var cacheService = new FakeScanCacheService();
+        var ignoreService = new FakeIgnoreService();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var sptInstall = new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) };
+
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(
+                System.DateTimeOffset.UtcNow,
+                sptPath,
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 701,
+                            Name: "CacheMod",
+                            LocalName: "CacheMod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            LocalGuid: "com.test.cachemod"
+                        ),
+                    ],
+                    new MisplacedModReportDto(
+                        [new MisplacedModDto("StrayMod", "1.0.0", @"C:\SPT_Misplaced\BepInEx\plugins\StrayMod", true)],
+                        []
+                    ),
+                    "4.0.0"
+                )
+            )
+        );
+
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IIgnoreService>(ignoreService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var cacheResp = await client.GetAsync($"{url}/api/cache");
+            Assert.Equal(HttpStatusCode.OK, cacheResp.StatusCode);
+            Assert.NotNull(pendingState.MisplacedReport);
+            Assert.Single(pendingState.MisplacedReport.WrongFolder);
+
+            var ignoreResp = await client.PostAsJsonAsync(
+                $"{url}/api/ignore",
+                new IgnoreRequest(701, "1.0.0", "2.0.0"),
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, ignoreResp.StatusCode);
+            Assert.NotNull(cacheService.SavedRecord?.Response.MisplacedMods);
+            Assert.Single(cacheService.SavedRecord!.Response.MisplacedMods!.WrongFolder);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Get_status_500_does_not_leak_raw_exception_message()
+    {
+        var sptInstall = new FakeSptInstallationService { ThrowsException = true };
+        var updateCheck = new FakeUpdateCheckService();
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IUpdateCheckService>(updateCheck);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+            var response = await client.GetAsync($"{url}/api/status");
+
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("Simulated", body, System.StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("internal error", body, System.StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Request_with_cross_port_loopback_origin_returns_forbidden()
+    {
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            var parsed = new System.Uri(url);
+            var otherPort = parsed.Port == 65000 ? 65001 : 65000;
+            using var client = new HttpClient();
+
+            var req = new HttpRequestMessage(HttpMethod.Get, $"{url}/api/status");
+            req.Headers.Add("Origin", $"http://127.0.0.1:{otherPort}");
+            var resp = await client.SendAsync(req);
+
+            Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Post_system_open_rejects_local_directory_outside_spt_or_appdata()
+    {
+        var sptPath = Path.Combine(Path.GetTempPath(), "cme_open_spt_" + System.Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(sptPath);
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var outsideResp = await client.PostAsJsonAsync(
+                $"{url}/api/system/open",
+                new OpenSystemRequest(System.Environment.SystemDirectory)
+            );
+            Assert.Equal(HttpStatusCode.BadRequest, outsideResp.StatusCode);
+
+            var insideResp = await client.PostAsJsonAsync($"{url}/api/system/open", new OpenSystemRequest(sptPath));
+            Assert.Equal(HttpStatusCode.OK, insideResp.StatusCode);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+            if (Directory.Exists(sptPath))
+            {
+                Directory.Delete(sptPath, true);
+            }
+        }
+    }
+
+    [Fact]
+    public void PendingScanState_UpdateMod_updates_matching_duplicate_by_filepath()
+    {
+        var state = new PendingScanState();
+        var first = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.dup.mod",
+                LocalName = "DupMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+                IsServerMod = false,
+                FilePath = @"C:\SPT\BepInEx\plugins\CopyA\DupMod.dll",
+            },
+        };
+        var second = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.dup.mod",
+                LocalName = "DupMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+                IsServerMod = false,
+                FilePath = @"C:\SPT\BepInEx\plugins\CopyB\DupMod.dll",
+            },
+        };
+        state.UpdateState([first, second], []);
+
+        var updatedSecond = second with { Local = second.Local with { LocalVersion = "2.0.0" } };
+        state.UpdateMod(updatedSecond);
+
+        Assert.Equal("1.0.0", state.Mods[0].Local.LocalVersion);
+        Assert.Equal("2.0.0", state.Mods[1].Local.LocalVersion);
+    }
+
+    private sealed class LocalRichScannerFake(List<Mod> serverMods, MisplacedModReport misplacedReport)
+        : IModScannerService
+    {
+        public Task<List<Mod>> ScanServerModsAsync(string sptPath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(serverMods);
+        }
+
+        public Task<List<Mod>> ScanClientModsAsync(string sptPath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new List<Mod>());
+        }
+
+        public Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAllModsAsync(
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult((serverMods, new List<Mod>()));
+        }
+
+        public string? GetSptVersion(string sptPath)
+        {
+            return "4.0.0";
+        }
+
+        public Task<MisplacedModReport> DetectMisplacedModsAsync(
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult(misplacedReport);
+        }
+    }
 }

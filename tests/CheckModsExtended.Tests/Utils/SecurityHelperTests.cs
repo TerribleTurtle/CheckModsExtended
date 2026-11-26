@@ -162,4 +162,23 @@ public class SecurityHelperTests
         Assert.Null(SecurityHelper.GetSafePath("subfolder", @"\\remote-share\folder"));
         Assert.Null(SecurityHelper.GetSafePath("//remote-share/folder", @"C:\AppBase"));
     }
+
+    [Fact]
+    public void contains_traversal_segment_rejects_parent_and_drive_relative_while_allowing_dot_dot_names()
+    {
+        Assert.True(SecurityHelper.ContainsTraversalSegment("../secret"));
+        Assert.True(SecurityHelper.ContainsTraversalSegment(@"C:\Games\..\secret"));
+        Assert.True(SecurityHelper.ContainsTraversalSegment(@"C:..\secret"));
+        Assert.False(SecurityHelper.ContainsTraversalSegment(@"C:\Data\SPT..Backup"));
+
+        var appPaths = new CheckModsExtended.Configuration.AppPaths
+        {
+            AppDataDirectory = Path.Combine(Path.GetTempPath(), "SPT..Data"),
+        };
+        Assert.EndsWith("SPT..Data", appPaths.AppDataDirectory);
+        Assert.Throws<System.ArgumentException>(() =>
+        {
+            appPaths.AppDataDirectory = @"C:..\escape";
+        });
+    }
 }

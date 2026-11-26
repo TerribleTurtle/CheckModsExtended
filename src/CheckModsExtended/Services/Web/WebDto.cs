@@ -24,7 +24,7 @@ public sealed record StatusResponse(
 /// <summary>
 /// Response returned from the local scan API endpoint.
 /// </summary>
-public sealed record LocalScanResponse(List<ModDto> Mods);
+public sealed record LocalScanResponse(List<ModDto> Mods, MisplacedModReportDto? MisplacedMods = null);
 
 /// <summary>
 /// Response returned from the scan API endpoint.
@@ -103,17 +103,6 @@ public sealed record CrossInstalledDirectoryDto(string Directory, IReadOnlyList<
 public sealed record MisplacedModReportDto(
     IReadOnlyList<MisplacedModDto> WrongFolder,
     IReadOnlyList<CrossInstalledDirectoryDto> CrossInstalled
-);
-
-public sealed record ExportModDto(
-    string Name,
-    string Author,
-    string LocalVersion,
-    string? LatestVersion,
-    string Status,
-    string Type,
-    bool IsPaired,
-    IReadOnlyList<string>? Dependencies
 );
 
 /// <summary>

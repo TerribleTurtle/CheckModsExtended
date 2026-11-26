@@ -181,10 +181,18 @@ public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPi
         return false;
     }
 
+    private static readonly SemaphoreSlim _dialogLock = new(1, 1);
+
     [SupportedOSPlatform("windows")]
     private Task<string?> PickFolderWindowsAsync(string? initialDirectory, CancellationToken cancellationToken)
     {
+        if (!_dialogLock.Wait(0, cancellationToken))
+        {
+            return Task.FromResult<string?>(null);
+        }
+
         var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
 
         var staThread = new Thread(() =>
         {
@@ -204,6 +212,11 @@ public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPi
                 logger.LogWarning(ex, "Failed to open native Windows folder picker dialog");
                 tcs.TrySetResult(null);
             }
+            finally
+            {
+                registration.Dispose();
+                _dialogLock.Release();
+            }
         })
         {
             IsBackground = true,
@@ -211,7 +224,16 @@ public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPi
         };
 
         staThread.SetApartmentState(ApartmentState.STA);
-        staThread.Start();
+        try
+        {
+            staThread.Start();
+        }
+        catch
+        {
+            registration.Dispose();
+            _dialogLock.Release();
+            throw;
+        }
 
         return tcs.Task;
     }

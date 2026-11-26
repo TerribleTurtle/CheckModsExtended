@@ -25,28 +25,24 @@ public sealed class WebProgressTracker : IWebProgressTracker
     /// <inheritdoc />
     public void ReportStatus(string text)
     {
-        ScanProgress state;
         lock (_lock)
         {
             _currentText = text;
             // Deliberately do NOT reset _currentProgress to 0 so we don't cause UI flashes
             _isRateLimited = false;
             _rateLimitRetrySeconds = null;
-            state = CreateStateSnapshot();
+            BroadcastUnlocked(CreateStateSnapshot());
         }
-        Broadcast(state);
     }
 
     /// <inheritdoc />
     public void ReportProgress(double progress)
     {
-        ScanProgress state;
         lock (_lock)
         {
             _currentProgress = progress;
-            state = CreateStateSnapshot();
+            BroadcastUnlocked(CreateStateSnapshot());
         }
-        Broadcast(state);
     }
 
     /// <inheritdoc />
@@ -59,7 +55,6 @@ public sealed class WebProgressTracker : IWebProgressTracker
         double? progress = null
     )
     {
-        ScanProgress state;
         lock (_lock)
         {
             _currentPhase = phase;
@@ -79,23 +74,20 @@ public sealed class WebProgressTracker : IWebProgressTracker
                 _currentProgress = (current.Value * 100.0) / total.Value;
             }
 
-            state = CreateStateSnapshot();
+            BroadcastUnlocked(CreateStateSnapshot());
         }
-        Broadcast(state);
     }
 
     /// <inheritdoc />
     public void ReportRateLimit(int retrySeconds, string text)
     {
-        ScanProgress state;
         lock (_lock)
         {
             _isRateLimited = true;
             _rateLimitRetrySeconds = retrySeconds;
             _currentText = text;
-            state = CreateStateSnapshot();
+            BroadcastUnlocked(CreateStateSnapshot());
         }
-        Broadcast(state);
     }
 
     private ScanProgress CreateStateSnapshot()
@@ -112,14 +104,11 @@ public sealed class WebProgressTracker : IWebProgressTracker
         );
     }
 
-    private void Broadcast(ScanProgress state)
+    private void BroadcastUnlocked(ScanProgress state)
     {
-        lock (_lock)
+        foreach (var channel in _subscribers)
         {
-            foreach (var channel in _subscribers)
-            {
-                channel.Writer.TryWrite(state);
-            }
+            channel.Writer.TryWrite(state);
         }
     }
 

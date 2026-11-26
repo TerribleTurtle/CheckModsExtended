@@ -13,35 +13,7 @@ public static class ScanResponseMapper
     public static ScanResponse Map(UpdateWorkflowContext context)
     {
         var response = context.Mods.Select(m => m.ToDto(context.PendingConfirmations)).ToList();
-
-        MisplacedModReportDto? misplacedReportDto = null;
-        if (context.MisplacedReport != null && context.MisplacedReport.Any)
-        {
-            misplacedReportDto = new MisplacedModReportDto(
-                WrongFolder: context
-                    .MisplacedReport.WrongFolder.Select(m => new MisplacedModDto(
-                        Name: m.Name,
-                        Version: m.Version,
-                        FilePath: m.FilePath,
-                        IsServerMod: m.IsServerMod
-                    ))
-                    .ToList(),
-                CrossInstalled: context
-                    .MisplacedReport.CrossInstalled.Select(d => new CrossInstalledDirectoryDto(
-                        Directory: d.Directory,
-                        Mods: (d.Ambiguous ? d.Mods : d.Misplaced)
-                            .Select(m => new MisplacedModDto(
-                                Name: m.Name,
-                                Version: m.Version,
-                                FilePath: m.FilePath,
-                                IsServerMod: m.IsServerMod
-                            ))
-                            .ToList(),
-                        Ambiguous: d.Ambiguous
-                    ))
-                    .ToList()
-            );
-        }
+        var misplacedReportDto = context.MisplacedReport.ToDto();
 
         return new ScanResponse(
             response,
@@ -49,6 +21,83 @@ public static class ScanResponseMapper
             context.SptVersion?.ToString(),
             context.PendingConfirmations.Count
         );
+    }
+
+    /// <summary>
+    /// Maps a <see cref="MisplacedModReport"/> domain object to its API DTO.
+    /// </summary>
+    /// <param name="report">The misplaced mod report to map.</param>
+    /// <returns>The mapped DTO, or <c>null</c> when no misplaced mods are present.</returns>
+    public static MisplacedModReportDto? ToDto(this MisplacedModReport? report)
+    {
+        if (report == null || !report.Any)
+        {
+            return null;
+        }
+
+        return new MisplacedModReportDto(
+            WrongFolder: report
+                .WrongFolder.Select(m => new MisplacedModDto(
+                    Name: m.Name,
+                    Version: m.Version,
+                    FilePath: m.FilePath,
+                    IsServerMod: m.IsServerMod
+                ))
+                .ToList(),
+            CrossInstalled: report
+                .CrossInstalled.Select(d => new CrossInstalledDirectoryDto(
+                    Directory: d.Directory,
+                    Mods: (d.Ambiguous ? d.Mods : d.Misplaced)
+                        .Select(m => new MisplacedModDto(
+                            Name: m.Name,
+                            Version: m.Version,
+                            FilePath: m.FilePath,
+                            IsServerMod: m.IsServerMod
+                        ))
+                        .ToList(),
+                    Ambiguous: d.Ambiguous
+                ))
+                .ToList()
+        );
+    }
+
+    /// <summary>
+    /// Reconstructs a <see cref="MisplacedModReport"/> domain object from its cached API DTO.
+    /// </summary>
+    /// <param name="dto">The cached misplaced mod report DTO.</param>
+    /// <returns>The reconstructed report, or <c>null</c> when empty.</returns>
+    public static MisplacedModReport? ToDomain(this MisplacedModReportDto? dto)
+    {
+        if (dto == null)
+        {
+            return null;
+        }
+
+        var wrongFolder = (dto.WrongFolder ?? [])
+            .Select(m => new MisplacedMod(m.IsServerMod, string.Empty, m.Name, m.Version, m.FilePath))
+            .ToList();
+
+        var crossInstalled = (dto.CrossInstalled ?? [])
+            .Select(d =>
+            {
+                var mods = (d.Mods ?? [])
+                    .Select(m => new MisplacedMod(m.IsServerMod, string.Empty, m.Name, m.Version, m.FilePath))
+                    .ToList();
+                return new CrossInstalledDirectory(
+                    Directory: d.Directory,
+                    Misplaced: d.Ambiguous ? [] : mods,
+                    Mods: mods,
+                    Ambiguous: d.Ambiguous
+                );
+            })
+            .ToList();
+
+        if (wrongFolder.Count == 0 && crossInstalled.Count == 0)
+        {
+            return null;
+        }
+
+        return new MisplacedModReport(wrongFolder, crossInstalled);
     }
 
     public static MisplacedModDto ToDto(this MisplacedMod m)

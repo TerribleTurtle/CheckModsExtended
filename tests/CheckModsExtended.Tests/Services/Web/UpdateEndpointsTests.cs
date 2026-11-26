@@ -366,6 +366,7 @@ public sealed class UpdateEndpointsTests
     public async Task Updates_returns_bad_request_when_no_scan_state()
     {
         var pendingState = new PendingScanState();
+        var cacheService = new FakeScanCacheService();
         var fakeInstaller = new FakeModInstallerService();
         var launcher = new TestBrowserLauncher();
         var progressTracker = new FakeWebProgressTracker();
@@ -376,6 +377,7 @@ public sealed class UpdateEndpointsTests
             services =>
             {
                 services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
                 services.AddSingleton<IModInstallerService>(fakeInstaller);
                 services.AddSingleton<IWebProgressTracker>(progressTracker);
                 services.AddSingleton<IBrowserLauncher>(launcher);
@@ -583,6 +585,199 @@ public sealed class UpdateEndpointsTests
                 await runTask;
             }
             catch (OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Install_updates_hydrates_empty_pending_state_from_cache_on_warm_start()
+    {
+        var sptPath = @"C:\SPT_WarmUpdate";
+        var pendingState = new PendingScanState();
+        var cacheService = new FakeScanCacheService();
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(
+                DateTimeOffset.UtcNow,
+                sptPath,
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 303,
+                            Name: "WarmMod",
+                            LocalName: "WarmMod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "1.2.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: "https://forge.sp-tarkov.com/dl/303.zip",
+                            LocalGuid: "com.test.warmmod"
+                        ),
+                    ],
+                    null,
+                    "4.0.0"
+                )
+            )
+        );
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var sptInstall = new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) };
+        var fakeInstaller = new FakeModInstallerService();
+        var progressTracker = new FakeWebProgressTracker();
+        var launcher = new TestBrowserLauncher();
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IModInstallerService>(fakeInstaller);
+                services.AddSingleton<IWebProgressTracker>(progressTracker);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/updates/install",
+                new UpdateModsRequest(ModIds: [303]),
+                CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            );
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var call = Assert.Single(fakeInstaller.Calls);
+            Assert.Equal("WarmMod", call.Mod.DisplayName);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Install_updates_and_set_spt_path_serialize_under_workspace_lock()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "cme_lock_test_" + Guid.NewGuid().ToString("N"));
+        var sptPathA = Path.Combine(tempRoot, "SPT_A");
+        var sptPathB = Path.Combine(tempRoot, "SPT_B");
+        Directory.CreateDirectory(sptPathA);
+        Directory.CreateDirectory(sptPathB);
+
+        var mod = CreateTestMod("LockedMod", apiModId: 505);
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod], []);
+        var cacheService = new FakeScanCacheService();
+        var sptInstall = new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) };
+        var progressTracker = new FakeWebProgressTracker();
+        var installStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseInstall = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockingInstaller = new BlockingModInstallerService(installStarted, releaseInstall);
+        var launcher = new TestBrowserLauncher();
+
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [sptPathA],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IModInstallerService>(blockingInstaller);
+                services.AddSingleton<IWebProgressTracker>(progressTracker);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var installTask = client.PostAsJsonAsync(
+                $"{url}/api/updates/install",
+                new UpdateModsRequest(ModIds: [505]),
+                CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            );
+
+            await installStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Start path switch while install holds WorkspaceLock
+            var switchTask = client.PostAsJsonAsync(
+                $"{url}/api/system/path",
+                new SetSptPathRequest(sptPathB),
+                CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
+            );
+
+            // Path switch must NOT complete while install is still running
+            await Task.Delay(80);
+            Assert.False(switchTask.IsCompleted);
+
+            releaseInstall.SetResult(true);
+
+            var installResp = await installTask;
+            var switchResp = await switchTask;
+            Assert.Equal(HttpStatusCode.OK, installResp.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, switchResp.StatusCode);
+            Assert.NotNull(cacheService.SavedRecord);
+            Assert.Equal(sptPathA, cacheService.SavedRecord!.SptPath);
+            Assert.Empty(pendingState.Mods);
+        }
+        finally
+        {
+            releaseInstall.TrySetResult(true);
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, true);
+            }
+        }
+    }
+
+    private sealed class BlockingModInstallerService(
+        TaskCompletionSource<bool> started,
+        TaskCompletionSource<bool> release
+    ) : IModInstallerService
+    {
+        public async Task<ModInstallResult> InstallModUpdateAsync(
+            Mod mod,
+            string sptPath,
+            ModInstallOptions options,
+            CancellationToken cancellationToken = default
+        )
+        {
+            started.TrySetResult(true);
+            await release.Task.WaitAsync(cancellationToken);
+            return new ModInstallResult(
+                ModName: mod.DisplayName,
+                ApiModId: mod.Api.ApiModId,
+                OldVersion: mod.Local.LocalVersion,
+                NewVersion: mod.Update.LatestVersion ?? "1.1.0",
+                Success: true,
+                RolledBack: false,
+                AuthorUnbumpedVersionWarning: false,
+                ErrorMessage: null,
+                BackupPath: "backups/locked.zip",
+                ConfigNotices: []
+            );
         }
     }
 

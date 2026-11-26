@@ -51,6 +51,8 @@ public static class BackupEndpoints
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IPendingScanState? pendingScanState = null,
         [FromServices] IScanCacheService? cacheService = null,
+        [FromServices] ISptInstallationService? sptInstall = null,
+        [FromServices] ICompatibilityValidationService? compatibilityService = null,
         CancellationToken token = default
     )
     {
@@ -62,112 +64,144 @@ public static class BackupEndpoints
             return Results.BadRequest(new ErrorResponse("Either BackupZipPath or ModIdOrName must be specified."));
         }
 
-        var sptPath = initService.ResolveSptPath(cmdArgs.Args);
-        if (string.IsNullOrWhiteSpace(sptPath))
+        await WebEndpoints.WorkspaceLock.WaitAsync(token);
+        try
         {
-            return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));
-        }
-
-        var backups = await backupService.GetBackupsAsync(request.ModIdOrName, sptPath, token);
-        ModBackupEntry? targetBackup;
-
-        if (!string.IsNullOrWhiteSpace(request.BackupZipPath))
-        {
-            targetBackup = backups.FirstOrDefault(b =>
-                string.Equals(b.BackupZipPath, request.BackupZipPath, StringComparison.OrdinalIgnoreCase)
-            );
-            if (targetBackup == null && !string.IsNullOrWhiteSpace(request.ModIdOrName))
+            var sptPath = initService.ResolveSptPath(cmdArgs.Args);
+            if (string.IsNullOrWhiteSpace(sptPath))
             {
-                var allBackups = await backupService.GetBackupsAsync(null, sptPath, token);
-                targetBackup = allBackups.FirstOrDefault(b =>
+                return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));
+            }
+
+            var backups = await backupService.GetBackupsAsync(request.ModIdOrName, sptPath, token);
+            ModBackupEntry? targetBackup;
+
+            if (!string.IsNullOrWhiteSpace(request.BackupZipPath))
+            {
+                targetBackup = backups.FirstOrDefault(b =>
                     string.Equals(b.BackupZipPath, request.BackupZipPath, StringComparison.OrdinalIgnoreCase)
                 );
+                if (targetBackup == null && !string.IsNullOrWhiteSpace(request.ModIdOrName))
+                {
+                    var allBackups = await backupService.GetBackupsAsync(null, sptPath, token);
+                    targetBackup = allBackups.FirstOrDefault(b =>
+                        string.Equals(b.BackupZipPath, request.BackupZipPath, StringComparison.OrdinalIgnoreCase)
+                    );
+                }
             }
-        }
-        else
-        {
-            targetBackup = backups.OrderByDescending(b => b.CreatedAtUtc).FirstOrDefault();
-        }
-
-        if (targetBackup == null)
-        {
-            return Results.NotFound(new ErrorResponse("No matching backup archive found."));
-        }
-
-        if (
-            !string.IsNullOrWhiteSpace(targetBackup.SptPath)
-            && !ModPathUtils.ArePathsEquivalent(targetBackup.SptPath, sptPath)
-        )
-        {
-            return Results.BadRequest(new ErrorResponse("Backup belongs to a different SPT installation."));
-        }
-
-        var result = await backupService.RestoreBackupAsync(targetBackup, sptPath, token);
-        if (result.TryPickT1(out var err, out _))
-        {
-            return Results.BadRequest(new ErrorResponse(err.Message));
-        }
-
-        if (pendingScanState != null)
-        {
-            var match = pendingScanState.Mods.FirstOrDefault(m =>
-                (targetBackup.ApiModId.HasValue && m.Api.ApiModId == targetBackup.ApiModId.Value)
-                || string.Equals(m.DisplayName, targetBackup.ModName, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(m.Local.LocalName, targetBackup.ModName, StringComparison.OrdinalIgnoreCase)
-            );
-            if (match == null && !string.IsNullOrWhiteSpace(request.ModIdOrName))
+            else
             {
-                var hasFilterId = int.TryParse(request.ModIdOrName, out var filterId);
-                match = pendingScanState.Mods.FirstOrDefault(m =>
-                    (hasFilterId && m.Api.ApiModId == filterId)
-                    || string.Equals(m.DisplayName, request.ModIdOrName, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(m.Local.LocalName, request.ModIdOrName, StringComparison.OrdinalIgnoreCase)
-                );
+                targetBackup = backups.OrderByDescending(b => b.CreatedAtUtc).FirstOrDefault();
             }
 
-            if (match != null)
+            if (targetBackup == null)
             {
-                UpdateStatus nextStatus;
-                if (!string.IsNullOrWhiteSpace(match.Update.BlockReason))
-                {
-                    nextStatus = UpdateStatus.UpdateBlocked;
-                }
-                else if (string.IsNullOrWhiteSpace(match.Update.LatestVersion))
-                {
-                    nextStatus = UpdateStatus.Unknown;
-                }
-                else if (SemVer.AreVersionsEquivalent(targetBackup.Version, match.Update.LatestVersion))
-                {
-                    nextStatus = UpdateStatus.UpToDate;
-                }
-                else if (SemVer.CompareVersions(targetBackup.Version, match.Update.LatestVersion) > 0)
-                {
-                    nextStatus = UpdateStatus.NewerInstalled;
-                }
-                else
-                {
-                    nextStatus = UpdateStatus.UpdateAvailable;
-                }
-
-                var updatedMod = match with
-                {
-                    Local = match.Local with { LocalVersion = targetBackup.Version },
-                    Update = match.Update with { UpdateStatus = nextStatus },
-                };
-                pendingScanState.UpdateMod(updatedMod);
+                return Results.NotFound(new ErrorResponse("No matching backup archive found."));
             }
-        }
 
-        await WebEndpoints.SavePendingStateToCacheAsync(pendingScanState, cacheService, cmdArgs, sptPath, token);
-
-        return Results.Ok(
-            new RestoreBackupResponse(
-                targetBackup.ModName,
-                targetBackup.Version,
-                targetBackup.BackupZipPath,
-                $"Restored {targetBackup.ModName} to v{targetBackup.Version}."
+            if (
+                !string.IsNullOrWhiteSpace(targetBackup.SptPath)
+                && !ModPathUtils.ArePathsEquivalent(targetBackup.SptPath, sptPath)
             )
-        );
+            {
+                return Results.BadRequest(new ErrorResponse("Backup belongs to a different SPT installation."));
+            }
+
+            var result = await backupService.RestoreBackupAsync(targetBackup, sptPath, token);
+            if (result.TryPickT1(out var err, out _))
+            {
+                return Results.BadRequest(new ErrorResponse(err.Message));
+            }
+
+            if (pendingScanState != null)
+            {
+                await WebEndpoints.EnsurePendingStateHydratedAsync(
+                    pendingScanState,
+                    cacheService,
+                    sptInstall,
+                    sptPath,
+                    token
+                );
+
+                var match = pendingScanState.Mods.FirstOrDefault(m =>
+                    (targetBackup.ApiModId.HasValue && m.Api.ApiModId == targetBackup.ApiModId.Value)
+                    || string.Equals(m.DisplayName, targetBackup.ModName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(m.Local.LocalName, targetBackup.ModName, StringComparison.OrdinalIgnoreCase)
+                );
+                if (match == null && !string.IsNullOrWhiteSpace(request.ModIdOrName))
+                {
+                    var hasFilterId = int.TryParse(request.ModIdOrName, out var filterId);
+                    match = pendingScanState.Mods.FirstOrDefault(m =>
+                        (hasFilterId && m.Api.ApiModId == filterId)
+                        || string.Equals(m.DisplayName, request.ModIdOrName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(m.Local.LocalName, request.ModIdOrName, StringComparison.OrdinalIgnoreCase)
+                    );
+                }
+
+                if (match != null)
+                {
+                    UpdateStatus nextStatus;
+                    if (!string.IsNullOrWhiteSpace(match.Update.BlockReason))
+                    {
+                        nextStatus = UpdateStatus.UpdateBlocked;
+                    }
+                    else if (string.IsNullOrWhiteSpace(match.Update.LatestVersion))
+                    {
+                        nextStatus = UpdateStatus.Unknown;
+                    }
+                    else if (SemVer.AreVersionsEquivalent(targetBackup.Version, match.Update.LatestVersion))
+                    {
+                        nextStatus = UpdateStatus.UpToDate;
+                    }
+                    else if (SemVer.CompareVersions(targetBackup.Version, match.Update.LatestVersion) > 0)
+                    {
+                        nextStatus = UpdateStatus.NewerInstalled;
+                    }
+                    else
+                    {
+                        nextStatus = UpdateStatus.UpdateAvailable;
+                    }
+
+                    var updatedMod = match with
+                    {
+                        Local = match.Local with { LocalVersion = targetBackup.Version, LocalSptVersion = null },
+                        Update = match.Update with
+                        {
+                            UpdateStatus = nextStatus,
+                            IsLocalSptIncompatible = false,
+                            IncompatibilityReason = null,
+                        },
+                    };
+
+                    var sptVer = pendingScanState.SptVersion;
+                    if (compatibilityService != null && sptVer != null)
+                    {
+                        var (checkedMods, _) = compatibilityService.CheckModVersionCompatibility([updatedMod], sptVer);
+                        if (checkedMods.Count > 0)
+                        {
+                            updatedMod = checkedMods[0];
+                        }
+                    }
+
+                    pendingScanState.UpdateMod(updatedMod);
+                }
+            }
+
+            await WebEndpoints.SavePendingStateToCacheAsync(pendingScanState, cacheService, cmdArgs, sptPath, token);
+
+            return Results.Ok(
+                new RestoreBackupResponse(
+                    targetBackup.ModName,
+                    targetBackup.Version,
+                    targetBackup.BackupZipPath,
+                    $"Restored {targetBackup.ModName} to v{targetBackup.Version}."
+                )
+            );
+        }
+        finally
+        {
+            WebEndpoints.WorkspaceLock.Release();
+        }
     }
 
     private static async Task<IResult> CreateBackupsAsync(
@@ -177,90 +211,108 @@ public static class BackupEndpoints
         [FromServices] IInitializationService initService,
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IFileSystem? fileSystem = null,
+        [FromServices] IScanCacheService? cacheService = null,
+        [FromServices] ISptInstallationService? sptInstall = null,
         CancellationToken token = default
     )
     {
-        var sptPath = initService.ResolveSptPath(cmdArgs.Args);
-        if (string.IsNullOrWhiteSpace(sptPath))
+        await WebEndpoints.WorkspaceLock.WaitAsync(token);
+        try
         {
-            return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));
-        }
-
-        var req = request ?? new CreateBackupRequest();
-        var mods = pendingScanState.Mods;
-        if (mods == null || mods.Count == 0)
-        {
-            return Results.BadRequest(new ErrorResponse("No scan state available or no mods found."));
-        }
-
-        var hasIdFilter = req.ModIds is { Count: > 0 };
-        var hasNameFilter = req.ModNames is { Count: > 0 };
-
-        IEnumerable<Mod> candidateMods;
-        if (req.AllMods || (!hasIdFilter && !hasNameFilter))
-        {
-            candidateMods = mods;
-        }
-        else
-        {
-            candidateMods = mods.Where(m =>
+            var sptPath = initService.ResolveSptPath(cmdArgs.Args);
+            if (string.IsNullOrWhiteSpace(sptPath))
             {
-                var idMatch = hasIdFilter && m.Api.ApiModId.HasValue && req.ModIds!.Contains(m.Api.ApiModId.Value);
-                var nameMatch =
-                    hasNameFilter
-                    && req.ModNames!.Any(name =>
-                        string.Equals(name, m.DisplayName, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(name, m.Local?.LocalName, StringComparison.OrdinalIgnoreCase)
-                    );
-                return idMatch || nameMatch;
-            });
-        }
-
-        var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
-        var targetMods = new List<Mod>();
-        foreach (var mod in candidateMods)
-        {
-            if (seenMods.Add(mod))
-            {
-                targetMods.Add(mod);
-            }
-        }
-
-        if (targetMods.Count == 0)
-        {
-            return Results.BadRequest(new ErrorResponse("No matching mods found to back up."));
-        }
-
-        var created = new List<ModBackupEntry>();
-        var errors = new List<string>();
-
-        foreach (var mod in targetMods)
-        {
-            var relPaths = ModBackupService.CollectModRelativePaths(mod, sptPath, fileSystem);
-            if (relPaths.Count == 0 && !string.IsNullOrWhiteSpace(mod.Local?.FilePath))
-            {
-                relPaths = [Path.GetRelativePath(sptPath, mod.Local.FilePath)];
+                return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));
             }
 
-            var result = await backupService.CreateBackupAsync(mod, sptPath, relPaths, token);
-            result.Switch(
-                entry =>
-                {
-                    created.Add(entry);
-                },
-                error =>
-                {
-                    errors.Add($"{mod.DisplayName}: {error.Message}");
-                }
+            await WebEndpoints.EnsurePendingStateHydratedAsync(
+                pendingScanState,
+                cacheService,
+                sptInstall,
+                sptPath,
+                token
             );
-        }
 
-        var message = created.Count > 0 ? $"Created {created.Count} backup(s)." : "No backups were created.";
-        if (errors.Count > 0)
+            var req = request ?? new CreateBackupRequest();
+            var mods = pendingScanState.Mods;
+            if (mods == null || mods.Count == 0)
+            {
+                return Results.BadRequest(new ErrorResponse("No scan state available or no mods found."));
+            }
+
+            var hasIdFilter = req.ModIds is { Count: > 0 };
+            var hasNameFilter = req.ModNames is { Count: > 0 };
+
+            IEnumerable<Mod> candidateMods;
+            if (req.AllMods || (!hasIdFilter && !hasNameFilter))
+            {
+                candidateMods = mods;
+            }
+            else
+            {
+                candidateMods = mods.Where(m =>
+                {
+                    var idMatch = hasIdFilter && m.Api.ApiModId.HasValue && req.ModIds!.Contains(m.Api.ApiModId.Value);
+                    var nameMatch =
+                        hasNameFilter
+                        && req.ModNames!.Any(name =>
+                            string.Equals(name, m.DisplayName, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(name, m.Local?.LocalName, StringComparison.OrdinalIgnoreCase)
+                        );
+                    return idMatch || nameMatch;
+                });
+            }
+
+            var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
+            var targetMods = new List<Mod>();
+            foreach (var mod in candidateMods)
+            {
+                if (seenMods.Add(mod))
+                {
+                    targetMods.Add(mod);
+                }
+            }
+
+            if (targetMods.Count == 0)
+            {
+                return Results.BadRequest(new ErrorResponse("No matching mods found to back up."));
+            }
+
+            var created = new List<ModBackupEntry>();
+            var errors = new List<string>();
+
+            foreach (var mod in targetMods)
+            {
+                var relPaths = ModBackupService.CollectModRelativePaths(mod, sptPath, fileSystem);
+                if (relPaths.Count == 0 && !string.IsNullOrWhiteSpace(mod.Local?.FilePath))
+                {
+                    relPaths = [Path.GetRelativePath(sptPath, mod.Local.FilePath)];
+                }
+
+                var result = await backupService.CreateBackupAsync(mod, sptPath, relPaths, token);
+                result.Switch(
+                    entry =>
+                    {
+                        created.Add(entry);
+                    },
+                    error =>
+                    {
+                        errors.Add($"{mod.DisplayName}: {error.Message}");
+                    }
+                );
+            }
+
+            var message = created.Count > 0 ? $"Created {created.Count} backup(s)." : "No backups were created.";
+            if (errors.Count > 0)
+            {
+                message += $" ({errors.Count} error(s))";
+            }
+
+            return Results.Ok(new CreateBackupResponse(created, errors, message));
+        }
+        finally
         {
-            message += $" ({errors.Count} error(s))";
+            WebEndpoints.WorkspaceLock.Release();
         }
-
-        return Results.Ok(new CreateBackupResponse(created, errors, message));
     }
 }

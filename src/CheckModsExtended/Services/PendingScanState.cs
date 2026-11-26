@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CheckModsExtended.Models;
@@ -113,9 +114,32 @@ public sealed class PendingScanState : IPendingScanState
     {
         lock (_lock)
         {
-            var index = _mods.FindIndex(m =>
-                string.Equals(m.Local.Guid, mod.Local.Guid, StringComparison.OrdinalIgnoreCase)
-            );
+            var index = -1;
+
+            if (!string.IsNullOrWhiteSpace(mod.Local.FilePath))
+            {
+                index = _mods.FindIndex(m =>
+                    string.Equals(m.Local.Guid, mod.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(m.Local.FilePath, mod.Local.FilePath, StringComparison.OrdinalIgnoreCase)
+                );
+            }
+
+            if (index < 0)
+            {
+                index = _mods.FindIndex(m =>
+                    string.Equals(m.Local.Guid, mod.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                    && m.Local.IsServerMod == mod.Local.IsServerMod
+                    && string.Equals(m.Local.LocalName, mod.Local.LocalName, StringComparison.OrdinalIgnoreCase)
+                );
+            }
+
+            if (index < 0)
+            {
+                index = _mods.FindIndex(m =>
+                    string.Equals(m.Local.Guid, mod.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                );
+            }
+
             if (index >= 0)
             {
                 _mods[index] = mod;

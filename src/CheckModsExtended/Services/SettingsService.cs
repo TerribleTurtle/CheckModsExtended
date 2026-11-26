@@ -224,7 +224,7 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         }
 
         if (
-            path.Contains("..", StringComparison.Ordinal)
+            SecurityHelper.ContainsTraversalSegment(path)
             || path.StartsWith(@"\\", StringComparison.Ordinal)
             || path.StartsWith("//", StringComparison.Ordinal)
             || SecurityHelper.GetSafePath(path) is null
