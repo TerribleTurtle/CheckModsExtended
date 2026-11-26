@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title x-text="documentTitle">CheckModsExtended // MANAGER</title>
+    <title>CheckModsExtended // MANAGER</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
     <link rel="stylesheet" href="css/base.css">
     <link rel="stylesheet" href="css/layout.css">
@@ -59,7 +59,7 @@
                                 <div class="text-2xs text-muted p-2">No saved SPT folders yet. Click Browse to add one.</div>
                             </template>
                             <template x-for="saved in ui.savedSptPaths" :key="saved.path">
-                                <div class="saved-path-item" :class="{'active': isCurrentSptPath(saved.path)}" @click="setSptPath(saved.path); ui.showPathSwitcher = false;">
+                                <div class="saved-path-item" :class="{'active': isCurrentSptPath(saved.path)}" @click="setSptPath(saved.path)">
                                     <div class="flex flex-col overflow-hidden flex-1">
                                         <div class="flex items-center gap-xs">
                                             <span x-text="isCurrentSptPath(saved.path) ? '⚡' : '📁'"></span>
@@ -81,8 +81,8 @@
                         </div>
 
                         <div class="flex gap-xs">
-                            <input type="text" x-model="ui.pathInput" placeholder="Or paste folder path (e.g. B:\Game Storage\SPT)" aria-label="SPT installation folder path" class="form-input flex-1 text-xs font-mono" @keydown.enter="setSptPath(ui.pathInput); ui.showPathSwitcher = false;">
-                            <button type="button" class="btn-secondary text-xs" @click="setSptPath(ui.pathInput); ui.showPathSwitcher = false;">Add</button>
+                            <input type="text" x-model="ui.pathInput" placeholder="Or paste folder path (e.g. B:\Game Storage\SPT)" aria-label="SPT installation folder path" class="form-input flex-1 text-xs font-mono" @keydown.enter="setSptPath(ui.pathInput)">
+                            <button type="button" class="btn-secondary text-xs" @click="setSptPath(ui.pathInput)">Add</button>
                         </div>
                     </div>
                 </div>
@@ -260,19 +260,19 @@
             <div class="workspace-split" :class="{'has-inspector': selectedMod}">
                 <!-- Left Pane: High-Density 8-Column Mod Grid -->
                 <div class="workspace-main">
-                    <div class="table-container relative" @scroll="ui.isScrolledToBottom = ($event.target.scrollHeight - $event.target.scrollTop <= $event.target.clientHeight + 10)">
+                    <div class="table-container relative">
                         <table class="mod-table" :class="{'opacity-50 pointer-events-none': ui.scanning && mods.length > 0}">
                             <thead>
                                 <tr>
                                     <th class="col-select">
                                         <input type="checkbox" class="row-checkbox" aria-label="Select all mods" :checked="isAllSelected" :indeterminate="isIndeterminate" @change="toggleSelectAll()">
                                     </th>
-                                    <th class="col-status" @click="setSort('status')" :aria-sort="sort.column === 'status' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Status</th>
-                                    <th class="col-name" @click="setSort('name')" :aria-sort="sort.column === 'name' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Mod Name</th>
+                                    <th class="col-status" tabindex="0" @click="setSort('status')" @keydown.enter="setSort('status')" @keydown.space.prevent="setSort('status')" :aria-sort="sort.column === 'status' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Status</th>
+                                    <th class="col-name" tabindex="0" @click="setSort('name')" @keydown.enter="setSort('name')" @keydown.space.prevent="setSort('name')" :aria-sort="sort.column === 'name' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Mod Name</th>
                                     <th class="col-author">Author</th>
-                                    <th class="col-scope" @click="setSort('type')" :aria-sort="sort.column === 'type' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Scope</th>
+                                    <th class="col-scope" tabindex="0" @click="setSort('type')" @keydown.enter="setSort('type')" @keydown.space.prevent="setSort('type')" :aria-sort="sort.column === 'type' ? (sort.direction === 'asc' ? 'ascending' : (sort.direction === 'paired' ? 'other' : 'descending')) : 'none'">Scope</th>
                                     <th class="col-installed">Installed Ver</th>
-                                    <th class="col-latest" @click="setSort('version')" :aria-sort="sort.column === 'version' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Latest Ver</th>
+                                    <th class="col-latest" tabindex="0" @click="setSort('version')" @keydown.enter="setSort('version')" @keydown.space.prevent="setSort('version')" :aria-sort="sort.column === 'version' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Latest Ver</th>
                                     <th class="col-actions">Actions</th>
                                 </tr>
                             </thead>
@@ -302,7 +302,7 @@
                                     </tr>
                                 </template>
                                 <template x-for="mod in filteredMods" :key="getModKey(mod)">
-                                    <tr :data-guid="mod.localGuid" :class="{ 'selected': selectedMod && ((selectedMod.localGuid && selectedMod.localGuid === mod.localGuid) || (selectedMod.id && selectedMod.id === mod.id)), 'keyboard-focus': ui.keyboardFocusedGuid === mod.localGuid }" @click="selectMod(mod)">
+                                    <tr :data-guid="mod.localGuid" :data-mod-key="getModKey(mod)" :class="{ 'selected': selectedMod && getModKey(selectedMod) === getModKey(mod), 'keyboard-focus': ui.keyboardFocusedKey === getModKey(mod) }" @click="selectMod(mod)">
                                         <!-- 1. Checkbox -->
                                         <td class="col-select" @click.stop>
                                             <input type="checkbox" class="row-checkbox action-select" :value="getModKey(mod)" aria-label="Select mod" :checked="isSelected(mod)" @change="toggleSelect(mod, $event)">
@@ -434,7 +434,11 @@
                                             <div class="compare-label" x-text="`by ${selectedMod?.candidateApiAuthor || 'Unknown'}`"></div>
                                         </div>
                                     </div>
-                                    <div class="confidence-bar-container mt-2">
+                                    <div class="flex items-center justify-between text-2xs text-muted mt-2 mb-1">
+                                        <span>Match confidence</span>
+                                        <span class="font-mono font-semibold" x-text="`${Math.round(selectedMod?.confidenceScore || 0)}%`"></span>
+                                    </div>
+                                    <div class="confidence-bar-container">
                                         <div class="confidence-bar" :style="`width: ${selectedMod?.confidenceScore || 0}%; background: hsl(${(selectedMod?.confidenceScore || 0) * 1.2}, 80%, 55%);`"></div>
                                     </div>
                                     <div class="confirm-actions">
@@ -459,7 +463,7 @@
                                 </div>
                             </template>
 
-                            <template x-if="selectedMod && selectedMod.status === 'Incompatible' && selectedMod.compatibleVersion && selectedMod.downloadUrl">
+                            <template x-if="selectedMod && selectedMod.status === 'Incompatible' && canUpdateMod(selectedMod)">
                                 <div class="alert-box alert-warning">
                                     <h3 class="text-warning">SPT Version Update Available</h3>
                                     <p class="text-xs">
@@ -469,11 +473,13 @@
                                 </div>
                             </template>
 
-                            <template x-if="selectedMod && selectedMod.status === 'Incompatible' && !(selectedMod.compatibleVersion && selectedMod.downloadUrl)">
+                            <template x-if="selectedMod && selectedMod.status === 'Incompatible' && !canUpdateMod(selectedMod)">
                                 <div class="alert-box alert-error">
                                     <h3 class="text-error">Incompatible with Current SPT</h3>
-                                    <p class="text-xs" x-text="selectedMod.incompatibilityReason || 'Not compatible with this SPT version.'"></p>
-                                    <div class="text-xs mt-1 text-error">No compatible version available for SPT <span x-text="meta.sptVersion || 'current'"></span>.</div>
+                                    <p class="text-xs" x-text="selectedMod.incompatibilityReason || ('No compatible version available for SPT ' + (meta.sptVersion || 'current') + '.')"></p>
+                                    <template x-if="selectedMod.blockReason">
+                                        <div class="text-xs mt-1 text-error" x-text="'Update blocked: ' + selectedMod.blockReason.replace(/_/g, ' ')"></div>
+                                    </template>
                                 </div>
                             </template>
 
@@ -621,7 +627,7 @@
                             <!-- Install Option Controls -->
                             <div class="mb-3">
                                 <label class="form-label" for="inspector-component-filter">Component Filter</label>
-                                <select id="inspector-component-filter" x-model="updater.componentFilter" @change="refreshPlannedUpdates()" class="form-input w-full text-xs mb-2">
+                                <select id="inspector-component-filter" x-model="updater.componentFilter" @change="refreshInspectorPlan()" class="form-input w-full text-xs mb-2">
                                     <option value="all">All Components (Server &amp; Client)</option>
                                     <option value="server">Server Only</option>
                                     <option value="client">Client Only</option>
@@ -637,7 +643,7 @@
                             </div>
 
                             <!-- Latest Installation Result for Selected Mod -->
-                            <template x-for="res in (updater.installResults || []).filter(r => (r.modName === (selectedMod?.name || selectedMod?.localName) || (selectedMod?.id && r.apiModId === selectedMod?.id)))" :key="res.modName">
+                            <template x-for="(res, rIdx) in (updater.installResults || []).filter(r => (r.modName === (selectedMod?.name || selectedMod?.localName) || (selectedMod?.id && r.apiModId === selectedMod?.id)))" :key="(res.apiModId || res.modName || 'res') + ':' + rIdx">
                                 <div class="mb-3">
                                     <div class="detail-section-title">Latest Installation Result</div>
                                     <div class="alert-box mb-2" :class="res.success && !res.rolledBack ? 'alert-success' : 'alert-error'">
@@ -678,7 +684,7 @@
                             </template>
 
                             <!-- Plan Preview Table for Selected Mod -->
-                            <template x-for="plan in (updater.planResults || []).filter(r => (r.modName === (selectedMod?.name || selectedMod?.localName) || (selectedMod?.id && r.apiModId === selectedMod?.id)))" :key="plan.modName">
+                            <template x-for="(plan, pIdx) in (updater.planResults || []).filter(r => (r.modName === (selectedMod?.name || selectedMod?.localName) || (selectedMod?.id && r.apiModId === selectedMod?.id)))" :key="(plan.apiModId || plan.modName || 'plan') + ':' + pIdx">
                                 <div class="mt-2">
                                     <div class="detail-section-title">Planned Update Details</div>
 
@@ -725,7 +731,7 @@
                                                         </tr>
                                                     </thead>
                                                     <tbody>
-                                                        <template x-for="act in plan.plannedActions" :key="act.sourceRelativePath">
+                                                        <template x-for="(act, aIdx) in plan.plannedActions" :key="(act.targetAbsolutePath || act.sourceRelativePath) + ':' + aIdx">
                                                             <tr>
                                                                 <td>
                                                                     <span class="badge" :class="act.willWriteDotNew ? 'badge-warning' : (act.isConfigFile ? 'badge-info' : 'badge-neutral')" x-text="act.willWriteDotNew ? '.NEW' : (act.isConfigFile ? 'CONFIG' : 'COPY')"></span>
@@ -789,11 +795,11 @@
     </div>
 
     <!-- ───── Global Update Preview Modal (Batch or Single) ───── -->
-    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.updateModalOpen}" @click.self="closeUpdateModal()">
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Planned Mod Updates" x-cloak :class="{'hidden': !ui.updateModalOpen}" @click.self="closeUpdateModal()">
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h2>Planned Mod Updates (<span x-text="updater.planResults.length"></span>)</h2>
-                <button class="btn-close-detail" @click="closeUpdateModal()">&times;</button>
+                <button class="btn-close-detail" aria-label="Close update plan modal" @click="closeUpdateModal()">&times;</button>
             </div>
             <div class="modal-body">
                 <!-- Install Option Controls -->
@@ -821,7 +827,7 @@
                 <template x-if="updater.installResults && updater.installResults.length > 0">
                     <div class="mb-4">
                         <div class="detail-section-title">Installation Results</div>
-                        <template x-for="item in updater.installResults" :key="item.modName">
+                        <template x-for="(item, iIdx) in updater.installResults" :key="(item.apiModId || item.modName || 'item') + ':' + iIdx">
                             <div class="alert-box mb-2" :class="item.success && !item.rolledBack ? 'alert-success' : 'alert-error'">
                                 <div class="flex items-center justify-between mb-1">
                                     <span class="font-semibold text-xs" :class="item.success && !item.rolledBack ? 'text-success' : 'text-error'" x-text="`${item.modName}: ${item.success && !item.rolledBack ? 'Updated' : 'Failed'}`"></span>
@@ -867,7 +873,7 @@
                 <template x-if="!updater.planning && (!updater.planResults || updater.planResults.length === 0)">
                     <p class="text-muted text-xs">No update plans currently generated.</p>
                 </template>
-                <template x-for="res in (updater.planResults || [])" :key="res.modName">
+                <template x-for="(res, rIdx) in (updater.planResults || [])" :key="(res.apiModId || res.modName || 'plan') + ':' + rIdx">
                     <div class="settings-group mb-2">
                         <div class="flex items-center justify-between mb-1">
                             <span class="font-semibold text-sm" x-text="res.modName"></span>
@@ -914,7 +920,7 @@
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <template x-for="act in res.plannedActions" :key="act.sourceRelativePath">
+                                        <template x-for="(act, aIdx) in res.plannedActions" :key="(act.targetAbsolutePath || act.sourceRelativePath) + ':' + aIdx">
                                             <tr>
                                                 <td>
                                                     <span class="badge" :class="act.willWriteDotNew ? 'badge-warning' : (act.isConfigFile ? 'badge-info' : 'badge-neutral')" x-text="act.willWriteDotNew ? '.NEW' : (act.isConfigFile ? 'CONFIG' : 'COPY')"></span>
@@ -941,14 +947,11 @@
     </div>
 
     <!-- ───── Global Backups Modal ───── -->
-    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.backupsModalOpen}" @click.self="closeBackupsModal()">
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Mod Backups Archive" x-cloak :class="{'hidden': !ui.backupsModalOpen}" @click.self="closeBackupsModal()">
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h2>Mod Backups Archive</h2>
-                <div class="flex items-center gap-xs">
-                    <button class="btn-primary text-xs" @click="backupAllMods()" :disabled="backups.creating">Backup All Mods</button>
-                    <button class="btn-close-detail" @click="closeBackupsModal()">&times;</button>
-                </div>
+                <button class="btn-close-detail" aria-label="Close backups modal" @click="closeBackupsModal()">&times;</button>
             </div>
             <div class="modal-body">
                 <template x-if="backups.loading">
@@ -981,18 +984,18 @@
     </div>
 
     <!-- ───── Discord Support Export Modal ───── -->
-    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showDiscordModal}" @click.self="ui.showDiscordModal = false">
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Discord Support Report" x-cloak :class="{'hidden': !ui.showDiscordModal}" @click.self="closeModals()">
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h2>Discord Support Report</h2>
-                <button class="btn-close-detail" @click="ui.showDiscordModal = false">&times;</button>
+                <button class="btn-close-detail" aria-label="Close Discord support modal" @click="closeModals()">&times;</button>
             </div>
             <div class="modal-body">
-                <p class="text-xs text-muted mb-2">The report below was copied to your clipboard. You can paste it directly into Discord support channels, or copy it manually from the box below:</p>
+                <p class="text-xs text-muted mb-2">Use the buttons below to copy this report for Discord support channels, or select and copy it directly from the box:</p>
                 <textarea class="form-input w-full font-mono text-xs" style="height: 320px; resize: vertical;" readonly :value="ui.discordReportMarkdown" @click="$event.target.select()"></textarea>
             </div>
             <div class="modal-footer">
-                <button class="btn-secondary" @click="ui.showDiscordModal = false">Close</button>
+                <button class="btn-secondary" @click="closeModals()">Close</button>
                 <button class="btn-secondary" @click="copyModsList($event)">Copy Mod List</button>
                 <button class="btn-secondary" @click="exportMarkdown()">Copy Markdown Table</button>
                 <button class="btn-secondary" @click="exportJson()">Copy JSON</button>
@@ -1002,11 +1005,11 @@
     </div>
 
     <!-- ───── Export Diagnostics Confirmation Modal ───── -->
-    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showDiagnosticsModal}" @click.self="closeModals()">
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Export Diagnostics Bundle" x-cloak :class="{'hidden': !ui.showDiagnosticsModal}" @click.self="closeModals()">
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Export Diagnostics Bundle</h2>
-                <button class="btn-close-detail" @click="closeModals()">&times;</button>
+                <button class="btn-close-detail" aria-label="Close diagnostics modal" @click="closeModals()">&times;</button>
             </div>
             <div class="modal-body">
                 <p class="text-xs text-muted mb-3">
@@ -1043,11 +1046,11 @@
     </div>
 
     <!-- ───── Confirm Match Modal ───── -->
-    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showConfirmModal}" @click.self="closeModals()">
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Confirm Mod Match" x-cloak :class="{'hidden': !ui.showConfirmModal}" @click.self="closeModals()">
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Confirm Mod Match</h2>
-                <button class="btn-close-detail" @click="closeModals()">&times;</button>
+                <button class="btn-close-detail" aria-label="Close match confirmation modal" @click="closeModals()">&times;</button>
             </div>
             <div class="modal-body" x-show="confirmTarget">
                 <p class="text-muted text-xs mb-2">
@@ -1065,7 +1068,11 @@
                         <div class="compare-label" x-text="`Author: ${confirmTarget?.candidateApiAuthor || 'Unknown'}`"></div>
                     </div>
                 </div>
-                <div class="confidence-bar-container mt-2">
+                <div class="flex items-center justify-between text-2xs text-muted mt-2 mb-1">
+                    <span>Match confidence</span>
+                    <span class="font-mono font-semibold" x-text="`${Math.round(confirmTarget?.confidenceScore || 0)}%`"></span>
+                </div>
+                <div class="confidence-bar-container">
                     <div class="confidence-bar" :style="`width: ${confirmTarget?.confidenceScore || 0}%; background: hsl(${(confirmTarget?.confidenceScore || 0) * 1.2}, 80%, 55%);`"></div>
                 </div>
                 <div class="confirm-actions mt-3">
@@ -1084,11 +1091,11 @@
     </div>
 
     <!-- ───── Manage Ignore List Modal ───── -->
-    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showIgnoreModal}" @click.self="closeModals()">
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Manage Ignored Updates" x-cloak :class="{'hidden': !ui.showIgnoreModal}" @click.self="closeModals()">
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Manage Ignored Updates</h2>
-                <button class="btn-close-detail" @click="closeModals()">&times;</button>
+                <button class="btn-close-detail" aria-label="Close ignored updates modal" @click="closeModals()">&times;</button>
             </div>
             <div class="modal-body">
                 <div class="flex items-center justify-between gap-xs mb-3 flex-wrap">
@@ -1126,11 +1133,11 @@
     </div>
 
     <!-- ───── First-Run Community Ignore List Modal ───── -->
-    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showCommunityListModal}" @click.self="ui.showCommunityListModal = false">
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Community Ignore List Setup" x-cloak :class="{'hidden': !ui.showCommunityListModal}" @click.self="closeModals()">
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Community Ignore List Setup</h2>
-                <button class="btn-close-detail" @click="ui.showCommunityListModal = false">&times;</button>
+                <button class="btn-close-detail" aria-label="Close community ignore list modal" @click="closeModals()">&times;</button>
             </div>
             <div class="modal-body">
                 <p class="text-sm mb-4">
@@ -1145,11 +1152,11 @@
     </div>
 
     <!-- ───── Settings Modal ───── -->
-    <div class="modal-overlay glass-modal" x-cloak :class="{'hidden': !ui.showSettingsModal}" @click.self="closeModals()">
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Application Settings" x-cloak :class="{'hidden': !ui.showSettingsModal}" @click.self="closeModals()">
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h2>Application Settings</h2>
-                <button class="btn-close-detail" @click="closeModals()">&times;</button>
+                <button class="btn-close-detail" aria-label="Close settings modal" @click="closeModals()">&times;</button>
             </div>
             <div class="modal-body">
                 <template x-if="ui.loadingSettings">

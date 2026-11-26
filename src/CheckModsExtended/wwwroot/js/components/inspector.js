@@ -7,11 +7,7 @@ import { ApiService } from '../services/api.js';
 export const inspectorMethods = {
     selectMod(mod) {
         this.selectedMod = mod;
-        this.ui.keyboardFocusedGuid = null;
-    },
-
-    closeDetail() {
-        this.selectedMod = null;
+        this.ui.keyboardFocusedKey = null;
     },
 
     setInspectorTab(tab) {
@@ -159,6 +155,7 @@ export const inspectorMethods = {
     },
 
     openConfirmModal(mod) {
+        this.ui.lastFocus = document.activeElement;
         this.confirmTarget = mod;
         this.ui.showConfirmModal = true;
     },
@@ -232,25 +229,6 @@ export const inspectorMethods = {
         }
     },
 
-    async bulkUpdate(btnEvent) {
-        const selectedMods = this.selectedMods;
-        if (btnEvent) btnEvent.target.classList.add('is-loading');
-        try {
-            for (const m of selectedMods) {
-                const url = m.downloadUrl || m.modUrl;
-                if (url) {
-                    try {
-                        await ApiService.systemOpen(url);
-                    } catch (e) {
-                        this.showToast(`Error opening URL for ${m.name}: ${e}`, 'error');
-                    }
-                }
-            }
-        } finally {
-            if (btnEvent) btnEvent.target.classList.remove('is-loading');
-        }
-    },
-
     async bulkIgnore(btnEvent) {
         const selectedMods = this.selectedMods.filter(mod =>
             mod && mod.id > 0 && mod.localVersion && mod.latestVersion && mod.latestVersion !== 'Unknown' && mod.status === 'UpdateAvailable'
@@ -279,18 +257,6 @@ export const inspectorMethods = {
         this.ui.selectedIds.clear();
         this.selectedModIds = [];
         this.updateFilteredMods();
-    },
-
-    async bulkDownloadUpdates() {
-        for (const m of this.downloadableUpdates) {
-            this.systemOpen(m.downloadUrl);
-        }
-    },
-
-    async bulkOpenPages() {
-        for (const m of this.pageUpdates) {
-            this.systemOpen(m.modUrl);
-        }
     },
 
     async showIgnoreDashboard() {
@@ -377,7 +343,7 @@ export const inspectorMethods = {
         if (mod.status === 'UpdateAvailable') return 'UPDATE';
         if (mod.status === 'UpdateBlocked') return 'BLOCKED';
         if (mod.status === 'Incompatible') {
-            return (mod.compatibleVersion && mod.downloadUrl) ? 'SPT UPDATE' : 'INCOMPATIBLE';
+            return this.canUpdateMod(mod) ? 'SPT UPDATE' : 'INCOMPATIBLE';
         }
         return 'UNKNOWN';
     },
@@ -385,6 +351,11 @@ export const inspectorMethods = {
     handleKeydown(e) {
         const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.showCommunityListModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal || this.ui.showDiagnosticsModal;
         if (e.key === 'Escape') {
+            if (this.ui.showPathSwitcher) {
+                this.ui.showPathSwitcher = false;
+                document.querySelector('.path-switcher-btn')?.focus();
+                return;
+            }
             if (modalOpen) {
                 this.closeModals();
                 return;
@@ -397,12 +368,13 @@ export const inspectorMethods = {
 
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
 
-        if (!modalOpen && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        if (!modalOpen && !this.ui.showPathSwitcher && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             if (this.filteredMods.length === 0) return;
             e.preventDefault();
             let idx = -1;
             if (this.selectedMod) {
-                idx = this.filteredMods.findIndex(m => m.localGuid ? m.localGuid === this.selectedMod.localGuid : m.id === this.selectedMod.id);
+                const selectedKey = this.getModKey(this.selectedMod);
+                idx = this.filteredMods.findIndex(m => this.getModKey(m) === selectedKey);
             }
 
             if (idx === -1) {
@@ -413,12 +385,12 @@ export const inspectorMethods = {
             }
             this.selectedMod = this.filteredMods[idx];
             if (this.selectedMod) {
-                this.ui.keyboardFocusedGuid = this.selectedMod.localGuid;
-                const rawGuid = this.selectedMod.localGuid || '';
-                const escapedGuid = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
-                    ? CSS.escape(rawGuid)
-                    : String(rawGuid).replace(/["\\]/g, '\\$&');
-                document.querySelector(`tr[data-guid="${escapedGuid}"]`)?.scrollIntoView({ block: 'nearest' });
+                const modKey = this.getModKey(this.selectedMod);
+                this.ui.keyboardFocusedKey = modKey;
+                const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                    ? CSS.escape(modKey)
+                    : String(modKey).replace(/["\\]/g, '\\$&');
+                document.querySelector(`tr[data-mod-key="${escapedKey}"]`)?.scrollIntoView({ block: 'nearest' });
             }
         }
     }

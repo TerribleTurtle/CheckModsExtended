@@ -4,14 +4,22 @@
  * selected batches, and bulk safe updates.
  */
 import { ApiService } from '../services/api.js';
+import { compareSemVer } from '../utils.js';
 
 export const updaterMethods = {
     openUpdateModal() {
+        if (!this.ui.updateModalOpen) {
+            this.ui.lastFocus = document.activeElement;
+        }
         this.ui.updateModalOpen = true;
     },
 
     closeUpdateModal() {
         this.ui.updateModalOpen = false;
+        if (this.ui.lastFocus) {
+            this.ui.lastFocus.focus();
+            this.ui.lastFocus = null;
+        }
     },
 
     async planModUpdates({ modIds = null, modNames = null, componentFilter = null, keepExtraFiles = null, createBackup = null, openModal = false } = {}) {
@@ -47,7 +55,7 @@ export const updaterMethods = {
             return res;
         } catch (err) {
             this.showToast(`Update planning failed: ${err.message}`, 'error');
-            throw err;
+            return null;
         } finally {
             if (typeof this.stopLoader === 'function' && !this.ui.scanning) this.stopLoader();
             this.updater.planning = false;
@@ -86,11 +94,14 @@ export const updaterMethods = {
                     );
                     if (mod) {
                         mod.localVersion = result.newVersion || mod.compatibleVersion || mod.latestVersion || mod.localVersion;
-                        if ((mod.latestVersion && mod.localVersion === mod.latestVersion) || (mod.compatibleVersion && mod.localVersion === mod.compatibleVersion)) {
+                        if (
+                            (mod.latestVersion && mod.latestVersion !== 'Unknown' && compareSemVer(mod.localVersion, mod.latestVersion) === 0)
+                            || (mod.compatibleVersion && compareSemVer(mod.localVersion, mod.compatibleVersion) === 0)
+                        ) {
                             mod.status = 'UpToDate';
                             mod.incompatibilityReason = null;
                         }
-                        if (this.selectedMod && this.selectedMod !== mod && ((mod.id && this.selectedMod.id === mod.id) || (mod.localGuid && this.selectedMod.localGuid === mod.localGuid))) {
+                        if (this.selectedMod && this.selectedMod !== mod && this.getModKey(this.selectedMod) === this.getModKey(mod)) {
                             this.selectedMod.localVersion = mod.localVersion;
                             this.selectedMod.status = mod.status;
                             this.selectedMod.incompatibilityReason = mod.incompatibilityReason;
@@ -118,7 +129,7 @@ export const updaterMethods = {
             return res;
         } catch (err) {
             this.showToast(`Update installation failed: ${err.message}`, 'error');
-            throw err;
+            return null;
         } finally {
             if (typeof this.stopLoader === 'function' && !this.ui.scanning) this.stopLoader();
             this.updater.installing = false;
@@ -217,20 +228,6 @@ export const updaterMethods = {
         });
     },
 
-    async applyAllSafeUpdates() {
-        const safeMods = this.updatesAvailable.filter(m => !m.hasWarnings && !m.needsConfirmation);
-        if (safeMods.length === 0) {
-            this.showToast('No safe updates available to install.', 'info');
-            return null;
-        }
-        const modIds = safeMods.filter(m => m.id && m.id > 0).map(m => m.id);
-        const modNames = safeMods.filter(m => !m.id || m.id <= 0).map(m => m.localName || m.name);
-        return await this.installModUpdates({
-            modIds: modIds.length > 0 ? modIds : null,
-            modNames: modNames.length > 0 ? modNames : null
-        });
-    },
-
     async installPlannedUpdates() {
         const plans = this.updater.planResults || [];
         if (plans.length === 0) {
@@ -255,6 +252,20 @@ export const updaterMethods = {
             modIds: modIds.length > 0 ? modIds : null,
             modNames: modNames.length > 0 ? modNames : null,
             openModal: true
+        });
+    },
+
+    async refreshInspectorPlan() {
+        const target = this.selectedMod;
+        if (!target || !this.canUpdateMod(target)) {
+            return null;
+        }
+        const modIds = target.id && target.id > 0 ? [target.id] : null;
+        const modNames = !modIds ? [target.localName || target.name] : null;
+        return await this.planModUpdates({
+            modIds,
+            modNames,
+            openModal: false
         });
     }
 };

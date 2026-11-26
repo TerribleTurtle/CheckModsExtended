@@ -893,4 +893,316 @@ public sealed class GuiFrontendEndToEndTests
             }
         }
     }
+
+    [Fact]
+    public async Task WebManager_hardcore_ui_regressions_path_switch_inspector_filter_title_and_keyboard()
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var server = WireMockServer.Start();
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_ui_hardcore_" + Guid.NewGuid().ToString("N"));
+        var sptRootA = Path.Combine(tempDir, "SPT_Alpha");
+        var sptRootB = Path.Combine(tempDir, "SPT_Beta");
+
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        var originalForgeApiUrl = Environment.GetEnvironmentVariable("ForgeApiOptions__BaseUrl");
+
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+        Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", server.Urls[0] + "/");
+
+        try
+        {
+            // Setup SPT_Alpha with AlphaMod + a misplaced server mod in BepInEx/plugins
+            var alphaModDir = Path.Combine(sptRootA, "user", "mods", "AlphaMod");
+            Directory.CreateDirectory(alphaModDir);
+            await File.WriteAllTextAsync(
+                Path.Combine(alphaModDir, "package.json"),
+                """
+                {
+                  "name": "AlphaMod",
+                  "version": "1.0.0",
+                  "author": "AlphaAuthor"
+                }
+                """
+            );
+            await File.WriteAllTextAsync(Path.Combine(sptRootA, "SPT.Server.exe"), "dummy");
+            await File.WriteAllTextAsync(Path.Combine(sptRootA, ".spt_version_test"), "3.8.0");
+
+            // Setup SPT_Beta with BetaMod
+            var betaModDir = Path.Combine(sptRootB, "user", "mods", "BetaMod");
+            Directory.CreateDirectory(betaModDir);
+            await File.WriteAllTextAsync(
+                Path.Combine(betaModDir, "package.json"),
+                """
+                {
+                  "name": "BetaMod",
+                  "version": "2.0.0",
+                  "author": "BetaAuthor"
+                }
+                """
+            );
+            await File.WriteAllTextAsync(Path.Combine(sptRootB, "SPT.Server.exe"), "dummy");
+            await File.WriteAllTextAsync(Path.Combine(sptRootB, ".spt_version_test"), "3.8.0");
+
+            server
+                .Given(Request.Create().WithPath("/spt/versions").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 1,
+                                  "version": "3.8.0",
+                                  "version_major": 3,
+                                  "version_minor": 8,
+                                  "version_patch": 0,
+                                  "version_labels": "",
+                                  "mod_count": 2
+                                }
+                              ]
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": [
+                                {
+                                  "id": 10,
+                                  "name": "AlphaMod",
+                                  "slug": "alphamod",
+                                  "downloads": 50,
+                                  "owner": { "id": 1, "name": "AlphaAuthor" },
+                                  "versions": [
+                                    { "id": 100, "mod_id": 10, "version": "1.0.0", "spt_versions": ["3.8.0"] },
+                                    { "id": 101, "mod_id": 10, "version": "1.1.0", "spt_versions": ["3.8.0"], "link": "https://forge.sp-tarkov.com/dl/alpha.zip" }
+                                  ]
+                                },
+                                {
+                                  "id": 20,
+                                  "name": "BetaMod",
+                                  "slug": "betamod",
+                                  "downloads": 50,
+                                  "owner": { "id": 2, "name": "BetaAuthor" },
+                                  "versions": [
+                                    { "id": 200, "mod_id": 20, "version": "2.0.0", "spt_versions": ["3.8.0"] }
+                                  ]
+                                }
+                              ]
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods/updates").UsingGet())
+                .RespondWith(
+                    Response
+                        .Create()
+                        .WithStatusCode(200)
+                        .WithBody(
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "updates": [
+                                  {
+                                    "current_version": { "mod_id": 10, "version": "1.0.0" },
+                                    "recommended_version": { "mod_id": 10, "version": "1.1.0", "link": "https://forge.sp-tarkov.com/dl/alpha.zip" }
+                                  }
+                                ]
+                              }
+                            }
+                            """
+                        )
+                );
+
+            server
+                .Given(Request.Create().WithPath("/mods/dependencies").UsingGet())
+                .RespondWith(Response.Create().WithStatusCode(200).WithBody("""{"success": true, "data": []}"""));
+
+            var fakeInstaller = new E2EFakeModInstallerService();
+            var launcher = new TestBrowserLauncher();
+            using var cts = new CancellationTokenSource();
+
+            var runTask = WebManagerHost.RunAsync(
+                [sptRootA],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IModInstallerService>(fakeInstaller);
+                }
+            );
+
+            var url = await launcher.WaitForUrlAsync();
+
+            try
+            {
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
+                var page = await browser.NewPageAsync();
+                await page.SetViewportSizeAsync(1280, 900);
+
+                var pageErrors = new List<string>();
+                page.PageError += (_, msg) => pageErrors.Add(msg);
+
+                await page.GotoAsync(url);
+
+                // 1. Wait for AlphaMod and verify reactive document.title updates with outdated count
+                var alphaRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "AlphaMod" }
+                );
+                await alphaRow.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 15000 }
+                );
+                var docTitle = await page.TitleAsync();
+                Assert.Equal("(1 outdated) CheckModsExtended", docTitle);
+
+                // 2. Non-destructive invalid path switch + Escape closes popover
+                var pathSwitcherBtn = page.Locator(".path-switcher-btn");
+                await pathSwitcherBtn.ClickAsync();
+                var popover = page.Locator(".path-switcher-popover");
+                await popover.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                var pathInput = popover.Locator("input[aria-label='SPT installation folder path']");
+                await pathInput.FillAsync(Path.Combine(tempDir, "DoesNotExist"));
+                await popover.Locator("button", new LocatorLocatorOptions { HasText = "Add" }).ClickAsync();
+
+                await page.Locator("#toast-container .toast")
+                    .Filter(new LocatorFilterOptions { HasText = "Failed to switch SPT path" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                // AlphaMod must remain intact on screen (not wiped!)
+                Assert.True(await alphaRow.IsVisibleAsync());
+                // Escape closes path switcher popover
+                await page.Keyboard.PressAsync("Escape");
+                await popover.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+
+                // 3. Inspector component filter stays inline and does NOT open global update modal
+                await page.Keyboard.PressAsync("j");
+                var inspectorDock = page.Locator("aside.inspector-dock");
+                await inspectorDock.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Verify Mod Name column does not collapse when docked inspector is open at 1280px
+                var modNameBox = await page.Locator("th.col-name").BoundingBoxAsync();
+                Assert.NotNull(modNameBox);
+                Assert.True(
+                    modNameBox.Width >= 150,
+                    $"Expected Mod Name column width >= 150px with docked inspector open, got {modNameBox.Width}px"
+                );
+
+                await inspectorDock
+                    .Locator("button:visible", new LocatorLocatorOptions { HasText = "Dry Run Preview" })
+                    .First.ClickAsync();
+                await inspectorDock
+                    .Locator(".planned-actions-table")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                var planResponse = await page.RunAndWaitForResponseAsync(
+                    async () =>
+                    {
+                        await inspectorDock.Locator("#inspector-component-filter").SelectOptionAsync("server");
+                    },
+                    res =>
+                        res.Url.Contains("/api/updates/plan", StringComparison.OrdinalIgnoreCase) && res.Status == 200
+                );
+                Assert.Contains(
+                    "\"componentFilter\":\"server\"",
+                    planResponse.Request.PostData ?? string.Empty,
+                    StringComparison.OrdinalIgnoreCase
+                );
+                var globalUpdateModalHeading = page.Locator(
+                    "h2",
+                    new PageLocatorOptions { HasText = "Planned Mod Updates" }
+                );
+                Assert.False(await globalUpdateModalHeading.IsVisibleAsync());
+
+                // 4. Scope header 3rd sort ('paired') uses aria-sort="other"
+                var scopeHeader = page.Locator("th.col-scope");
+                await scopeHeader.ClickAsync(); // asc
+                Assert.Equal("ascending", await scopeHeader.GetAttributeAsync("aria-sort"));
+                await scopeHeader.ClickAsync(); // desc
+                Assert.Equal("descending", await scopeHeader.GetAttributeAsync("aria-sort"));
+                await scopeHeader.ClickAsync(); // paired
+                Assert.Equal("other", await scopeHeader.GetAttributeAsync("aria-sort"));
+
+                // 5. Switch to valid second SPT installation (SPT_Beta) and verify table switches cleanly
+                await pathSwitcherBtn.ClickAsync();
+                await pathInput.FillAsync(sptRootB);
+                await popover.Locator("button", new LocatorLocatorOptions { HasText = "Add" }).ClickAsync();
+
+                var betaRow = page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "BetaMod" });
+                await betaRow.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 15000 }
+                );
+                Assert.False(await alphaRow.IsVisibleAsync());
+                Assert.False(await inspectorDock.IsVisibleAsync());
+
+                // 6. Responsive <900px viewport check (zero errors & readable Mod Name column)
+                await page.SetViewportSizeAsync(800, 700);
+                var narrowNameBox = await page.Locator("th.col-name").BoundingBoxAsync();
+                Assert.NotNull(narrowNameBox);
+                Assert.True(
+                    narrowNameBox.Width >= 150,
+                    $"Expected Mod Name column width >= 150px at 800px viewport, got {narrowNameBox.Width}px"
+                );
+                await betaRow.ClickAsync();
+                await inspectorDock.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                Assert.Empty(pageErrors);
+                await browser.CloseAsync();
+            }
+            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
+            {
+                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
+                return;
+            }
+            finally
+            {
+                cts.Cancel();
+                try
+                {
+                    await runTask;
+                }
+                catch (TaskCanceledException) { }
+                catch (OperationCanceledException) { }
+            }
+        }
+        finally
+        {
+            server.Stop();
+            server.Dispose();
+            Environment.SetEnvironmentVariable("ForgeApiOptions__BaseUrl", originalForgeApiUrl);
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
 }

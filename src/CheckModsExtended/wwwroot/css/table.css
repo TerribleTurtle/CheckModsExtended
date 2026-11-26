@@ -10,6 +10,7 @@
 .mod-table {
     border-collapse: collapse;
     width: 100%;
+    min-width: 880px;
     table-layout: fixed;
 }
 
@@ -39,6 +40,7 @@
 
 .mod-table th[aria-sort="ascending"]::after { content: ' ▲'; color: var(--accent-brand); font-size: 8px; }
 .mod-table th[aria-sort="descending"]::after { content: ' ▼'; color: var(--accent-brand); font-size: 8px; }
+.mod-table th[aria-sort="other"]::after { content: ' ◆'; color: var(--accent-brand); font-size: 8px; }
 
 .mod-table td {
     padding: 4px 8px;
@@ -52,13 +54,40 @@
 
 /* Fixed Column Widths for High Density */
 .col-select { width: 34px; text-align: center; }
-.col-status { width: 130px; }
+.col-status { width: 118px; }
 .col-name { width: auto; }
-.col-author { width: 120px; }
-.col-scope { width: 85px; }
-.col-installed { width: 95px; }
-.col-latest { width: 135px; }
-.col-actions { width: 136px; text-align: right; }
+.col-author { width: 115px; }
+.col-scope { width: 74px; }
+.col-installed { width: 84px; }
+.col-latest { width: 128px; }
+.col-actions { width: 124px; text-align: right; }
+
+@media (max-width: 1400px) {
+    .workspace-split.has-inspector .col-author {
+        display: none;
+    }
+    .workspace-split.has-inspector .mod-table {
+        min-width: 720px;
+    }
+}
+
+@media (max-width: 1024px) {
+    .col-author {
+        display: none;
+    }
+    .mod-table {
+        min-width: 720px;
+    }
+}
+
+@media (max-width: 860px) {
+    .col-installed {
+        display: none;
+    }
+    .mod-table {
+        min-width: 630px;
+    }
+}
 
 .mod-table td.col-actions {
     overflow: visible;

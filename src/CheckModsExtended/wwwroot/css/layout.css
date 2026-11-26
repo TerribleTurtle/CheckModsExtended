@@ -390,6 +390,12 @@
 }
 
 /* ───── Responsive Breakpoints ───── */
+@media (max-width: 1380px) {
+    .inspector-dock {
+        width: 420px;
+    }
+}
+
 @media (max-width: 900px) {
     .inspector-dock {
         position: absolute;

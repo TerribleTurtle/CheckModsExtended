@@ -1,5 +1,5 @@
 /* Interactive Elements Standard Touch Targets */
-button, .btn-secondary, .btn-primary, .chip, .theme-toggle, .console-toggle, .btn-close-detail, .sort-btn, input[type="text"], select {
+button, .btn-secondary, .btn-primary, .chip, .theme-toggle, .btn-close-detail, input[type="text"], select {
     min-height: 32px;
     min-width: 32px;
 }
@@ -113,18 +113,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     border-color: var(--status-info);
 }
 
-/* Links */
-a.mod-link {
-    color: var(--text-primary);
-    text-decoration: none;
-    border-bottom: 1px dashed var(--border-default);
-    transition: color 0.2s, border-color 0.2s;
-}
-a.mod-link:hover {
-    color: var(--accent-brand);
-    border-bottom-color: var(--accent-brand);
-}
-
 /* Status Pills */
 .status-pill {
     display: inline-flex;
@@ -143,9 +131,8 @@ a.mod-link:hover {
 .status-pill-ok       { color: var(--status-success); background: var(--status-success-bg); border-color: rgba(16, 185, 129, 0.25); }
 .status-pill-update   { color: var(--status-warning); background: var(--status-warning-bg); border-color: rgba(245, 158, 11, 0.25); }
 .status-pill-blocked  { color: var(--status-error);   background: var(--status-error-bg); border-color: rgba(239, 68, 68, 0.25); }
-.status-pill-incompat { color: var(--status-error);   background: var(--status-error-bg); border-color: rgba(239, 68, 68, 0.25); }
 .status-pill-newer    { color: var(--status-info);    background: var(--status-info-bg); border-color: rgba(59, 130, 246, 0.25); }
-.status-pill-confirm  { color: #F59E0B; background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.35); }
+.status-pill-confirm  { color: var(--status-warning); background: var(--status-warning-bg); border-color: rgba(217, 119, 6, 0.35); }
 .status-pill-unknown  { color: var(--text-muted); background: transparent; border-color: var(--border-default); }
 
 /* Status Dots */

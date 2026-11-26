@@ -1,4 +1,6 @@
 :root {
+  color-scheme: dark;
+
   /* Spacing */
   --space-2xs: 2px;
   --space-xs: 4px;
@@ -78,6 +80,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-base:     #0A0A0A; 
   --bg-surface:  #121212;
   --bg-elevated: #1C1C1C;
@@ -110,6 +113,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg-base:     #F3F4F6;
   --bg-surface:  #FFFFFF;
   --bg-elevated: #F9FAFB;
@@ -119,23 +123,29 @@
   --text-secondary: #4B5563;
   --text-muted:     #6B7280;
   
-  --accent-brand:       #D946EF; /* Changed to avoid purple-to-blue, wait user asked no AI slop, let's keep orange */
   --accent-brand:       #C2410C;
   --accent-brand-hover: #9A3412;
   --accent-brand-focus: rgba(194, 65, 12, 0.2);
   --accent-brand-subtle: rgba(194, 65, 12, 0.08);
   
-  --status-success:    #059669;
-  --status-warning:    #D97706;
+  --status-success:    #047857;
+  --status-warning:    #B45309;
   --status-error:      #DC2626;
   --status-info:       #2563EB;
   --status-neutral:    #6B7280;
   
-  --status-success-bg: rgba(5, 150, 105, 0.1);
-  --status-warning-bg: rgba(217, 119, 6, 0.1);
+  --status-success-bg: rgba(4, 120, 87, 0.1);
+  --status-warning-bg: rgba(180, 83, 9, 0.12);
   --status-error-bg:   rgba(220, 38, 38, 0.1);
   --status-info-bg:    rgba(37, 99, 235, 0.1);
   --status-neutral-bg: rgba(107, 114, 128, 0.1);
+
+  --badge-major:       #B91C1C;
+  --badge-major-bg:    rgba(185, 28, 28, 0.12);
+  --badge-minor:       #B45309;
+  --badge-minor-bg:    rgba(180, 83, 9, 0.12);
+  --badge-patch:       #047857;
+  --badge-patch-bg:    rgba(4, 120, 87, 0.12);
   
   --border-subtle:  #E5E7EB;
   --border-default: #D1D5DB;
@@ -144,6 +154,7 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
+    color-scheme: light;
     --bg-base:     #F3F4F6;
     --bg-surface:  #FFFFFF;
     --bg-elevated: #F9FAFB;
@@ -158,17 +169,24 @@
     --accent-brand-focus: rgba(194, 65, 12, 0.2);
     --accent-brand-subtle: rgba(194, 65, 12, 0.08);
     
-    --status-success:    #059669;
-    --status-warning:    #D97706;
+    --status-success:    #047857;
+    --status-warning:    #B45309;
     --status-error:      #DC2626;
     --status-info:       #2563EB;
     --status-neutral:    #6B7280;
     
-    --status-success-bg: rgba(5, 150, 105, 0.1);
-    --status-warning-bg: rgba(217, 119, 6, 0.1);
+    --status-success-bg: rgba(4, 120, 87, 0.1);
+    --status-warning-bg: rgba(180, 83, 9, 0.12);
     --status-error-bg:   rgba(220, 38, 38, 0.1);
     --status-info-bg:    rgba(37, 99, 235, 0.1);
     --status-neutral-bg: rgba(107, 114, 128, 0.1);
+
+    --badge-major:       #B91C1C;
+    --badge-major-bg:    rgba(185, 28, 28, 0.12);
+    --badge-minor:       #B45309;
+    --badge-minor-bg:    rgba(180, 83, 9, 0.12);
+    --badge-patch:       #047857;
+    --badge-patch-bg:    rgba(4, 120, 87, 0.12);
     
     --border-subtle:  #E5E7EB;
     --border-default: #D1D5DB;
@@ -221,6 +239,10 @@ body {
     background: var(--text-muted);
 }
 
+[x-cloak] {
+    display: none !important;
+}
+
 /* Accessibility */
 .sr-only {
     position: absolute;
@@ -232,6 +254,25 @@ body {
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
+}
+
+.sr-only-focusable:focus {
+    position: fixed;
+    top: var(--space-sm);
+    left: var(--space-sm);
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: var(--space-xs) var(--space-sm);
+    overflow: visible;
+    clip: auto;
+    white-space: normal;
+    z-index: 2000;
+    background: var(--accent-brand);
+    color: var(--text-on-accent);
+    border-radius: var(--radius-sm);
+    text-decoration: none;
+    font-weight: 600;
 }
 
 /* Functional Glassmorphism */

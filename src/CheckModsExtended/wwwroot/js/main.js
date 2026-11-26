@@ -20,13 +20,16 @@ export function createModManager() {
 
     const coreMethods = {
         init() {
-            this.$watch('mods', () => this.updateFilteredMods());
+            this.$watch('mods', () => {
+                this.updateFilteredMods();
+                this.updateDocumentTitle();
+            });
             this.$watch('filters.search', () => this.updateFilteredMods());
             this.$watch('filters.status', () => this.updateFilteredMods());
             this.$watch('filters.type', () => this.updateFilteredMods());
-            this.$watch('filters.scope', () => this.updateFilteredMods());
             this.$watch('sort.column', () => this.updateFilteredMods());
             this.$watch('sort.direction', () => this.updateFilteredMods());
+            this.updateDocumentTitle();
 
             document.documentElement.dataset.theme = this.meta.theme;
             const savedFilter = localStorage.getItem('cme-filter-status');
@@ -216,12 +219,15 @@ export function createModManager() {
                 });
                 this.misplacedMods = this.normalizeMisplacedMods(localData.misplacedMods || localData.MisplacedMods);
                 if (this.selectedMod) {
+                    const selKey = this.getModKey(this.selectedMod);
                     const selGuid = (this.selectedMod.localGuid || '').toLowerCase();
                     const selName = (this.selectedMod.localName || this.selectedMod.name || '').toLowerCase();
-                    this.selectedMod = this.mods.find(m =>
-                        (selGuid && (m.localGuid || '').toLowerCase() === selGuid) ||
-                        (selName && ((m.localName || m.name || '').toLowerCase() === selName))
-                    ) || null;
+                    this.selectedMod = this.mods.find(m => selKey && this.getModKey(m) === selKey)
+                        || this.mods.find(m =>
+                            (selGuid && (m.localGuid || '').toLowerCase() === selGuid) ||
+                            (selName && ((m.localName || m.name || '').toLowerCase() === selName))
+                        )
+                        || null;
                 }
                 this.meta.lastScan = Date.now();
                 this.showToast(`Local offline scan complete. ${this.mods.length} mods reconciled on disk.`, 'success');

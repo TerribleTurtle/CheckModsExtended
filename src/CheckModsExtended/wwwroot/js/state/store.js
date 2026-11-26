@@ -14,8 +14,7 @@ export function createInitialState() {
         filters: {
             search: '',
             status: 'all',
-            type: 'all',
-            scope: 'all'
+            type: 'all'
         },
         sort: {
             column: 'status',
@@ -26,7 +25,7 @@ export function createInitialState() {
             initialLoading: true,
             driftDetected: false,
             showMisplacedDetails: false,
-            keyboardFocusedGuid: null,
+            keyboardFocusedKey: null,
             localScanController: null,
             selectedIds: new Set(),
             lastFocus: null,
@@ -39,7 +38,6 @@ export function createInitialState() {
             isUnlinking: false,
             loadingIgnores: false,
             loadingSettings: false,
-            isScrolledToBottom: false,
             toasts: [],
             toastIdCounter: 0,
             currentTime: Date.now(),

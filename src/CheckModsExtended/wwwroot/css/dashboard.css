@@ -1,37 +1,7 @@
-/* Main Dashboard Container */
-.dashboard {
-    flex-grow: 1;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    padding: var(--space-xs) var(--space-sm);
-    gap: var(--space-xs);
-    min-height: 0;
-}
-
 /* Dashboard Summary Banners (Drift & Misplaced Warnings) */
 .dashboard-summary-banner {
     border-radius: var(--radius-sm);
     padding: var(--space-xs) var(--space-sm);
     font-size: var(--text-xs);
     flex-shrink: 0;
-}
-
-/* Workspace Overview Toolbar */
-.workspace-overview {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-xs);
-    background-color: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    padding: var(--space-xs) var(--space-sm);
-    flex-shrink: 0;
-}
-
-.workspace-actions-toolbar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-xs);
-    flex-wrap: wrap;
 }

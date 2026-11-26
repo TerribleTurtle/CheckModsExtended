@@ -3,9 +3,11 @@
  * Handles backup inventory inspection, mod-specific filtering, and archive rollbacks.
  */
 import { ApiService } from '../services/api.js';
+import { compareSemVer } from '../utils.js';
 
 export const backupsMethods = {
     openBackupsModal(mod = null) {
+        this.ui.lastFocus = document.activeElement;
         this.ui.backupsModalOpen = true;
         const modFilter = mod ? (mod.localName || mod.name || (mod.id > 0 ? String(mod.id) : null)) : null;
         return this.loadBackups(modFilter);
@@ -13,6 +15,10 @@ export const backupsMethods = {
 
     closeBackupsModal() {
         this.ui.backupsModalOpen = false;
+        if (this.ui.lastFocus) {
+            this.ui.lastFocus.focus();
+            this.ui.lastFocus = null;
+        }
     },
 
     async loadBackups(mod = null) {
@@ -69,12 +75,19 @@ export const backupsMethods = {
                 );
                 if (mod) {
                     mod.localVersion = restoredVer;
-                    if (mod.latestVersion && mod.latestVersion !== 'Unknown' && (mod.status === 'UpToDate' || mod.status === 'UpdateAvailable')) {
-                        mod.status = (mod.localVersion === mod.latestVersion) ? 'UpToDate' : 'UpdateAvailable';
+                    mod.incompatibilityReason = null;
+                    if (mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0)) {
+                        mod.status = 'UpdateBlocked';
+                    } else if (!mod.latestVersion || mod.latestVersion === 'Unknown') {
+                        mod.status = 'Unknown';
+                    } else {
+                        const cmp = compareSemVer(mod.localVersion, mod.latestVersion);
+                        mod.status = cmp === 0 ? 'UpToDate' : (cmp > 0 ? 'NewerInstalled' : 'UpdateAvailable');
                     }
-                    if (this.selectedMod && this.selectedMod !== mod && ((mod.id && this.selectedMod.id === mod.id) || (mod.localGuid && this.selectedMod.localGuid === mod.localGuid) || this.selectedMod.localName === mod.localName)) {
+                    if (this.selectedMod && this.selectedMod !== mod && this.getModKey(this.selectedMod) === this.getModKey(mod)) {
                         this.selectedMod.localVersion = mod.localVersion;
                         this.selectedMod.status = mod.status;
+                        this.selectedMod.incompatibilityReason = null;
                     }
                 }
                 if (typeof this.updateFilteredMods === 'function') {
@@ -87,7 +100,7 @@ export const backupsMethods = {
             return res;
         } catch (err) {
             this.showToast(`Backup restoration failed: ${err.message}`, 'error');
-            throw err;
+            return null;
         } finally {
             this.backups.restoring = false;
         }
@@ -123,7 +136,7 @@ export const backupsMethods = {
             return res;
         } catch (err) {
             this.showToast(`Backup creation failed: ${err.message}`, 'error');
-            throw err;
+            return null;
         } finally {
             this.backups.creating = false;
         }
@@ -157,7 +170,7 @@ export const backupsMethods = {
             return res;
         } catch (err) {
             this.showToast(`Batch backup creation failed: ${err.message}`, 'error');
-            throw err;
+            return null;
         } finally {
             this.backups.creating = false;
         }
@@ -180,7 +193,7 @@ export const backupsMethods = {
             return res;
         } catch (err) {
             this.showToast(`Full backup creation failed: ${err.message}`, 'error');
-            throw err;
+            return null;
         } finally {
             this.backups.creating = false;
         }

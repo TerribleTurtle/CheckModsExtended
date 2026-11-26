@@ -47,11 +47,6 @@ export const filterMethods = {
                 if (this.filters.type === 'client' && (mod.isServerMod || mod.isPaired)) return false;
             }
 
-            // Scope filter (all, user, workshop, core)
-            if (this.filters.scope && this.filters.scope !== 'all') {
-                if (mod.scope && mod.scope !== this.filters.scope) return false;
-            }
-
             return true;
         });
 
@@ -78,7 +73,8 @@ export const filterMethods = {
                 };
                 const getOrder = (m) => {
                     if (m.needsConfirmation) return order['NeedsConfirmation'];
-                    if (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl) return order['SptUpdate'];
+                    const isBlocked = Boolean(m.blockReason || (m.blockingMods && m.blockingMods.length > 0));
+                    if (m.status === 'Incompatible' && !isBlocked && m.compatibleVersion && m.downloadUrl) return order['SptUpdate'];
                     return order[m.status] !== undefined ? order[m.status] : 10;
                 };
                 valA = getOrder(a);
@@ -122,6 +118,13 @@ export const filterMethods = {
         });
 
         this.filteredMods = res;
+        this.updateDocumentTitle();
+    },
+
+    updateDocumentTitle() {
+        if (typeof document !== 'undefined') {
+            document.title = this.documentTitle;
+        }
     },
 
     setFilter(status) {
@@ -134,7 +137,6 @@ export const filterMethods = {
     clearFilters() {
         this.filters.search = '';
         this.filters.type = 'all';
-        this.filters.scope = 'all';
         this.setFilter('all');
     },
 
@@ -194,10 +196,6 @@ export const filterMethods = {
             this.ui.selectedIds.add(key);
             this.selectedModIds = [...this.selectedModIds, key];
         }
-    },
-
-    toggleSelectMod(modOrId, event) {
-        this.toggleSelect(modOrId, event);
     },
 
     toggleSelectAll() {
