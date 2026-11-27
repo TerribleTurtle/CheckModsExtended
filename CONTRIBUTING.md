@@ -49,4 +49,5 @@ docker build -t checkmodsextended:local .
 - **Architecture**: Classes are `public sealed` (composition over inheritance). Primary constructors and collection expressions (`[]`) are standard.
 - **Error Handling**: Discriminated unions via `OneOf<TSuccess, TError1, ...>` are required for expected failure modes. Control flow must not use exceptions. Catch and convert exceptions to typed error records only at API or I/O boundaries.
 - **Testing**: Tests use xUnit with hand-crafted fakes. Mocking frameworks are not used. Test methods use `Snake_case_behavior()` naming.
+- **Async & Documentation**: Public async methods accept `CancellationToken cancellationToken = default` (except framework base overrides), and XML documentation on all public types and members (including per-variant `<returns>` descriptions on `OneOf` methods) is compiler-enforced via `<GenerateDocumentationFile>true</GenerateDocumentationFile>`.
 - **Code Formatting**: CSharpier is authoritative. Lines are limited to 120 characters and Allman-style braces are required.
