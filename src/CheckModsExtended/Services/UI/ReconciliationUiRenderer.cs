@@ -70,12 +70,16 @@ public sealed class ReconciliationUiRenderer(ITextRenderer textRenderer) : IReco
 
                         if (!string.IsNullOrWhiteSpace(reportUrl))
                         {
-                            modNode.AddNode($"[grey]Report the issue here:[/] [link]{reportUrl.EscapeMarkup()}[/]");
+                            modNode.AddNode(
+                                $"[grey]Report the issue here:[/] {UiFormattingUtility.FormatShortLink(reportUrl, "Open issue tracker")}"
+                            );
                         }
                     }
                     else if (!string.IsNullOrWhiteSpace(reportUrl))
                     {
-                        modNode.AddNode($"[grey]Please report:[/] [link]{reportUrl.EscapeMarkup()}[/]");
+                        modNode.AddNode(
+                            $"[grey]Please report:[/] {UiFormattingUtility.FormatShortLink(reportUrl, "Open issue tracker")}"
+                        );
                     }
                 }
 
@@ -120,11 +124,15 @@ public sealed class ReconciliationUiRenderer(ITextRenderer textRenderer) : IReco
 
             if (!string.IsNullOrWhiteSpace(mod.Api.ApiSourceCodeUrl))
             {
-                modNode.AddNode($"[grey]Please report:[/] [link]{mod.Api.ApiSourceCodeUrl.EscapeMarkup()}[/]");
+                modNode.AddNode(
+                    $"[grey]Please report:[/] {UiFormattingUtility.FormatShortLink(mod.Api.ApiSourceCodeUrl, "Open issue tracker")}"
+                );
             }
             else if (!string.IsNullOrWhiteSpace(mod.Api.ApiUrl))
             {
-                modNode.AddNode($"[grey]Please report:[/] [link]{mod.Api.ApiUrl.EscapeMarkup()}[/]");
+                modNode.AddNode(
+                    $"[grey]Please report:[/] {UiFormattingUtility.FormatShortLink(mod.Api.ApiUrl, "Open issue tracker")}"
+                );
             }
         }
 

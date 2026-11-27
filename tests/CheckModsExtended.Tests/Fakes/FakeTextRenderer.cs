@@ -65,7 +65,11 @@ public sealed class FakeTextRenderer : ITextRenderer
 
     public void RemoteIgnoresUnavailable() { }
 
-    public EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates)
+    public EndOfRunChoice PromptEndOfRun(
+        int openableUpdateCount,
+        bool canManageIgnoredUpdates,
+        int installableUpdateCount = 0
+    )
     {
         return EndOfRunChoice.Exit;
     }

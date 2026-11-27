@@ -172,8 +172,8 @@ public sealed class VersionTableUiRendererTests : IDisposable
         var resultStatus = VersionTableUiRenderer.FormatVersionDisplay(modWithStatus);
         var resultFlag = VersionTableUiRenderer.FormatVersionDisplay(modWithFlag);
 
-        Assert.Equal("[red]Incompatible[/]", resultStatus);
-        Assert.Equal("[red]Incompatible[/]", resultFlag);
+        Assert.Equal("[red]✗ Incompatible[/]", resultStatus);
+        Assert.Equal("[red]✗ Incompatible[/]", resultFlag);
     }
 
     [Fact]
@@ -191,7 +191,100 @@ public sealed class VersionTableUiRendererTests : IDisposable
         var resultStatus = VersionTableUiRenderer.FormatVersionDisplay(modWithStatus);
         var resultFlag = VersionTableUiRenderer.FormatVersionDisplay(modWithFlag);
 
-        Assert.Equal("[red]1.3.0 (Incompatible)[/]", resultStatus);
-        Assert.Equal("[red]1.3.0 (Incompatible)[/]", resultFlag);
+        Assert.Equal("[red]✗ 1.3.0 (Incompatible)[/]", resultStatus);
+        Assert.Equal("[red]✗ 1.3.0 (Incompatible)[/]", resultFlag);
+    }
+
+    [Fact]
+    public void Format_version_display_enforces_c1_semantic_colors_and_glyphs()
+    {
+        var upToDate = ModFixture.CreateClientMod("m.up", "Up") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, LatestVersion = "1.0.0" },
+        };
+        var updateAvail = ModFixture.CreateClientMod("m.avail", "Avail") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpdateAvailable, LatestVersion = "2.0.0" },
+        };
+        var blocked = ModFixture.CreateClientMod("m.blocked", "Blocked") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpdateBlocked, LatestVersion = "2.0.0" },
+        };
+        var newer = ModFixture.CreateClientMod("m.newer", "Newer") with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.NewerInstalled, LatestVersion = "1.0.0" },
+        };
+        var ignoredUser = ModFixture.CreateClientMod("m.ignored1", "Ignored1") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                UpdateSuppressed = true,
+                UpdateSuppressedSource = IgnoreSource.User,
+            },
+        };
+        var ignoredCommunity = ModFixture.CreateClientMod("m.ignored2", "Ignored2") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                UpdateSuppressed = true,
+                UpdateSuppressedSource = IgnoreSource.Remote,
+            },
+        };
+
+        Assert.Equal("[green]✓ 1.0.0[/]", VersionTableUiRenderer.FormatVersionDisplay(upToDate));
+        var updateMarkup = VersionTableUiRenderer.FormatVersionDisplay(updateAvail);
+        Assert.Equal("[yellow]↑ 2.0.0[/]", updateMarkup);
+        Assert.DoesNotContain("[red]", updateMarkup);
+        Assert.Equal("[darkorange]⊘ 2.0.0[/]", VersionTableUiRenderer.FormatVersionDisplay(blocked));
+        Assert.Equal("[blue]1.0.0[/]", VersionTableUiRenderer.FormatVersionDisplay(newer));
+        Assert.Equal("[grey]— 2.0.0 (Ignored by You)[/]", VersionTableUiRenderer.FormatVersionDisplay(ignoredUser));
+        Assert.Equal(
+            "[grey]— 2.0.0 (Ignored by Community)[/]",
+            VersionTableUiRenderer.FormatVersionDisplay(ignoredCommunity)
+        );
+    }
+
+    [Fact]
+    public void Version_table_uses_rounded_border_compact_summary_and_short_osc8_links()
+    {
+        var console = new TestConsole();
+        console.Profile.Capabilities.Unicode = true;
+        console.Profile.Capabilities.Links = true;
+        AnsiConsole.Console = console;
+        var renderer = new VersionTableUiRenderer(new FakeTextRenderer());
+
+        var mod = ModFixture.CreateClientMod("test.mod", "Test Mod Update");
+        mod = mod.WithSafeToUpdate(
+            new SafeToUpdateMod(
+                null,
+                new ModUpdateVersion(
+                    null,
+                    123,
+                    null,
+                    null,
+                    null,
+                    "2.0.0",
+                    "https://example.com/test-mod-2.0.0.zip",
+                    null
+                ),
+                null
+            )
+        );
+        mod = mod.WithApiMatch(
+            new ModSearchResult(123, null, "Test Mod Update", "test-mod", null, null, 0, null, null, null, null)
+        );
+
+        renderer.VersionTable(new List<Mod> { mod });
+
+        var output = console.Output;
+        Assert.Contains("╭", output);
+        Assert.DoesNotContain("Scroll up to read details", output);
+        Assert.Contains("Summary:", output);
+        Assert.Contains("Download archive", output);
+        Assert.DoesNotContain("https://example.com/test-mod-2.0.0.zip", output);
     }
 }

@@ -42,6 +42,7 @@ public class ValidateSptVersionStepTests
         Assert.False(context.IsCancelled);
         Assert.Equal(new Version("3.9.0"), context.SptVersion);
         Assert.Contains(reporter.Statuses, h => h.Contains("Checking for SPT updates"));
+        Assert.Empty(reporter.ValidatedSptVersions);
     }
 
     /// <summary>

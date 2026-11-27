@@ -1,5 +1,6 @@
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 
 namespace CheckModsExtended.Tests.Fakes;
 
@@ -30,35 +31,34 @@ public sealed class FakeIgnoredUpdateStore : IIgnoredUpdateStore
     }
 
     /// <inheritdoc />
-    public Task<bool> IsIgnoredAsync(Mod mod, CancellationToken cancellationToken = default)
+    public async Task<bool> IsIgnoredAsync(Mod mod, CancellationToken cancellationToken = default)
     {
-        if (mod.Api.ApiModId <= 0)
-        {
-            return Task.FromResult(false);
-        }
-
-        return Task.FromResult(
-            _store.Any(x =>
-                x.ApiModId == mod.Api.ApiModId
-                && StringComparer.OrdinalIgnoreCase.Equals(x.LocalVersion, mod.Local.LocalVersion)
-                && StringComparer.OrdinalIgnoreCase.Equals(x.IgnoredLatestVersion, mod.Update.LatestVersion)
-            )
-        );
+        return await GetIgnoredUpdateAsync(mod, cancellationToken) is not null;
     }
 
     /// <inheritdoc />
     public Task<IgnoredUpdate?> GetIgnoredUpdateAsync(Mod mod, CancellationToken cancellationToken = default)
     {
-        if (mod.Api.ApiModId <= 0)
+        if (!mod.Api.ApiModId.HasValue || mod.Api.ApiModId.Value <= 0 || mod.Update.LatestVersion is null)
         {
             return Task.FromResult<IgnoredUpdate?>(null);
         }
 
+        var exact = _store.FirstOrDefault(x =>
+            x.ApiModId == mod.Api.ApiModId.Value
+            && StringComparer.OrdinalIgnoreCase.Equals(x.LocalVersion, mod.Local.LocalVersion)
+            && StringComparer.OrdinalIgnoreCase.Equals(x.IgnoredLatestVersion, mod.Update.LatestVersion)
+        );
+        if (exact is not null)
+        {
+            return Task.FromResult<IgnoredUpdate?>(exact);
+        }
+
         return Task.FromResult(
             _store.FirstOrDefault(x =>
-                x.ApiModId == mod.Api.ApiModId
-                && StringComparer.OrdinalIgnoreCase.Equals(x.LocalVersion, mod.Local.LocalVersion)
-                && StringComparer.OrdinalIgnoreCase.Equals(x.IgnoredLatestVersion, mod.Update.LatestVersion)
+                x.ApiModId == mod.Api.ApiModId.Value
+                && SemVer.AreVersionsEquivalent(x.LocalVersion, mod.Local.LocalVersion)
+                && SemVer.AreVersionsEquivalent(x.IgnoredLatestVersion, mod.Update.LatestVersion)
             )
         );
     }

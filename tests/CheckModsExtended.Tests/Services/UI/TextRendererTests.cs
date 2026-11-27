@@ -79,4 +79,29 @@ public sealed class TextRendererTests : IDisposable
         Assert.DoesNotContain("the Forge", output);
         Assert.Contains("v?", output);
     }
+
+    /// <summary>
+    /// Verifies that update notifications render concise OSC-8 download release labels when terminal hyperlinks are supported.
+    /// </summary>
+    [Fact]
+    public void CheckModsExtendedUpdate_uses_download_release_short_link_when_links_supported()
+    {
+        var console = new TestConsole();
+        console.Profile.Capabilities.Links = true;
+        AnsiConsole.Console = console;
+        var renderer = new TextRenderer(new RuntimeConfig());
+        var updateResult = new CheckModsExtendedUpdateResult(
+            CheckModsExtendedUpdateStatus.UpdateAvailable,
+            "1.0.0",
+            "1.1.0",
+            "https://github.com/TerribleTurtle/CheckModsExtended/releases/tag/v1.1.0"
+        );
+
+        renderer.CheckModsExtendedUpdate(updateResult);
+
+        var output = console.Output;
+        Assert.Contains("Download release", output);
+        Assert.DoesNotContain("the Forge", output);
+        Assert.DoesNotContain("https://github.com/TerribleTurtle/CheckModsExtended/releases/tag/v1.1.0", output);
+    }
 }

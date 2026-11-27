@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.UI;
@@ -135,6 +136,76 @@ public sealed class DependencyUiRendererTests : IDisposable
         renderer.DependencyResults(result);
 
         var output = console.Output;
+        Assert.DoesNotContain("Mod Dependencies", output);
         Assert.Contains("All dependencies are satisfied", output);
+    }
+
+    [Fact]
+    public void Dependency_results_renders_dependency_tree_when_verbose_enabled()
+    {
+        var console = new TestConsole();
+        AnsiConsole.Console = console;
+        var renderer = new DependencyUiRenderer(new FakeTextRenderer(), new RuntimeConfig { IsVerbose = true });
+
+        var result = new DependencyAnalysisResult
+        {
+            RootMods = new List<DependencyNode>
+            {
+                new DependencyNode { Mod = ModFixture.CreateClientMod("test.mod", "Verbose Mod"), IsInstalled = true },
+            },
+        };
+
+        renderer.DependencyResults(result);
+
+        var output = console.Output;
+        Assert.Contains("Mod Dependencies", output);
+        Assert.Contains("Verbose Mod", output);
+        Assert.Contains("All dependencies are satisfied", output);
+    }
+
+    [Fact]
+    public void Dependency_results_uses_short_osc8_links_when_supported()
+    {
+        var console = new TestConsole();
+        console.Profile.Capabilities.Links = true;
+        AnsiConsole.Console = console;
+        var renderer = new DependencyUiRenderer(new FakeTextRenderer());
+
+        var result = new DependencyAnalysisResult
+        {
+            RootMods = new List<DependencyNode>
+            {
+                new DependencyNode { Mod = ModFixture.CreateClientMod("test.mod", "Test Mod"), IsInstalled = true },
+            },
+            Conflicts = new List<DependencyConflict>
+            {
+                new DependencyConflict
+                {
+                    ModName = "Conflicted Mod",
+                    ModGuid = "conflict.mod",
+                    Description = "Conflict detail",
+                    DependencyInfo = new ModDependency(123, "conflict.mod", "Dep", "dep-slug", null, true, null),
+                },
+            },
+            MissingDependencies = new List<MissingDependency>
+            {
+                new MissingDependency
+                {
+                    Name = "Missing Mod",
+                    Guid = "missing.mod",
+                    ModId = 456,
+                    Slug = "missing-mod",
+                    RecommendedVersion = "1.0.0",
+                    DownloadLink = "https://example.com/missing.zip",
+                },
+            },
+        };
+
+        renderer.DependencyResults(result);
+
+        var output = console.Output;
+        Assert.Contains("Open Forge page", output);
+        Assert.Contains("Download archive", output);
+        Assert.DoesNotContain("https://example.com/missing.zip", output);
     }
 }

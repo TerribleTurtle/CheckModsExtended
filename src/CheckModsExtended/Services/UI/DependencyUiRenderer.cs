@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
@@ -9,8 +10,11 @@ using Spectre.Console;
 namespace CheckModsExtended.Services.UI;
 
 /// <inheritdoc />
-public sealed class DependencyUiRenderer(ITextRenderer textRenderer) : IDependencyUiRenderer
+public sealed class DependencyUiRenderer(ITextRenderer textRenderer, RuntimeConfig? runtimeConfig = null)
+    : IDependencyUiRenderer
 {
+    private readonly RuntimeConfig? _runtimeConfig = runtimeConfig;
+
     /// <inheritdoc />
     public void DependencyResults(DependencyAnalysisResult result)
     {
@@ -25,7 +29,10 @@ public sealed class DependencyUiRenderer(ITextRenderer textRenderer) : IDependen
         AnsiConsole.MarkupLine("[green]Dependency analysis complete.[/]");
         AnsiConsole.WriteLine();
 
-        DependencyTree(result);
+        if (_runtimeConfig?.IsVerbose == true)
+        {
+            DependencyTree(result);
+        }
 
         if (result.Conflicts.Count > 0)
         {
@@ -141,7 +148,9 @@ public sealed class DependencyUiRenderer(ITextRenderer textRenderer) : IDependen
             if (conflict.DependencyInfo.Id > 0 && !string.IsNullOrWhiteSpace(conflict.DependencyInfo.Slug))
             {
                 var url = ForgeUrls.ModPage(conflict.DependencyInfo.Id, conflict.DependencyInfo.Slug);
-                modNode.AddNode($"[grey]View on Forge:[/] [link]{url.EscapeMarkup()}[/]");
+                modNode.AddNode(
+                    $"[grey]View on Forge:[/] {UiFormattingUtility.FormatShortLink(url, "Open Forge page")}"
+                );
             }
         }
 
@@ -166,7 +175,9 @@ public sealed class DependencyUiRenderer(ITextRenderer textRenderer) : IDependen
 
             if (!string.IsNullOrWhiteSpace(dep.DownloadLink))
             {
-                depNode.AddNode($"[grey]Download:[/] [link]{dep.DownloadLink.EscapeMarkup()}[/]");
+                depNode.AddNode(
+                    $"[grey]Download:[/] {UiFormattingUtility.FormatShortLink(dep.DownloadLink, "Download archive")}"
+                );
             }
         }
 

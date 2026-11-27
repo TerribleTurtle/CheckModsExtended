@@ -203,10 +203,11 @@ public sealed class Program
                 IsVerbose = args.Contains("-v") || args.Contains("--verbose"),
                 IsDebug = args.Contains("-d") || args.Contains("--debug"),
             };
+            var configArgs = SanitizeConfigurationArgs(args);
             var configuration = new ConfigurationBuilder()
                 .AddJsonFile("appsettings.json", optional: true)
                 .AddEnvironmentVariables()
-                .AddCommandLine(args)
+                .AddCommandLine(configArgs)
                 .Build();
 
             var loggingOptions =
@@ -245,6 +246,17 @@ public sealed class Program
                     args.Length > 0 && args[0].Equals("gui", StringComparison.OrdinalIgnoreCase)
                         ? args.Skip(1).ToArray()
                         : args;
+                if (
+                    webArgs.Any(a =>
+                        string.Equals(a, "-h", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(a, "--help", StringComparison.OrdinalIgnoreCase)
+                    )
+                )
+                {
+                    PrintGuiHelp();
+                    return ExitCodes.Success;
+                }
+
                 await WebManagerHost.RunAsync(webArgs, _cts.Token);
             }
             else
@@ -437,6 +449,29 @@ public sealed class Program
         return exitCode;
     }
 
+    private static void PrintGuiHelp()
+    {
+        AnsiConsole.MarkupLine("[yellow]DESCRIPTION:[/]");
+        AnsiConsole.WriteLine("Launch the CheckModsExtended local Web Manager dashboard.");
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine("[yellow]USAGE:[/]");
+        AnsiConsole.WriteLine("    CheckModsExtended gui [SptPath] [options]");
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine("[yellow]ARGUMENTS:[/]");
+        AnsiConsole.WriteLine(
+            "    [SptPath]    The path to your SPT installation directory. Defaults to the current directory."
+        );
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine("[yellow]OPTIONS:[/]");
+        AnsiConsole.WriteLine("        --host <HOST>        Bind address (default: 127.0.0.1).");
+        AnsiConsole.WriteLine("    -p, --port <PORT>        Listen port (default: 37194-37204).");
+        AnsiConsole.WriteLine("        --no-browser         Do not automatically open the Web UI in a browser.");
+        AnsiConsole.WriteLine("    -t, --type <TYPE>        Initial component filter (all, server, client).");
+        AnsiConsole.WriteLine("    -v, --verbose            Enable verbose logging output.");
+        AnsiConsole.WriteLine("    -d, --debug              Enable debug logging output.");
+        AnsiConsole.WriteLine("    -h, --help               Prints help information.");
+    }
+
     private static void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)
     {
         e.Cancel = true;
@@ -458,5 +493,10 @@ public sealed class Program
             || Console.IsOutputRedirected
             || args.Contains("--no-prompt")
             || args.Contains("-y");
+    }
+
+    internal static string[] SanitizeConfigurationArgs(string[] args)
+    {
+        return args.Where(a => !(a.StartsWith('-') && !a.StartsWith("--") && a.Contains('='))).ToArray();
     }
 }

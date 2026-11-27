@@ -26,6 +26,9 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
     private readonly IModInstallerService _installerService;
     private readonly RuntimeConfig? _runtimeConfig;
 
+    internal Func<bool> IsConsoleRedirected { get; set; } =
+        static () => Console.IsInputRedirected || Console.IsOutputRedirected;
+
     /// <summary>
     /// Command-line settings for the update command.
     /// </summary>
@@ -121,8 +124,20 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
             }
 
             var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
+            var isHeadless =
+                (_runtimeConfig?.IsHeadless == true)
+                || settings.NoPrompt
+                || IsConsoleRedirected()
+                || CliOutputFormatter.IsStructured(format);
             var args = string.IsNullOrWhiteSpace(settings.SptPath) ? [] : new[] { settings.SptPath };
-            var contextResult = await _orchestrator.RunPipelineAsync(args, cancellationToken);
+            var contextResult = !isHeadless
+                ? await AnsiConsole
+                    .Status()
+                    .StartAsync(
+                        "Checking for mod updates...",
+                        async _ => await _orchestrator.RunPipelineAsync(args, cancellationToken)
+                    )
+                : await _orchestrator.RunPipelineAsync(args, cancellationToken);
             if (contextResult?.SptPath is null || contextResult.IsInvalidSptInstallation)
             {
                 if (!CliOutputFormatter.IsStructured(format))
@@ -155,7 +170,6 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
             }
             else
             {
-                var isHeadless = (_runtimeConfig?.IsHeadless == true) || settings.NoPrompt || Console.IsInputRedirected;
                 if (!settings.All && !isHeadless && candidates.Count > 0)
                 {
                     var prompt = new MultiSelectionPrompt<Mod>()
@@ -200,15 +214,45 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
             );
 
             var results = new List<ModInstallResult>();
-            foreach (var mod in deduplicated)
+            if (!isHeadless && deduplicated.Count > 0)
             {
-                var result = await _installerService.InstallModUpdateAsync(
-                    mod,
-                    contextResult.SptPath,
-                    installOptions,
-                    cancellationToken
-                );
-                results.Add(result);
+                await AnsiConsole
+                    .Progress()
+                    .AutoClear(false)
+                    .StartAsync(async ctx =>
+                    {
+                        var progressTask = ctx.AddTask(
+                            "[cyan]Installing mod updates...[/]",
+                            maxValue: deduplicated.Count
+                        );
+                        foreach (var mod in deduplicated)
+                        {
+                            progressTask.Description = $"[cyan]Installing {mod.DisplayName.EscapeMarkup()}...[/]";
+                            var result = await _installerService.InstallModUpdateAsync(
+                                mod,
+                                contextResult.SptPath,
+                                installOptions,
+                                cancellationToken
+                            );
+                            results.Add(result);
+                            progressTask.Increment(1);
+                        }
+
+                        progressTask.Description = "[green]Installed mod updates[/]";
+                    });
+            }
+            else
+            {
+                foreach (var mod in deduplicated)
+                {
+                    var result = await _installerService.InstallModUpdateAsync(
+                        mod,
+                        contextResult.SptPath,
+                        installOptions,
+                        cancellationToken
+                    );
+                    results.Add(result);
+                }
             }
 
             RenderResults(results, format);

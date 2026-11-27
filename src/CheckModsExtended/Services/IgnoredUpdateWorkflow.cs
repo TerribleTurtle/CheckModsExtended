@@ -1,5 +1,11 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 
 namespace CheckModsExtended.Services;
@@ -19,22 +25,31 @@ public sealed class IgnoredUpdateWorkflow(
     /// <inheritdoc />
     public async Task<EndOfRunChoice> RunAsync(IReadOnlyList<Mod>? mods, CancellationToken cancellationToken = default)
     {
-        // One row per Forge mod id (paired server/client mods share an id and a single table row).
-        var candidates = (mods ?? [])
-            .Where(m => m.Update.UpdateStatus == UpdateStatus.UpdateAvailable && m.Api.ApiModId != null)
-            .GroupBy(m => m.Api.ApiModId!.Value)
-            .Select(g => g.First())
-            .ToList();
-
-        // The mods actually shown as "Updates available"; dismissed false positives are excluded.
-        var openable = candidates.Where(m => !m.Update.UpdateSuppressed).ToList();
-
-        // The end-of-run menu loops until the user chooses to close. The counts reflect this run's results and don't
-        // change as ignores are edited.
+        var currentMods = (mods ?? []).ToList();
 
         while (true)
         {
-            var choice = reporter.PromptEndOfRun(openable.Count, canManageIgnoredUpdates: candidates.Count > 0);
+            currentMods = await ApplyIgnoredUpdatesFromStoreAsync(currentMods, store, cancellationToken);
+
+            // One row per Forge mod id (paired server/client mods share an id and a single table row).
+            var candidates = currentMods
+                .Where(m => m.Update.UpdateStatus == UpdateStatus.UpdateAvailable && m.Api.ApiModId != null)
+                .GroupBy(m => m.Api.ApiModId!.Value)
+                .Select(g => g.First())
+                .ToList();
+
+            // The mods actually shown as "Updates available"; dismissed false positives are excluded.
+            var openable = candidates.Where(m => !m.Update.UpdateSuppressed).ToList();
+            var openablePageCount = BuildUpdatePageUrls(openable).Count;
+            var installableCount = ModTargetSelector
+                .Deduplicate(currentMods.Where(m => m.IsEligibleForInstall()), collapseSharedApiModId: true)
+                .Count;
+
+            var choice = reporter.PromptEndOfRun(
+                openablePageCount,
+                canManageIgnoredUpdates: candidates.Count > 0,
+                installableUpdateCount: installableCount
+            );
 
             switch (choice)
             {
@@ -43,7 +58,7 @@ public sealed class IgnoredUpdateWorkflow(
                     break;
 
                 case EndOfRunChoice.ManageIgnoredUpdates:
-                    await ManageIgnoredUpdatesAsync(mods!, candidates, cancellationToken);
+                    await ManageIgnoredUpdatesAsync(currentMods, candidates, cancellationToken);
                     break;
 
                 case EndOfRunChoice.InstallSafeUpdates:
@@ -56,6 +71,44 @@ public sealed class IgnoredUpdateWorkflow(
                     return EndOfRunChoice.Exit;
             }
         }
+    }
+
+    internal static async Task<List<Mod>> ApplyIgnoredUpdatesFromStoreAsync(
+        IReadOnlyList<Mod> mods,
+        IIgnoredUpdateStore store,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var updated = new List<Mod>(mods.Count);
+        foreach (var mod in mods)
+        {
+            if (mod.Update.UpdateStatus == UpdateStatus.UpdateAvailable)
+            {
+                var ignored = await store.GetIgnoredUpdateAsync(mod, cancellationToken);
+                if (ignored is not null)
+                {
+                    updated.Add(mod.WithUpdateSuppressed(true, ignored.Source));
+                }
+                else if (mod.Update.UpdateSuppressed || mod.Update.UpdateSuppressedSource is not null)
+                {
+                    updated.Add(mod.WithUpdateSuppressed(false, null));
+                }
+                else
+                {
+                    updated.Add(mod);
+                }
+            }
+            else if (mod.Update.UpdateSuppressed || mod.Update.UpdateSuppressedSource is not null)
+            {
+                updated.Add(mod.WithUpdateSuppressed(false, null));
+            }
+            else
+            {
+                updated.Add(mod);
+            }
+        }
+
+        return updated;
     }
 
     /// <summary>
@@ -112,27 +165,19 @@ public sealed class IgnoredUpdateWorkflow(
         CancellationToken cancellationToken
     )
     {
+        var existing = await store.LoadAsync(cancellationToken);
         var preIgnoredIds = candidates
             .Where(m => m.Update.UpdateSuppressed)
             .Select(m => m.Api.ApiModId!.Value)
             .ToHashSet();
         var selected = reporter.SelectUpdatesToIgnore(candidates, preIgnoredIds);
-        var chosen = selected.Select(ToIgnoredUpdate).ToList();
+        var chosen = selected.Select(m => ToIgnoredUpdate(m, existing)).ToList();
 
-        await PersistSelectionAsync(mods, chosen, cancellationToken);
+        var evaluatedIds = mods.Where(m => m.IsMatched).Select(m => m.Api.ApiModId!.Value).ToHashSet();
+        var newSet = BuildNewSet(existing, evaluatedIds, chosen);
+        await store.SaveAsync(newSet, cancellationToken);
 
         await OfferReportAsync(chosen, cancellationToken);
-    }
-
-    private async Task PersistSelectionAsync(
-        IReadOnlyList<Mod> mods,
-        IReadOnlyList<IgnoredUpdate> chosen,
-        CancellationToken cancellationToken
-    )
-    {
-        var evaluatedIds = mods.Where(m => m.IsMatched).Select(m => m.Api.ApiModId!.Value).ToHashSet();
-        var newSet = BuildNewSet(await store.LoadAsync(cancellationToken), evaluatedIds, chosen);
-        await store.SaveAsync(newSet, cancellationToken);
     }
 
     /// <summary>
@@ -143,13 +188,14 @@ public sealed class IgnoredUpdateWorkflow(
     /// <param name="cancellationToken">Token to cancel the community-list fetch.</param>
     private async Task OfferReportAsync(IReadOnlyList<IgnoredUpdate> chosen, CancellationToken cancellationToken)
     {
-        if (chosen.Count == 0)
+        var userChosen = chosen.Where(e => e.Source != IgnoreSource.Remote).ToList();
+        if (userChosen.Count == 0)
         {
             return;
         }
 
         var community = await FetchCommunityIgnoresAsync(cancellationToken);
-        var reportable = SelectReportableEntries(chosen, community);
+        var reportable = SelectReportableEntries(userChosen, community);
 
         // Nothing to contribute.
         if (reportable.Count == 0)
@@ -194,7 +240,8 @@ public sealed class IgnoredUpdateWorkflow(
         var communityKeys = community.Select(e => e.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return chosen
             .Where(e =>
-                !communityKeys.Contains(e.Key)
+                e.Source != IgnoreSource.Remote
+                && !communityKeys.Contains(e.Key)
                 && !community.Any(c =>
                     c.ApiModId == e.ApiModId
                     && SemVer.AreVersionsEquivalent(c.LocalVersion, e.LocalVersion)
@@ -219,25 +266,67 @@ public sealed class IgnoredUpdateWorkflow(
 
         foreach (var entry in selected)
         {
-            if (keys.Add(entry.Key))
+            var existingMatch = FindExistingMatch(
+                existing,
+                entry.ApiModId,
+                entry.LocalVersion,
+                entry.IgnoredLatestVersion
+            );
+            var resolved = existingMatch is not null
+                ? entry with
+                {
+                    Source = existingMatch.Source,
+                    DismissedUtc = existingMatch.DismissedUtc ?? entry.DismissedUtc,
+                }
+                : entry;
+
+            if (keys.Add(resolved.Key))
             {
-                result.Add(entry);
+                result.Add(resolved);
             }
         }
 
         return result;
     }
 
-    private static IgnoredUpdate ToIgnoredUpdate(Mod mod)
+    private static IgnoredUpdate? FindExistingMatch(
+        IReadOnlyList<IgnoredUpdate> existing,
+        int apiModId,
+        string localVersion,
+        string latestVersion
+    )
     {
+        var candidateKey = $"{apiModId}|{localVersion}|{latestVersion}";
+        var exact = existing.FirstOrDefault(e =>
+            string.Equals(e.Key, candidateKey, StringComparison.OrdinalIgnoreCase)
+        );
+        if (exact is not null)
+        {
+            return exact;
+        }
+
+        return existing.FirstOrDefault(e =>
+            e.ApiModId == apiModId
+            && SemVer.AreVersionsEquivalent(e.LocalVersion, localVersion)
+            && SemVer.AreVersionsEquivalent(e.IgnoredLatestVersion, latestVersion)
+        );
+    }
+
+    private static IgnoredUpdate ToIgnoredUpdate(Mod mod, IReadOnlyList<IgnoredUpdate> existing)
+    {
+        var apiModId = mod.Api.ApiModId!.Value;
+        var localVersion = mod.Local.LocalVersion;
+        var latestVersion = mod.Update.LatestVersion!;
+        var existingMatch = FindExistingMatch(existing, apiModId, localVersion, latestVersion);
+
         return new IgnoredUpdate(
-            ApiModId: mod.Api.ApiModId!.Value,
-            LocalVersion: mod.Local.LocalVersion,
-            IgnoredLatestVersion: mod.Update.LatestVersion!,
+            ApiModId: apiModId,
+            LocalVersion: localVersion,
+            IgnoredLatestVersion: latestVersion,
             Name: mod.DisplayName,
             Guid: string.IsNullOrWhiteSpace(mod.Local.Guid) ? null : mod.Local.Guid,
-            Source: IgnoreSource.User,
-            DismissedUtc: DateTimeOffset.UtcNow
+            Source: existingMatch?.Source ?? IgnoreSource.User,
+            DismissedUtc: existingMatch?.DismissedUtc ?? DateTimeOffset.UtcNow
         );
     }
 }

@@ -10,7 +10,7 @@ namespace CheckModsExtended.Tests.Services.UI;
 using System;
 
 [Collection("Sequential")]
-public class MiscTableUiRendererTests : IDisposable
+public sealed class MiscTableUiRendererTests : IDisposable
 {
     private readonly MiscTableUiRenderer _renderer;
     private readonly Spectre.Console.IAnsiConsole _originalConsole;
@@ -113,5 +113,55 @@ public class MiscTableUiRendererTests : IDisposable
         var output = console.Output;
         Assert.Contains("Installed Mods", output);
         Assert.Contains("Client Mod B", output);
+    }
+
+    [Fact]
+    public void InstalledModsList_UsesCyanForClient_And_PendingConfirmationsSummary_UsesRoundedBorderAndQuestionGlyph()
+    {
+        var console = new TestConsole();
+        console.EmitAnsiSequences();
+        console.Profile.Capabilities.Ansi = true;
+        console.Profile.Capabilities.ColorSystem = ColorSystem.Standard;
+        console.Profile.Capabilities.Unicode = true;
+        AnsiConsole.Console = console;
+
+        var clientMod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "guidB",
+                FilePath = "C:/path/B",
+                IsServerMod = false,
+                LocalName = "ClientModB",
+                LocalVersion = "2.0.0",
+                LocalAuthor = "Author",
+            },
+            Api = new ForgeApiMetadata { ApiName = "Client Mod B" },
+        };
+
+        _renderer.InstalledModsList([], [clientMod]);
+        var ansiOutput = console.Output;
+        // Standard ANSI cyan (Aqua) foreground in Spectre.Console is ESC[96m (blue is ESC[94m / ESC[34m)
+        Assert.Contains("\u001b[96mClient", ansiOutput);
+        Assert.Contains("\u001b[96m1 client", ansiOutput);
+        Assert.DoesNotContain("\u001b[94mClient", ansiOutput);
+        Assert.DoesNotContain("\u001b[34mClient", ansiOutput);
+
+        var plainConsole = new TestConsole();
+        plainConsole.Profile.Capabilities.Unicode = true;
+        AnsiConsole.Console = plainConsole;
+
+        var pending = new PendingConfirmation(
+            clientMod,
+            new ModSearchResult(42, null, "Forge Match", "forge-match", null, null, 0, null, null, null, null),
+            78
+        );
+        _renderer.PendingConfirmationsSummary([pending]);
+
+        var pendingOutput = plainConsole.Output;
+        Assert.Contains("╭", pendingOutput);
+        Assert.Contains("?", pendingOutput);
+        Assert.Contains("Forge Match", pendingOutput);
+        Assert.Contains("78%", pendingOutput);
     }
 }

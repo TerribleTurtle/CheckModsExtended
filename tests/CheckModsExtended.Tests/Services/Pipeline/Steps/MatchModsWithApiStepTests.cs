@@ -379,4 +379,43 @@ public sealed class MatchModsWithApiStepTests
         Assert.Equal(cts.Token, reporter.LastPromptForConfirmationToken);
         Assert.Empty(store.Matches);
     }
+
+    [Fact]
+    public async Task Structured_format_skips_confirmation_prompts_and_preserves_pending_confirmations()
+    {
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
+        };
+        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
+        var store = new FakeConfirmedMatchStore();
+        var matchingService = new ModMatchingService(
+            new ModLookupStrategy(api),
+            Options.Create(new ModMatchingOptions()),
+            NullLogger<ModMatchingService>.Instance,
+            store,
+            api
+        );
+        var reporter = new FakeModCheckReporter { IsInteractive = true, PromptForConfirmationResult = true };
+        var step = new MatchModsWithApiStep(
+            matchingService,
+            reporter,
+            new RuntimeConfig { IsHeadless = false, Format = "json" },
+            store,
+            new FakeLogger<MatchModsWithApiStep>()
+        );
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = [mod],
+            SptVersion = new Version("3.0.0"),
+        };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Equal(0, reporter.PromptForConfirmationCallCount);
+        Assert.Single(context.PendingConfirmations);
+        Assert.Equal(ModStatus.NeedsConfirmation, context.Mods[0].Status);
+    }
 }

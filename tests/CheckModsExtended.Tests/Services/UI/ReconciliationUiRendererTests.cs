@@ -126,4 +126,25 @@ public sealed class ReconciliationUiRendererTests : IDisposable
         Assert.Contains("This is a warning note", output);
         Assert.Contains("GUIDs differ", output);
     }
+
+    [Fact]
+    public void Reconciliation_and_loading_warnings_use_open_issue_tracker_short_link_when_supported()
+    {
+        var console = new TestConsole();
+        console.Profile.Capabilities.Links = true;
+        AnsiConsole.Console = console;
+        var renderer = new ReconciliationUiRenderer(new FakeTextRenderer());
+
+        var mod = ModFixture.CreateClientMod("warning.mod", "Warning Mod") with
+        {
+            LoadWarnings = new List<string> { "Broken manifest" },
+            Api = new ForgeApiMetadata { ApiSourceCodeUrl = "https://github.com/example/mod/issues" },
+        };
+
+        renderer.LoadingWarnings(new List<Mod> { mod });
+
+        var output = console.Output;
+        Assert.Contains("Open issue tracker", output);
+        Assert.DoesNotContain("https://github.com/example/mod/issues", output);
+    }
 }

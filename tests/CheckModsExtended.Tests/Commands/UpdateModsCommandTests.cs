@@ -14,6 +14,7 @@ using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Tests.Fakes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Spectre.Console.Testing;
 using Xunit;
 
 namespace CheckModsExtended.Tests.Commands;
@@ -757,6 +758,85 @@ public sealed class UpdateModsCommandTests
         using var doc = JsonDocument.Parse(sw.ToString().Trim());
         Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
         Assert.Equal(1, doc.RootElement.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Execute_async_interactive_renders_progress_and_structured_json_emits_zero_ansiconsole_output()
+    {
+        var originalConsole = Spectre.Console.AnsiConsole.Console;
+        var originalOut = Console.Out;
+        try
+        {
+            var mod = CreateTestMod("ProgressMod");
+            var orchestrator = new FakeUpdateWorkflowOrchestrator
+            {
+                ContextToReturn = new UpdateWorkflowContext
+                {
+                    Args = [],
+                    SptPath = @"C:\Games\SPT",
+                    Mods = [mod],
+                },
+            };
+            var installer = new FakeModInstallerService();
+
+            // 1. Structured JSON mode even with RuntimeConfig.IsHeadless = false and IsConsoleRedirected = false -> 0 AnsiConsole output
+            var jsonTestConsole = new Spectre.Console.Testing.TestConsole();
+            Spectre.Console.AnsiConsole.Console = jsonTestConsole;
+            using var jsonOut = new StringWriter();
+            Console.SetOut(jsonOut);
+            var jsonCmd = new UpdateModsCommand(
+                orchestrator,
+                installer,
+                new RuntimeConfig { IsHeadless = false, Format = "json" }
+            )
+            {
+                IsConsoleRedirected = static () => false,
+            };
+
+            var jsonExit = await jsonCmd.ExecuteAsync(
+                null!,
+                new UpdateModsCommand.Settings { SptPath = @"C:\Games\SPT", Format = "json" },
+                CancellationToken.None
+            );
+
+            Assert.Equal(ExitCodes.Success, jsonExit);
+            Assert.Equal(string.Empty, jsonTestConsole.Output);
+            using var doc = JsonDocument.Parse(jsonOut.ToString().Trim());
+            Assert.Equal(1, doc.RootElement.GetArrayLength());
+
+            // 2. Interactive table mode with --all -> renders progress & results on AnsiConsole
+            Console.SetOut(originalOut);
+            var interactiveConsole = new Spectre.Console.Testing.TestConsole();
+            interactiveConsole.Interactive();
+            Spectre.Console.AnsiConsole.Console = interactiveConsole;
+            var interactiveCmd = new UpdateModsCommand(
+                orchestrator,
+                installer,
+                new RuntimeConfig { IsHeadless = false, Format = "table" }
+            )
+            {
+                IsConsoleRedirected = static () => false,
+            };
+
+            var interactiveExit = await interactiveCmd.ExecuteAsync(
+                null!,
+                new UpdateModsCommand.Settings
+                {
+                    SptPath = @"C:\Games\SPT",
+                    All = true,
+                    Format = "table",
+                },
+                CancellationToken.None
+            );
+
+            Assert.Equal(ExitCodes.Success, interactiveExit);
+            Assert.Contains("Installed mod updates", interactiveConsole.Output);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Spectre.Console.AnsiConsole.Console = originalConsole;
+        }
     }
 
     private sealed class CallbackUpdateWorkflowOrchestrator(Func<UpdateWorkflowContext> callback)

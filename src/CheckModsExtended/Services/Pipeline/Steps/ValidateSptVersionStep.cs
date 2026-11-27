@@ -34,7 +34,6 @@ public sealed class ValidateSptVersionStep(
         }
 
         logger.LogInformation("SPT version validated: {SptVersion}", context.SptVersion);
-        reporter.SptVersionValidated(context.SptVersion.ToString());
 
         await updateOrchestrationService.CheckForSptUpdatesAsync(context.SptVersion, cancellationToken);
 

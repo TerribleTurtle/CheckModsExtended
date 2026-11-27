@@ -6,8 +6,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Utils;
+using CheckModsExtended.Utils;
+using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace CheckModsExtended.Commands;
@@ -24,6 +27,12 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
     private readonly ICacheManager _cacheManager;
     private readonly RuntimeConfig? _runtimeConfig;
     private readonly IModInstallerService? _installerService;
+    private readonly IIgnoredUpdateStore? _ignoredUpdateStore;
+    private readonly IScanCacheService? _scanCacheService;
+    private readonly IUserPromptService? _promptService;
+
+    internal Func<bool> IsConsoleRedirected { get; set; } =
+        static () => Console.IsInputRedirected || Console.IsOutputRedirected;
 
     /// <summary>
     /// Command line settings.
@@ -64,13 +73,19 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
     /// <param name="cacheManager">The manager for application caching.</param>
     /// <param name="runtimeConfig">The runtime configuration.</param>
     /// <param name="installerService">The mod installer service for applying updates.</param>
+    /// <param name="ignoredUpdateStore">The store for persisted ignored updates.</param>
+    /// <param name="scanCacheService">The scan cache service for persisting post-menu scan snapshots.</param>
+    /// <param name="promptService">The interactive prompt service for confirming installations.</param>
     public CheckModsCommand(
         IUpdateWorkflowOrchestrator orchestrator,
         IIgnoredUpdateWorkflow ignoredUpdateWorkflow,
         IPluginScanCache pluginScanCache,
         ICacheManager cacheManager,
         RuntimeConfig? runtimeConfig = null,
-        IModInstallerService? installerService = null
+        IModInstallerService? installerService = null,
+        IIgnoredUpdateStore? ignoredUpdateStore = null,
+        IScanCacheService? scanCacheService = null,
+        IUserPromptService? promptService = null
     )
     {
         _orchestrator = orchestrator;
@@ -79,6 +94,9 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
         _cacheManager = cacheManager;
         _runtimeConfig = runtimeConfig;
         _installerService = installerService;
+        _ignoredUpdateStore = ignoredUpdateStore;
+        _scanCacheService = scanCacheService;
+        _promptService = promptService;
     }
 
     /// <summary>
@@ -115,61 +133,146 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
 
             if (currentMods is not null)
             {
-                var endOfRunChoice = await _ignoredUpdateWorkflow.RunAsync(currentMods, cancellationToken);
+                var shouldRescan = false;
 
-                if (endOfRunChoice == EndOfRunChoice.InstallSafeUpdates)
+                while (true)
                 {
-                    if (_installerService is not null && contextResult.SptPath is not null)
-                    {
-                        var safeUpdates = ModTargetSelector.Deduplicate(
-                            currentMods.Where(m => m.IsEligibleForInstall()),
-                            collapseSharedApiModId: true
-                        );
+                    var endOfRunChoice = await _ignoredUpdateWorkflow.RunAsync(currentMods, cancellationToken);
 
-                        var options = new ModInstallOptions(
-                            ComponentFilter: string.IsNullOrWhiteSpace(settings.Type) ? "all" : settings.Type
+                    if (_ignoredUpdateStore is not null)
+                    {
+                        var syncedMods = await IgnoredUpdateWorkflow.ApplyIgnoredUpdatesFromStoreAsync(
+                            currentMods,
+                            _ignoredUpdateStore,
+                            cancellationToken
                         );
-                        var results = new List<ModInstallResult>();
-                        foreach (var mod in safeUpdates)
-                        {
-                            var result = await _installerService.InstallModUpdateAsync(
-                                mod,
+                        currentMods = syncedMods;
+                        contextResult.Mods = syncedMods;
+                    }
+
+                    if (_scanCacheService is not null && !contextResult.IsCancelled)
+                    {
+                        await _scanCacheService.SaveCacheAsync(
+                            new ScanCacheRecord(
+                                DateTimeOffset.UtcNow,
                                 contextResult.SptPath,
-                                options,
-                                cancellationToken
+                                ScanResponseMapper.Map(contextResult)
+                            ),
+                            cancellationToken
+                        );
+                    }
+
+                    if (endOfRunChoice == EndOfRunChoice.InstallSafeUpdates)
+                    {
+                        var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
+                        var isHeadless =
+                            (_runtimeConfig?.IsHeadless == true)
+                            || settings.NoPrompt
+                            || IsConsoleRedirected()
+                            || CliOutputFormatter.IsStructured(format);
+
+                        if (_installerService is not null && contextResult.SptPath is not null)
+                        {
+                            var safeUpdates = ModTargetSelector.Deduplicate(
+                                currentMods.Where(m => m.IsEligibleForInstall()),
+                                collapseSharedApiModId: true
                             );
-                            results.Add(result);
+
+                            if (
+                                safeUpdates.Count > 0
+                                && _promptService is not null
+                                && !isHeadless
+                                && !_promptService.PromptConfirmInstallUpdates(safeUpdates)
+                            )
+                            {
+                                continue;
+                            }
+
+                            var options = new ModInstallOptions(
+                                ComponentFilter: string.IsNullOrWhiteSpace(settings.Type) ? "all" : settings.Type
+                            );
+                            var results = new List<ModInstallResult>();
+                            if (!isHeadless && safeUpdates.Count > 0)
+                            {
+                                await AnsiConsole
+                                    .Progress()
+                                    .AutoClear(false)
+                                    .StartAsync(async ctx =>
+                                    {
+                                        var progressTask = ctx.AddTask(
+                                            "[cyan]Installing mod updates...[/]",
+                                            maxValue: safeUpdates.Count
+                                        );
+                                        foreach (var mod in safeUpdates)
+                                        {
+                                            progressTask.Description =
+                                                $"[cyan]Installing {mod.DisplayName.EscapeMarkup()}...[/]";
+                                            var result = await _installerService.InstallModUpdateAsync(
+                                                mod,
+                                                contextResult.SptPath,
+                                                options,
+                                                cancellationToken
+                                            );
+                                            results.Add(result);
+                                            progressTask.Increment(1);
+                                        }
+
+                                        progressTask.Description = "[green]Installed mod updates[/]";
+                                    });
+                            }
+                            else
+                            {
+                                foreach (var mod in safeUpdates)
+                                {
+                                    var result = await _installerService.InstallModUpdateAsync(
+                                        mod,
+                                        contextResult.SptPath,
+                                        options,
+                                        cancellationToken
+                                    );
+                                    results.Add(result);
+                                }
+                            }
+
+                            UpdateModsCommand.RenderResults(results, format);
                         }
 
-                        UpdateModsCommand.RenderResults(results, _runtimeConfig?.Format ?? "table");
+                        _pluginScanCache.Clear();
+                        _cacheManager.Clear();
+                        shouldRescan = true;
+                        break;
                     }
 
-                    _pluginScanCache.Clear();
-                    _cacheManager.Clear();
-                    continue;
-                }
-
-                if (endOfRunChoice == EndOfRunChoice.Rescan)
-                {
-                    _pluginScanCache.Clear();
-                    _cacheManager.Clear();
-                    continue;
-                }
-
-                if (endOfRunChoice == EndOfRunChoice.LaunchWebGui)
-                {
-                    return ExitCodes.LaunchWebGui;
-                }
-
-                if (endOfRunChoice == EndOfRunChoice.Exit)
-                {
-                    var failCode = DetermineFailOnExitCode(currentMods, settings.FailOn);
-                    if (failCode != ExitCodes.Success)
+                    if (endOfRunChoice == EndOfRunChoice.Rescan)
                     {
-                        return failCode;
+                        _pluginScanCache.Clear();
+                        _cacheManager.Clear();
+                        shouldRescan = true;
+                        break;
                     }
 
-                    return ExitCodes.ExitRequested;
+                    if (endOfRunChoice == EndOfRunChoice.LaunchWebGui)
+                    {
+                        return ExitCodes.LaunchWebGui;
+                    }
+
+                    if (endOfRunChoice == EndOfRunChoice.Exit)
+                    {
+                        var failCode = DetermineFailOnExitCode(currentMods, settings.FailOn);
+                        if (failCode != ExitCodes.Success)
+                        {
+                            return failCode;
+                        }
+
+                        return ExitCodes.ExitRequested;
+                    }
+
+                    break;
+                }
+
+                if (shouldRescan)
+                {
+                    continue;
                 }
             }
 

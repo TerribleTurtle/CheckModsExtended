@@ -775,6 +775,102 @@ public sealed class RollbackModsCommandTests
         Assert.Single(doc.RootElement.EnumerateArray());
     }
 
+    [Fact]
+    public async Task Execute_async_interactive_bare_restore_uses_picker_and_confirmation_and_cancels_cleanly()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backup1 = CreateBackupEntry("ModOne", 111, "1.0.0", @"backups\ModOne-1.0.0.zip");
+        var backup2 = CreateBackupEntry("ModTwo", 222, "2.0.0", @"backups\ModTwo-2.0.0.zip");
+        var backupService = new FakeModBackupService(_fileSystem) { Backups = [backup1, backup2] };
+
+        // 1. Declined confirmation returns Success without restoring
+        var declinePrompt = new FakeModCheckReporter { BackupToSelect = backup2, PromptConfirmRollbackResult = false };
+        var declineCmd = new RollbackModsCommand(
+            initService,
+            backupService,
+            null,
+            null,
+            new RuntimeConfig { IsHeadless = false },
+            null,
+            null,
+            declinePrompt
+        )
+        {
+            IsConsoleRedirected = static () => false,
+        };
+
+        var declineExit = await declineCmd.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\Games\SPT" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, declineExit);
+        Assert.Equal(1, declinePrompt.SelectBackupCallCount);
+        Assert.Single(declinePrompt.ConfirmRollbackCalls);
+        Assert.Equal("ModTwo", declinePrompt.ConfirmRollbackCalls[0].ModName);
+        Assert.Empty(backupService.RestoreCalls);
+
+        // 2. Accepted confirmation restores picked backup2 (not backups[0])
+        var acceptPrompt = new FakeModCheckReporter { BackupToSelect = backup2, PromptConfirmRollbackResult = true };
+        var acceptCmd = new RollbackModsCommand(
+            initService,
+            backupService,
+            null,
+            null,
+            new RuntimeConfig { IsHeadless = false },
+            null,
+            null,
+            acceptPrompt
+        )
+        {
+            IsConsoleRedirected = static () => false,
+        };
+
+        var acceptExit = await acceptCmd.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\Games\SPT" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, acceptExit);
+        Assert.Single(backupService.RestoreCalls);
+        Assert.Equal("ModTwo", backupService.RestoreCalls[0].Backup.ModName);
+
+        // 3. NoPrompt (-y) bypasses picker and confirmation and restores backups[0]
+        backupService.RestoreCalls.Clear();
+        var noPromptReporter = new FakeModCheckReporter
+        {
+            BackupToSelect = backup2,
+            PromptConfirmRollbackResult = false,
+        };
+        var headlessCmd = new RollbackModsCommand(
+            initService,
+            backupService,
+            null,
+            null,
+            new RuntimeConfig { IsHeadless = false },
+            null,
+            null,
+            noPromptReporter
+        )
+        {
+            IsConsoleRedirected = static () => false,
+        };
+
+        var headlessExit = await headlessCmd.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\Games\SPT", NoPrompt = true },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, headlessExit);
+        Assert.Equal(0, noPromptReporter.SelectBackupCallCount);
+        Assert.Empty(noPromptReporter.ConfirmRollbackCalls);
+        Assert.Single(backupService.RestoreCalls);
+        Assert.Equal("ModOne", backupService.RestoreCalls[0].Backup.ModName);
+    }
+
     private sealed class FakeModBackupService(IFileSystem fileSystem) : IModBackupService
     {
         public List<ModBackupEntry> Backups { get; set; } = [];

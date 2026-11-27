@@ -34,7 +34,8 @@ public static class WebManagerHost
     /// <returns>The configured <see cref="WebApplication"/> instance.</returns>
     public static WebApplication BuildApp(string[] args, Action<IServiceCollection>? configureTestServices = null)
     {
-        var builder = WebApplication.CreateSlimBuilder(args);
+        var configArgs = Program.SanitizeConfigurationArgs(args);
+        var builder = WebApplication.CreateSlimBuilder(configArgs);
 
         // Remove default console/debug logger providers so all user-facing console output goes through Spectre.Console
         builder.Logging.ClearProviders();
@@ -51,7 +52,7 @@ public static class WebManagerHost
         var configuration = new ConfigurationBuilder()
             .AddJsonFile("appsettings.json", optional: true)
             .AddEnvironmentVariables()
-            .AddCommandLine(args)
+            .AddCommandLine(configArgs)
             .Build();
 
         if (!runtimeConfig.IsVerbose && !runtimeConfig.IsDebug)
@@ -164,11 +165,7 @@ public static class WebManagerHost
             var serverAddresses =
                 server.Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>();
             var actualUrl = serverAddresses?.Addresses.FirstOrDefault() ?? $"http://127.0.0.1:{BasePort}";
-
-            if (args.Contains("--from-cli"))
-            {
-                actualUrl += "?cli=1";
-            }
+            actualUrl = BuildStartupUrl(actualUrl, args);
 
             AnsiConsole.WriteLine();
             AnsiConsole.MarkupLine($"[green]Web Manager is running at: {actualUrl.EscapeMarkup()}[/]");
@@ -183,6 +180,53 @@ public static class WebManagerHost
         });
 
         await app.RunAsync(cancellationToken);
+    }
+
+    internal static string BuildStartupUrl(string baseUrl, string[] args)
+    {
+        var fromCli = args.Any(a => string.Equals(a, "--from-cli", StringComparison.OrdinalIgnoreCase));
+
+        string? typeOption = null;
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (
+                string.Equals(arg, "-t", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(arg, "--type", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                if (i + 1 < args.Length)
+                {
+                    typeOption = args[++i];
+                }
+            }
+            else if (arg.StartsWith("-t=", StringComparison.OrdinalIgnoreCase))
+            {
+                typeOption = arg.Substring("-t=".Length);
+            }
+            else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
+            {
+                typeOption = arg.Substring("--type=".Length);
+            }
+        }
+
+        var normalizedType = typeOption?.Trim();
+        string? queryType = null;
+        if (string.Equals(normalizedType, "server", StringComparison.OrdinalIgnoreCase))
+        {
+            queryType = "server";
+        }
+        else if (string.Equals(normalizedType, "client", StringComparison.OrdinalIgnoreCase))
+        {
+            queryType = "client";
+        }
+
+        if (fromCli)
+        {
+            return queryType is not null ? $"{baseUrl}?cli=1&type={queryType}" : $"{baseUrl}?cli=1";
+        }
+
+        return queryType is not null ? $"{baseUrl}?type={queryType}" : baseUrl;
     }
 
     private static string NormalizeBrowserLaunchUrl(string url)
@@ -272,6 +316,13 @@ public static class WebManagerHost
             else if (string.Equals(arg, "--no-browser", StringComparison.OrdinalIgnoreCase))
             {
                 noBrowser = true;
+            }
+            else if (
+                arg.StartsWith("-t=", StringComparison.OrdinalIgnoreCase)
+                || arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                continue;
             }
             else if (CliValueFlags.Contains(arg))
             {

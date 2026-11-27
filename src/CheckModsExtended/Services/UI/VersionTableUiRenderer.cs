@@ -27,16 +27,16 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
             return;
         }
 
-        AnsiConsole.MarkupLine($"[yellow]Found {incompatibleMods.Count} incompatible mod(s).[/]");
+        AnsiConsole.MarkupLine($"[red]✗ Found {incompatibleMods.Count} incompatible mod(s).[/]");
         AnsiConsole.WriteLine();
-        var tree = new Tree("[yellow]Incompatible mods[/]");
+        var tree = new Tree("[red]Incompatible mods[/]");
 
         foreach (var mod in incompatibleMods)
         {
             var nameDisplay = UiFormattingUtility.FormatModLink(mod.DisplayName, mod.Api.ApiUrl);
 
             var modNode = tree.AddNode(nameDisplay);
-            modNode.AddNode($"[yellow]{mod.Update.IncompatibilityReason?.EscapeMarkup()}[/]");
+            modNode.AddNode($"[red]{mod.Update.IncompatibilityReason?.EscapeMarkup()}[/]");
 
             if (string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString))
             {
@@ -55,7 +55,9 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
                     mod.Api.ApiSlug,
                     mod.Update.CompatibleVersionString
                 );
-                modNode.AddNode($"[grey]Download:[/] [link]{forgeDownloadUrl.EscapeMarkup()}[/]");
+                modNode.AddNode(
+                    $"[grey]Download:[/] {UiFormattingUtility.FormatShortLink(forgeDownloadUrl, "Download archive")}"
+                );
             }
         }
 
@@ -86,6 +88,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
         AnsiConsole.WriteLine();
 
         var table = new Table()
+            .Border(TableBorder.Rounded)
             .Title("[blue]Mod Version Summary[/]")
             .BorderColor(Color.Grey)
             .AddColumn("[white]Name[/]")
@@ -120,7 +123,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
         AnsiConsole.Write(table);
 
         AnsiConsole.MarkupLine(
-            "[grey]Version colors: [green]Up to date[/] | [red]Update available[/] | [darkorange]Update blocked[/] | [blue]Newer than latest[/] | [grey]Ignored[/][/]"
+            "[grey]Version status: [green]✓ Up to date[/] | [yellow]↑ Update available[/] | [darkorange]⊘ Update blocked[/] | [red]✗ Incompatible[/] | [blue]Newer than latest[/] | [grey]— Ignored[/][/]"
         );
 
         var modsWithUpdates = verifiedMods
@@ -130,7 +133,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
         {
             AnsiConsole.WriteLine();
 
-            var updatesTree = new Tree("[red]Updates available[/]");
+            var updatesTree = new Tree("[yellow]Updates available[/]");
 
             foreach (var mod in modsWithUpdates)
             {
@@ -138,12 +141,14 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
                 var modNode = updatesTree.AddNode(nameDisplay);
                 modNode.AddNode(
-                    $"[grey]{mod.Local.LocalVersion.EscapeMarkup()}[/] [yellow]->[/] [green]{mod.Update.LatestVersion!.EscapeMarkup()}[/]"
+                    $"[grey]{mod.Local.LocalVersion.EscapeMarkup()}[/] [yellow]->[/] [yellow]{mod.Update.LatestVersion!.EscapeMarkup()}[/]"
                 );
 
                 if (!string.IsNullOrWhiteSpace(mod.Update.DownloadLink))
                 {
-                    modNode.AddNode($"[grey]Download:[/] [link]{mod.Update.DownloadLink.EscapeMarkup()}[/]");
+                    modNode.AddNode(
+                        $"[grey]Download:[/] {UiFormattingUtility.FormatShortLink(mod.Update.DownloadLink, "Download archive")}"
+                    );
                 }
 
                 if (mod.Update.UpdateDependencyChanges?.HasChanges == true)
@@ -201,15 +206,23 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
         textRenderer.Rule();
         AnsiConsole.WriteLine();
 
-        AnsiConsole.Write(new FigletText("FIN").LeftJustified().Color(Color.Fuchsia));
-        AnsiConsole.MarkupLine("[fuchsia]Scroll up to read details about your mods![/]");
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine("[grey]Pro tip:    Mod names are clickable.[/]");
-        AnsiConsole.MarkupLine("[grey]Expert tip: Read the mod page before installing or updating mods.[/]");
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine(
-            "[white]Find an issue [italic]with this tool[/]? Submit a bug report on [link=https://github.com/TerribleTurtle/CheckModsExtended/issues/new]GitHub[/].[/]"
+        var upToDateCount = verifiedMods.Count(m =>
+            !m.Update.UpdateSuppressed && m.Update.UpdateStatus == UpdateStatus.UpToDate
         );
+        var incompatibleCount = verifiedMods.Count(m =>
+            !m.Update.UpdateSuppressed
+            && (m.Update.UpdateStatus == UpdateStatus.Incompatible || m.Update.IsLocalSptIncompatible)
+        );
+        var ignoredCount = verifiedMods.Count(m => m.Update.UpdateSuppressed);
+
+        AnsiConsole.MarkupLine(
+            $"[bold white]Summary:[/] [green]✓ {upToDateCount} up to date[/] | [yellow]↑ {modsWithUpdates.Count} update(s)[/] | [darkorange]⊘ {modsWithBlockedUpdates.Count} blocked[/] | [red]✗ {incompatibleCount} incompatible[/] | [grey]— {ignoredCount} ignored[/]"
+        );
+        var issueLink = UiFormattingUtility.FormatShortLink(
+            "https://github.com/TerribleTurtle/CheckModsExtended/issues/new",
+            "Open issue tracker"
+        );
+        AnsiConsole.MarkupLine($"[grey]Found an issue with this tool? Report on GitHub:[/] {issueLink}");
         AnsiConsole.WriteLine();
     }
 
@@ -221,22 +234,22 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
             if (latest == null)
             {
-                return "[grey]Unknown[/]";
+                return "[grey]— Unknown[/]";
             }
 
             return mod.Update.UpdateSuppressedSource switch
             {
-                IgnoreSource.User => $"[grey]{latest.EscapeMarkup()} (Ignored by You)[/]",
-                IgnoreSource.Remote => $"[grey]{latest.EscapeMarkup()} (Ignored by Community)[/]",
-                _ => $"[grey]{latest.EscapeMarkup()} (ignored)[/]",
+                IgnoreSource.User => $"[grey]— {latest.EscapeMarkup()} (Ignored by You)[/]",
+                IgnoreSource.Remote => $"[grey]— {latest.EscapeMarkup()} (Ignored by Community)[/]",
+                _ => $"[grey]— {latest.EscapeMarkup()} (ignored)[/]",
             };
         }
 
         if (mod.Update.UpdateStatus == UpdateStatus.Incompatible || mod.Update.IsLocalSptIncompatible)
         {
             return !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
-                ? $"[red]{mod.Update.CompatibleVersionString.EscapeMarkup()} (Incompatible)[/]"
-                : "[red]Incompatible[/]";
+                ? $"[red]✗ {mod.Update.CompatibleVersionString.EscapeMarkup()} (Incompatible)[/]"
+                : "[red]✗ Incompatible[/]";
         }
 
         var latestVersion = mod.Update.LatestVersion;
@@ -248,9 +261,9 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
         return mod.Update.UpdateStatus switch
         {
-            UpdateStatus.UpToDate => $"[green]{latestVersion.EscapeMarkup()}[/]",
-            UpdateStatus.UpdateAvailable => $"[red]{latestVersion.EscapeMarkup()}[/]",
-            UpdateStatus.UpdateBlocked => $"[darkorange]{latestVersion.EscapeMarkup()}[/]",
+            UpdateStatus.UpToDate => $"[green]✓ {latestVersion.EscapeMarkup()}[/]",
+            UpdateStatus.UpdateAvailable => $"[yellow]↑ {latestVersion.EscapeMarkup()}[/]",
+            UpdateStatus.UpdateBlocked => $"[darkorange]⊘ {latestVersion.EscapeMarkup()}[/]",
             UpdateStatus.NewerInstalled => $"[blue]{latestVersion.EscapeMarkup()}[/]",
             _ => latestVersion.EscapeMarkup(),
         };
@@ -296,7 +309,9 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
             if (dep.InstallState == DependencyInstallState.NotInstalled && !string.IsNullOrWhiteSpace(dep.DownloadLink))
             {
-                depNode.AddNode($"[grey]Download:[/] [link]{dep.DownloadLink.EscapeMarkup()}[/]");
+                depNode.AddNode(
+                    $"[grey]Download:[/] {UiFormattingUtility.FormatShortLink(dep.DownloadLink, "Download archive")}"
+                );
             }
         }
 

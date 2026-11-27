@@ -64,6 +64,27 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     /// <summary> Gets or sets choice. </summary>
     public EndOfRunChoice ChoiceToReturn { get; set; } = EndOfRunChoice.Exit;
 
+    /// <summary> Gets the recorded end-of-run prompt arguments. </summary>
+    public List<(int OpenableCount, bool CanManageIgnores, int InstallableCount)> EndOfRunCalls { get; } = [];
+
+    /// <summary> Gets or sets install confirmation result. </summary>
+    public bool PromptConfirmInstallUpdatesResult { get; set; }
+
+    /// <summary> Gets recorded install confirmation targets. </summary>
+    public List<IReadOnlyList<Mod>> ConfirmInstallCalls { get; } = [];
+
+    /// <summary> Gets or sets backup selection result. </summary>
+    public ModBackupEntry? BackupToSelect { get; set; }
+
+    /// <summary> Gets select-backup invocation count. </summary>
+    public int SelectBackupCallCount { get; private set; }
+
+    /// <summary> Gets or sets rollback confirmation result. </summary>
+    public bool PromptConfirmRollbackResult { get; set; }
+
+    /// <summary> Gets recorded rollback confirmation targets. </summary>
+    public List<ModBackupEntry> ConfirmRollbackCalls { get; } = [];
+
     /// <summary> Gets or sets confirmation prompt result. </summary>
     public bool PromptForConfirmationResult { get; set; } = false;
 
@@ -249,10 +270,36 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     public void RemoteIgnoresUnavailable() { }
 
     /// <inheritdoc />
-    public EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates)
+    public EndOfRunChoice PromptEndOfRun(
+        int openableUpdateCount,
+        bool canManageIgnoredUpdates,
+        int installableUpdateCount = 0
+    )
     {
         EndOfRunPrompted = true;
+        EndOfRunCalls.Add((openableUpdateCount, canManageIgnoredUpdates, installableUpdateCount));
         return ChoiceToReturn;
+    }
+
+    /// <inheritdoc />
+    public bool PromptConfirmInstallUpdates(IReadOnlyList<Mod> targets)
+    {
+        ConfirmInstallCalls.Add(targets);
+        return PromptConfirmInstallUpdatesResult;
+    }
+
+    /// <inheritdoc />
+    public ModBackupEntry? SelectBackupToRestore(IReadOnlyList<ModBackupEntry> backups)
+    {
+        SelectBackupCallCount++;
+        return BackupToSelect ?? (backups.Count > 0 ? backups[0] : null);
+    }
+
+    /// <inheritdoc />
+    public bool PromptConfirmRollback(ModBackupEntry backup)
+    {
+        ConfirmRollbackCalls.Add(backup);
+        return PromptConfirmRollbackResult;
     }
 
     /// <inheritdoc />

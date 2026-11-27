@@ -19,10 +19,36 @@ public interface IUserPromptService
     /// <summary>
     /// Prompts the user for an end-of-run action after scan results are displayed.
     /// </summary>
-    /// <param name="openableUpdateCount">The number of updates that can be opened in a browser.</param>
+    /// <param name="openableUpdateCount">The number of updates whose Forge pages can be opened in a browser.</param>
     /// <param name="canManageIgnoredUpdates">Whether managing ignored updates is available.</param>
+    /// <param name="installableUpdateCount">The number of safe updates eligible for automatic installation.</param>
     /// <returns>The selected <see cref="EndOfRunChoice"/>.</returns>
-    EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates);
+    EndOfRunChoice PromptEndOfRun(
+        int openableUpdateCount,
+        bool canManageIgnoredUpdates,
+        int installableUpdateCount = 0
+    );
+
+    /// <summary>
+    /// Prompts the user to confirm installing the listed safe mod updates.
+    /// </summary>
+    /// <param name="targets">The mods queued for installation.</param>
+    /// <returns><see langword="true"/> if the user confirms installation; otherwise, <see langword="false"/>.</returns>
+    bool PromptConfirmInstallUpdates(IReadOnlyList<Mod> targets);
+
+    /// <summary>
+    /// Prompts the user to select a backup archive to restore.
+    /// </summary>
+    /// <param name="backups">The available backup archives.</param>
+    /// <returns>The selected <see cref="ModBackupEntry"/>, or <see langword="null"/> when suppressed or empty.</returns>
+    ModBackupEntry? SelectBackupToRestore(IReadOnlyList<ModBackupEntry> backups);
+
+    /// <summary>
+    /// Prompts the user to confirm restoring a specific mod backup archive.
+    /// </summary>
+    /// <param name="backup">The backup archive selected for restoration.</param>
+    /// <returns><see langword="true"/> if the user confirms the rollback; otherwise, <see langword="false"/>.</returns>
+    bool PromptConfirmRollback(ModBackupEntry backup);
 
     /// <summary>
     /// Prompts the user to select which available mod updates should be ignored.

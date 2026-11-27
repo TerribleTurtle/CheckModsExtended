@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Commands;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
@@ -54,6 +55,7 @@ public sealed class MatchModsWithApiStep(
         if (
             !runtimeConfig.SuppressPipelineOutput
             && !runtimeConfig.IsHeadless
+            && !CliOutputFormatter.IsStructured(runtimeConfig.Format)
             && reporter.IsInteractive
             && pendingConfirmations.Count > 0
         )

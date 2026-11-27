@@ -15,7 +15,7 @@ using Xunit;
 namespace CheckModsExtended.Tests.Commands;
 
 [Collection("Sequential")]
-public class CheckModsCommandTests
+public sealed class CheckModsCommandTests
 {
     private Task<int> RunExecuteAsync(
         CheckModsCommand command,
@@ -70,6 +70,7 @@ public class CheckModsCommandTests
         var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
 
         // Assert
+        Assert.Equal(2, fakeOrchestrator.RunCallCount);
         Assert.Equal(2, customWorkflow.CallCount);
         Assert.True(fakeScanCache.ClearCallCount > 0);
         Assert.True(fakeCacheManager.ClearCallCount > 0);
@@ -507,6 +508,7 @@ public class CheckModsCommandTests
         var exitCode = await RunExecuteAsync(command, null!, new CheckModsCommand.Settings(), CancellationToken.None);
 
         Assert.Equal(ExitCodes.ExitRequested, exitCode);
+        Assert.Equal(2, fakeOrchestrator.RunCallCount);
         Assert.Single(fakeInstaller.InstalledMods);
         Assert.Equal("SafeMod", fakeInstaller.InstalledMods[0].DisplayName);
         Assert.True(fakeScanCache.ClearCallCount > 0);
@@ -650,6 +652,177 @@ public class CheckModsCommandTests
             }
 
             return Task.FromResult(EndOfRunChoice.Exit);
+        }
+    }
+
+    private sealed class MutatingStoreWorkflow(Func<Task> mutation, EndOfRunChoice choice) : IIgnoredUpdateWorkflow
+    {
+        public async Task<EndOfRunChoice> RunAsync(
+            IReadOnlyList<Mod>? mods,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await mutation();
+            return choice;
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_resyncs_mods_from_ignore_store_and_persists_scan_cache_before_exit_and_gui_launch()
+    {
+        var outdatedMod = ModFixture.CreateServerMod("outdated.mod", "OutdatedMod", "1.0.0") with
+        {
+            Status = ModStatus.Verified,
+            Api = new ForgeApiMetadata { ApiModId = 77, ApiName = "OutdatedMod" },
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://example.com/outdated.zip",
+                UpdateSuppressed = false,
+            },
+        };
+
+        var ignoreStore = new FakeIgnoredUpdateStore();
+        var scanCache = new FakeScanCacheService();
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = "test/path",
+                Mods = [outdatedMod],
+            },
+        };
+
+        // User ignores mod 77 inside RunAsync, then exits with --fail-on outdated
+        var workflowIgnore = new MutatingStoreWorkflow(
+            () =>
+                ignoreStore.SaveAsync([
+                    new IgnoredUpdate(77, "1.0.0", "2.0.0", "OutdatedMod", Source: IgnoreSource.User),
+                ]),
+            EndOfRunChoice.Exit
+        );
+
+        var cmdIgnore = new CheckModsCommand(
+            orchestrator,
+            workflowIgnore,
+            new FakePluginScanCache(),
+            new FakeCacheManager(),
+            new RuntimeConfig { IsHeadless = true },
+            null,
+            ignoreStore,
+            scanCache
+        );
+
+        var exitAfterIgnore = await RunExecuteAsync(
+            cmdIgnore,
+            null!,
+            new CheckModsCommand.Settings { FailOn = "outdated" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.ExitRequested, exitAfterIgnore);
+        Assert.NotNull(scanCache.SavedRecord);
+        Assert.True(Assert.Single(scanCache.SavedRecord!.Response.Mods).IsIgnored);
+
+        // Now user unchecks mod 77 inside RunAsync on a pre-suppressed mod, then exits with --fail-on outdated
+        var preSuppressedMod = outdatedMod.WithUpdateSuppressed(true, IgnoreSource.User);
+        orchestrator.ContextToReturn = new UpdateWorkflowContext
+        {
+            Args = [],
+            SptPath = "test/path",
+            Mods = [preSuppressedMod],
+        };
+        var workflowUnignore = new MutatingStoreWorkflow(() => ignoreStore.SaveAsync([]), EndOfRunChoice.Exit);
+        var cmdUnignore = new CheckModsCommand(
+            orchestrator,
+            workflowUnignore,
+            new FakePluginScanCache(),
+            new FakeCacheManager(),
+            new RuntimeConfig { IsHeadless = true },
+            null,
+            ignoreStore,
+            scanCache
+        );
+
+        var exitAfterUnignore = await RunExecuteAsync(
+            cmdUnignore,
+            null!,
+            new CheckModsCommand.Settings { FailOn = "outdated" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.UpdatesAvailable, exitAfterUnignore);
+        Assert.False(Assert.Single(scanCache.SavedRecord!.Response.Mods).IsIgnored);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_When_InstallSafeUpdates_ConfirmsViaPromptService_AndSkipsWhenDeclined()
+    {
+        var mod = ModFixture.CreateServerMod("safe.mod", name: "SafeMod") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://example.com/mod.zip",
+            },
+        };
+
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = "test/path",
+                Mods = [mod],
+            },
+        };
+
+        var fakePromptDecline = new FakeModCheckReporter { PromptConfirmInstallUpdatesResult = false };
+        var fakeInstallerDecline = new RecordingModInstallerService();
+        var fakeScanCache = new FakePluginScanCache();
+        var fakeCacheManager = new FakeCacheManager();
+        var workflowChoices = new StatefulSequenceWorkflow([EndOfRunChoice.InstallSafeUpdates, EndOfRunChoice.Exit]);
+        var cmdDecline = new CheckModsCommand(
+            fakeOrchestrator,
+            workflowChoices,
+            fakeScanCache,
+            fakeCacheManager,
+            new RuntimeConfig { IsHeadless = false },
+            fakeInstallerDecline,
+            promptService: fakePromptDecline
+        )
+        {
+            IsConsoleRedirected = static () => false,
+        };
+
+        var declineExit = await RunExecuteAsync(
+            cmdDecline,
+            null!,
+            new CheckModsCommand.Settings(),
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.ExitRequested, declineExit);
+        Assert.Equal(1, fakeOrchestrator.RunCallCount);
+        Assert.Equal(2, workflowChoices.CallCount);
+        Assert.Equal(0, fakeScanCache.ClearCallCount);
+        Assert.Equal(0, fakeCacheManager.ClearCallCount);
+        Assert.Single(fakePromptDecline.ConfirmInstallCalls);
+        Assert.Empty(fakeInstallerDecline.InstalledMods);
+    }
+
+    private sealed class StatefulSequenceWorkflow(IReadOnlyList<EndOfRunChoice> choices) : IIgnoredUpdateWorkflow
+    {
+        public int CallCount { get; private set; }
+
+        public Task<EndOfRunChoice> RunAsync(IReadOnlyList<Mod>? mods, CancellationToken cancellationToken = default)
+        {
+            var choice = CallCount < choices.Count ? choices[CallCount] : EndOfRunChoice.Exit;
+            CallCount++;
+            return Task.FromResult(choice);
         }
     }
 }

@@ -29,6 +29,10 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
     private readonly RuntimeConfig? _runtimeConfig;
     private readonly IScanCacheService? _scanCacheService;
     private readonly IMisplacedModAnalyzerService? _misplacedModAnalyzer;
+    private readonly IUserPromptService? _promptService;
+
+    internal Func<bool> IsConsoleRedirected { get; set; } =
+        static () => Console.IsInputRedirected || Console.IsOutputRedirected;
 
     /// <summary>
     /// Command-line settings for the rollback command.
@@ -79,10 +83,10 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         IModBackupService backupService,
         RuntimeConfig? runtimeConfig = null
     )
-        : this(initializationService, backupService, null, null, runtimeConfig, null, null) { }
+        : this(initializationService, backupService, null, null, runtimeConfig, null, null, null) { }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class with scanner, cache, and analyzer dependencies.
+    /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class with scanner, cache, analyzer, and prompt dependencies.
     /// </summary>
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public RollbackModsCommand(
@@ -92,7 +96,8 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         IModReconciliationService? reconciliationService,
         RuntimeConfig? runtimeConfig = null,
         IScanCacheService? scanCacheService = null,
-        IMisplacedModAnalyzerService? misplacedModAnalyzer = null
+        IMisplacedModAnalyzerService? misplacedModAnalyzer = null,
+        IUserPromptService? promptService = null
     )
     {
         _initializationService = initializationService;
@@ -102,6 +107,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         _runtimeConfig = runtimeConfig;
         _scanCacheService = scanCacheService;
         _misplacedModAnalyzer = misplacedModAnalyzer;
+        _promptService = promptService;
     }
 
     /// <inheritdoc />
@@ -133,6 +139,12 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             RenderBackupsList(backups, format);
             return ExitCodes.Success;
         }
+
+        var isHeadless =
+            (_runtimeConfig?.IsHeadless == true)
+            || settings.NoPrompt
+            || IsConsoleRedirected()
+            || CliOutputFormatter.IsStructured(format);
 
         ModBackupEntry targetBackup;
         if (!string.IsNullOrWhiteSpace(settings.FilePath))
@@ -197,6 +209,26 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             }
 
             targetBackup = backups[0];
+        }
+
+        if (_promptService is not null && !isHeadless)
+        {
+            if (string.IsNullOrWhiteSpace(settings.FilePath) && string.IsNullOrWhiteSpace(settings.ModFilter))
+            {
+                var picked = _promptService.SelectBackupToRestore(backups);
+                if (picked is null)
+                {
+                    return ExitCodes.Success;
+                }
+
+                targetBackup = picked;
+            }
+
+            if (!_promptService.PromptConfirmRollback(targetBackup))
+            {
+                AnsiConsole.MarkupLine("[grey]Rollback cancelled.[/]");
+                return ExitCodes.Success;
+            }
         }
 
         var restoreResult = await _backupService.RestoreBackupAsync(targetBackup, sptPath!, cancellationToken);

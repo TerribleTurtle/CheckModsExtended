@@ -22,7 +22,20 @@ public sealed class IgnoredUpdateWorkflowTests
 {
     private sealed class TrackingReporter : IModCheckReporter
     {
+        private readonly Queue<EndOfRunChoice> _choices = new();
         public int ApplicationFooterCallCount { get; private set; }
+        public int PromptReportIgnoresCallCount { get; private set; }
+        public List<(int OpenableCount, bool CanManageIgnores, int InstallableCount)> PromptEndOfRunCalls { get; } = [];
+        public Func<IReadOnlyList<Mod>, ISet<int>, IReadOnlyList<Mod>>? OnSelectUpdatesToIgnore { get; set; }
+        public bool PromptReportIgnoresResult { get; set; }
+
+        public TrackingReporter(params EndOfRunChoice[] choices)
+        {
+            foreach (var choice in choices)
+            {
+                _choices.Enqueue(choice);
+            }
+        }
 
         public bool IsInteractive
         {
@@ -34,9 +47,29 @@ public sealed class IgnoredUpdateWorkflowTests
             ApplicationFooterCallCount++;
         }
 
-        public EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates)
+        public EndOfRunChoice PromptEndOfRun(
+            int openableUpdateCount,
+            bool canManageIgnoredUpdates,
+            int installableUpdateCount = 0
+        )
         {
-            return EndOfRunChoice.Exit;
+            PromptEndOfRunCalls.Add((openableUpdateCount, canManageIgnoredUpdates, installableUpdateCount));
+            return _choices.Count > 0 ? _choices.Dequeue() : EndOfRunChoice.Exit;
+        }
+
+        public bool PromptConfirmInstallUpdates(IReadOnlyList<Mod> targets)
+        {
+            return false;
+        }
+
+        public ModBackupEntry? SelectBackupToRestore(IReadOnlyList<ModBackupEntry> backups)
+        {
+            return null;
+        }
+
+        public bool PromptConfirmRollback(ModBackupEntry backup)
+        {
+            return false;
         }
 
         public async Task RunForgeQueryProgressAsync(
@@ -129,6 +162,11 @@ public sealed class IgnoredUpdateWorkflowTests
 
         public IReadOnlyList<Mod> SelectUpdatesToIgnore(IReadOnlyList<Mod> candidates, ISet<int> preIgnoredApiModIds)
         {
+            if (OnSelectUpdatesToIgnore is not null)
+            {
+                return OnSelectUpdatesToIgnore(candidates, preIgnoredApiModIds);
+            }
+
             return [];
         }
 
@@ -136,7 +174,8 @@ public sealed class IgnoredUpdateWorkflowTests
 
         public bool PromptReportIgnores()
         {
-            return false;
+            PromptReportIgnoresCallCount++;
+            return PromptReportIgnoresResult;
         }
 
         public void IgnoreReportOpened(string url, bool browserOpened, bool prefilled) { }
@@ -381,5 +420,164 @@ public sealed class IgnoredUpdateWorkflowTests
         var reportable = IgnoredUpdateWorkflow.SelectReportableEntries(chosen, community);
 
         Assert.Empty(reportable);
+    }
+
+    [Fact]
+    public void Selectreportableentries_excludes_remote_source_entries_even_when_community_list_is_empty()
+    {
+        var chosen = new List<IgnoredUpdate>
+        {
+            Entry(1, source: IgnoreSource.Remote),
+            Entry(2, source: IgnoreSource.User),
+        };
+
+        var reportable = IgnoredUpdateWorkflow.SelectReportableEntries(chosen, []);
+
+        var single = Assert.Single(reportable);
+        Assert.Equal(2, single.ApiModId);
+    }
+
+    [Fact]
+    public async Task ManageIgnoredUpdates_preserves_remote_source_and_dismissed_utc_and_skips_report_prompt()
+    {
+        var originalDismissed = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        var store = new FakeIgnoredUpdateStore
+        {
+            Store =
+            [
+                new IgnoredUpdate(
+                    ApiModId: 100,
+                    LocalVersion: "1.0.0",
+                    IgnoredLatestVersion: "2.0.0",
+                    Name: "Community Ignored",
+                    Source: IgnoreSource.Remote,
+                    DismissedUtc: originalDismissed
+                ),
+            ],
+        };
+
+        // Local version 1.0.0.0 matches 1.0.0 via SemVer.AreVersionsEquivalent
+        var mod = MatchedMod(100, "community-ignored", "https://sp-mod.com/mod/100/community-ignored") with
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.author.mod100",
+                FilePath = "mods/Mod100.dll",
+                IsServerMod = true,
+                LocalName = "Mod 100",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0.0",
+            },
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://example.com/mod100.zip",
+                UpdateSuppressed = true,
+                UpdateSuppressedSource = IgnoreSource.Remote,
+            },
+        };
+
+        var reporter = new TrackingReporter(EndOfRunChoice.ManageIgnoredUpdates, EndOfRunChoice.Exit)
+        {
+            PromptReportIgnoresResult = true,
+            OnSelectUpdatesToIgnore = (candidates, preIgnored) =>
+            {
+                Assert.Contains(100, preIgnored);
+                return candidates; // Keep pre-checked community entry selected
+            },
+        };
+
+        var sut = new IgnoredUpdateWorkflow(
+            store,
+            reporter,
+            new TestBrowserLauncher(),
+            new FakeRemoteIgnoreFileClient { IsConfigured = false }
+        );
+
+        await sut.RunAsync([mod]);
+
+        var saved = Assert.Single(await store.LoadAsync());
+        Assert.Equal(IgnoreSource.Remote, saved.Source);
+        Assert.Equal(originalDismissed, saved.DismissedUtc);
+        Assert.Equal(0, reporter.PromptReportIgnoresCallCount);
+    }
+
+    [Fact]
+    public async Task RunAsync_recomputes_openable_and_installable_counts_across_ignore_and_unignore_iterations()
+    {
+        var store = new FakeIgnoredUpdateStore();
+
+        var updatableWithLink = MatchedMod(1, "mod-one", "https://sp-mod.com/mod/1/mod-one") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://example.com/mod1.zip",
+            },
+        };
+
+        var updatableLinkless = MatchedMod(2, "mod-two", "https://sp-mod.com/mod/2/mod-two") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                DownloadLink = null,
+            },
+        };
+
+        var incompatibleInstallable = MatchedMod(3, "mod-three", "https://sp-mod.com/mod/3/mod-three") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.Incompatible,
+                IsLocalSptIncompatible = true,
+                CompatibleVersionString = "1.5.0",
+                LatestVersion = "3.0.0",
+                DownloadLink = "https://example.com/mod3-1.5.0.zip",
+            },
+        };
+
+        var manageCall = 0;
+        var reporter = new TrackingReporter(
+            EndOfRunChoice.ManageIgnoredUpdates,
+            EndOfRunChoice.ManageIgnoredUpdates,
+            EndOfRunChoice.Exit
+        )
+        {
+            OnSelectUpdatesToIgnore = (candidates, preIgnored) =>
+            {
+                manageCall++;
+                if (manageCall == 1)
+                {
+                    Assert.Empty(preIgnored);
+                    // Ignore mod 1 (the updatable mod with link)
+                    return [candidates[0]];
+                }
+
+                // Iteration 2: mod 1 should now be pre-ignored; uncheck everything!
+                Assert.Contains(1, preIgnored);
+                return [];
+            },
+        };
+
+        var sut = new IgnoredUpdateWorkflow(
+            store,
+            reporter,
+            new TestBrowserLauncher(),
+            new FakeRemoteIgnoreFileClient()
+        );
+
+        await sut.RunAsync([updatableWithLink, updatableLinkless, incompatibleInstallable]);
+
+        Assert.Equal(3, reporter.PromptEndOfRunCalls.Count);
+        // Iteration 1: openable = mod 1 + mod 2 (2), installable = mod 1 + mod 3 (2)
+        Assert.Equal((2, true, 2), reporter.PromptEndOfRunCalls[0]);
+        // Iteration 2 (after ignoring mod 1): openable = mod 2 (1), installable = mod 3 (1)
+        Assert.Equal((1, true, 1), reporter.PromptEndOfRunCalls[1]);
+        // Iteration 3 (after unchecking mod 1): openable = 2, installable = 2
+        Assert.Equal((2, true, 2), reporter.PromptEndOfRunCalls[2]);
     }
 }

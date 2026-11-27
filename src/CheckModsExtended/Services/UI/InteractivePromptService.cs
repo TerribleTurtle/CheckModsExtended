@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Commands;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Spectre.Console;
 
 namespace CheckModsExtended.Services.UI;
@@ -15,6 +18,8 @@ namespace CheckModsExtended.Services.UI;
 public sealed class InteractivePromptService : IUserPromptService
 {
     private readonly RuntimeConfig _runtimeConfig;
+    private readonly IAnsiConsole? _console;
+    private readonly Func<bool> _isConsoleRedirected;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InteractivePromptService"/> class.
@@ -23,45 +28,74 @@ public sealed class InteractivePromptService : IUserPromptService
     public InteractivePromptService(RuntimeConfig runtimeConfig)
     {
         _runtimeConfig = runtimeConfig;
+        _console = null;
+        _isConsoleRedirected = static () => Console.IsInputRedirected || Console.IsOutputRedirected;
     }
 
-    private bool IsHeadless()
+    internal InteractivePromptService(
+        RuntimeConfig runtimeConfig,
+        IAnsiConsole console,
+        Func<bool>? isConsoleRedirected = null
+    )
     {
-        return Console.IsInputRedirected || _runtimeConfig.IsHeadless;
+        _runtimeConfig = runtimeConfig;
+        _console = console;
+        _isConsoleRedirected = isConsoleRedirected ?? (static () => false);
+    }
+
+    private IAnsiConsole ActiveConsole
+    {
+        get { return _console ?? AnsiConsole.Console; }
+    }
+
+    private bool ShouldSuppressPrompts()
+    {
+        return _runtimeConfig.IsHeadless
+            || _runtimeConfig.SuppressPipelineOutput
+            || CliOutputFormatter.IsStructured(_runtimeConfig.Format)
+            || _isConsoleRedirected();
     }
 
     /// <inheritdoc />
     public bool PromptFetchRemoteIgnores()
     {
-        if (IsHeadless())
+        if (ShouldSuppressPrompts())
         {
             return false;
         }
 
-        return AnsiConsole.Prompt(
+        return ActiveConsole.Prompt(
             new ConfirmationPrompt("Fetch the latest community ignore list from the Forge?") { DefaultValue = false }
         );
     }
 
     /// <inheritdoc />
-    public EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates)
+    public EndOfRunChoice PromptEndOfRun(
+        int openableUpdateCount,
+        bool canManageIgnoredUpdates,
+        int installableUpdateCount = 0
+    )
     {
-        if (IsHeadless())
+        if (ShouldSuppressPrompts())
         {
             return EndOfRunChoice.Exit;
         }
 
         DrainBufferedKeys();
-        AnsiConsole.WriteLine();
+        ActiveConsole.WriteLine();
 
         var prompt = new SelectionPrompt<EndOfRunChoice>()
             .Title("[grey]What would you like to do?[/]")
             .HighlightStyle(Style.Parse("blue"))
-            .UseConverter(choice => FormatEndOfRunChoice(choice, openableUpdateCount));
+            .UseConverter(choice => FormatEndOfRunChoice(choice, openableUpdateCount, installableUpdateCount));
+
+        if (installableUpdateCount > 0)
+        {
+            prompt.AddChoice(EndOfRunChoice.InstallSafeUpdates);
+        }
 
         if (openableUpdateCount > 0)
         {
-            prompt.AddChoice(EndOfRunChoice.InstallSafeUpdates);
             prompt.AddChoice(EndOfRunChoice.OpenUpdatePages);
         }
 
@@ -74,13 +108,87 @@ public sealed class InteractivePromptService : IUserPromptService
         prompt.AddChoice(EndOfRunChoice.LaunchWebGui);
         prompt.AddChoice(EndOfRunChoice.Exit);
 
-        return AnsiConsole.Prompt(prompt);
+        return ActiveConsole.Prompt(prompt);
+    }
+
+    /// <inheritdoc />
+    public bool PromptConfirmInstallUpdates(IReadOnlyList<Mod> targets)
+    {
+        if (ShouldSuppressPrompts() || targets.Count == 0)
+        {
+            return false;
+        }
+
+        DrainBufferedKeys();
+        ActiveConsole.WriteLine();
+        ActiveConsole.MarkupLine("[bold yellow]Planned mod updates:[/]");
+
+        foreach (var mod in targets)
+        {
+            var targetVersion = mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion ?? "?";
+            ActiveConsole.MarkupLine(
+                $"  [grey]•[/] [white]{mod.DisplayName.EscapeMarkup()}[/] [grey]({mod.Local.LocalVersion.EscapeMarkup()} -> {targetVersion.EscapeMarkup()})[/]"
+            );
+        }
+
+        return ActiveConsole.Prompt(
+            new ConfirmationPrompt($"Install {targets.Count} mod update{(targets.Count == 1 ? "" : "s")}?")
+            {
+                DefaultValue = false,
+            }
+        );
+    }
+
+    /// <inheritdoc />
+    public ModBackupEntry? SelectBackupToRestore(IReadOnlyList<ModBackupEntry> backups)
+    {
+        if (ShouldSuppressPrompts() || backups.Count == 0)
+        {
+            return null;
+        }
+
+        DrainBufferedKeys();
+        ActiveConsole.WriteLine();
+
+        var prompt = new SelectionPrompt<ModBackupEntry>()
+            .Title("Select a backup archive to restore:")
+            .PageSize(15)
+            .HighlightStyle(Style.Parse("blue"))
+            .UseConverter(FormatBackupChoice);
+
+        foreach (var backup in backups)
+        {
+            prompt.AddChoice(backup);
+        }
+
+        return ActiveConsole.Prompt(prompt);
+    }
+
+    /// <inheritdoc />
+    public bool PromptConfirmRollback(ModBackupEntry backup)
+    {
+        if (ShouldSuppressPrompts())
+        {
+            return false;
+        }
+
+        DrainBufferedKeys();
+        ActiveConsole.WriteLine();
+
+        return ActiveConsole.Prompt(
+            new ConfirmationPrompt(
+                $"[yellow]Restore backup for '[white]{backup.ModName.EscapeMarkup()}[/]' (v{backup.Version.EscapeMarkup()}, {backup.CreatedAtUtc:yyyy-MM-dd HH:mm:ss} UTC)?[/]"
+            )
+            {
+                DefaultValue = false,
+            }
+        );
     }
 
     /// <inheritdoc />
     public IReadOnlyList<Mod> SelectUpdatesToIgnore(IReadOnlyList<Mod> candidates, ISet<int> preIgnoredApiModIds)
     {
-        if (IsHeadless())
+        if (ShouldSuppressPrompts())
         {
             var results = new List<Mod>();
             foreach (var mod in candidates)
@@ -94,7 +202,7 @@ public sealed class InteractivePromptService : IUserPromptService
             return results;
         }
 
-        AnsiConsole.WriteLine();
+        ActiveConsole.WriteLine();
         var prompt = new MultiSelectionPrompt<Mod>()
             .Title("Select the updates to [grey]ignore[/] (checked = treated as up to date):")
             .NotRequired()
@@ -112,18 +220,18 @@ public sealed class InteractivePromptService : IUserPromptService
             }
         }
 
-        return AnsiConsole.Prompt(prompt);
+        return ActiveConsole.Prompt(prompt);
     }
 
     /// <inheritdoc />
     public bool PromptReportIgnores()
     {
-        if (IsHeadless())
+        if (ShouldSuppressPrompts())
         {
             return false;
         }
 
-        return AnsiConsole.Prompt(
+        return ActiveConsole.Prompt(
             new ConfirmationPrompt("Report these ignored versions so other users benefit?") { DefaultValue = false }
         );
     }
@@ -136,30 +244,50 @@ public sealed class InteractivePromptService : IUserPromptService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (IsHeadless())
+        if (ShouldSuppressPrompts())
         {
             return false;
         }
 
+        var candidateUrl = !string.IsNullOrWhiteSpace(confirmation.ApiMatch.DetailUrl)
+            ? confirmation.ApiMatch.DetailUrl
+            : (
+                confirmation.ApiMatch.Id > 0
+                    ? ForgeUrls.ModPage(confirmation.ApiMatch.Id, confirmation.ApiMatch.Slug)
+                    : null
+            );
+
+        if (!string.IsNullOrWhiteSpace(candidateUrl))
+        {
+            var linkMarkup = UiFormattingUtility.IsLinkUrlSafe(candidateUrl)
+                ? $"[deepskyblue1 link={candidateUrl}]{candidateUrl.EscapeMarkup()}[/]"
+                : $"[deepskyblue1]{candidateUrl.EscapeMarkup()}[/]";
+            ActiveConsole.MarkupLine($"[grey]Candidate Forge URL:[/] {linkMarkup}");
+        }
+
         var displayMod = confirmation.OriginalMod.Local;
-        return await AnsiConsole.ConfirmAsync(
-            $"[yellow]Is '[white]{displayMod.LocalName.EscapeMarkup()}[/]' by '[white]{(displayMod.LocalAuthor ?? "Unknown").EscapeMarkup()}[/]' the same as '[white]{confirmation.ApiMatch.Name.EscapeMarkup()}[/]' by '[white]{(confirmation.ApiMatch.Owner?.Name ?? "N/A").EscapeMarkup()}[/]'? ([grey]Confidence: {confirmation.ConfidenceScore}%[/])[/]",
-            cancellationToken: cancellationToken
-        );
+        var prompt = new ConfirmationPrompt(
+            $"[deepskyblue1]?[/] [yellow]Is '[white]{displayMod.LocalName.EscapeMarkup()}[/]' by '[white]{(displayMod.LocalAuthor ?? "Unknown").EscapeMarkup()}[/]' the same as '[white]{confirmation.ApiMatch.Name.EscapeMarkup()}[/]' by '[white]{(confirmation.ApiMatch.Owner?.Name ?? "N/A").EscapeMarkup()}[/]'? ([grey]Confidence: {confirmation.ConfidenceScore}%[/])[/]"
+        )
+        {
+            DefaultValue = false,
+        };
+
+        return await prompt.ShowAsync(ActiveConsole, cancellationToken);
     }
 
     /// <inheritdoc />
     public bool PromptLoadFromCache(DateTimeOffset cacheTime)
     {
-        if (IsHeadless())
+        if (ShouldSuppressPrompts())
         {
             return false;
         }
 
         DrainBufferedKeys();
-        AnsiConsole.WriteLine();
+        ActiveConsole.WriteLine();
 
-        return AnsiConsole.Prompt(
+        return ActiveConsole.Prompt(
             new ConfirmationPrompt(
                 $"[yellow]A cache from {cacheTime.ToLocalTime():g} was found. Would you like to view the cached results?[/]"
             )
@@ -169,12 +297,16 @@ public sealed class InteractivePromptService : IUserPromptService
         );
     }
 
-    private static string FormatEndOfRunChoice(EndOfRunChoice choice, int openableUpdateCount)
+    private static string FormatEndOfRunChoice(
+        EndOfRunChoice choice,
+        int openableUpdateCount,
+        int installableUpdateCount
+    )
     {
         return choice switch
         {
             EndOfRunChoice.InstallSafeUpdates =>
-                $"Install {openableUpdateCount} safe mod update{(openableUpdateCount == 1 ? "" : "s")}",
+                $"Install {installableUpdateCount} safe mod update{(installableUpdateCount == 1 ? "" : "s")}",
             EndOfRunChoice.OpenUpdatePages =>
                 $"Open {openableUpdateCount} mod page{(openableUpdateCount == 1 ? "" : "s")} with updates in your browser",
             EndOfRunChoice.ManageIgnoredUpdates => "Manage ignored updates",
@@ -185,6 +317,12 @@ public sealed class InteractivePromptService : IUserPromptService
         };
     }
 
+    private static string FormatBackupChoice(ModBackupEntry backup)
+    {
+        var fileName = Path.GetFileName(backup.BackupZipPath).EscapeMarkup();
+        return $"{backup.ModName.EscapeMarkup()} [grey]v{backup.Version.EscapeMarkup()} ({backup.CreatedAtUtc:yyyy-MM-dd HH:mm:ss} UTC - {fileName})[/]";
+    }
+
     private static string FormatIgnoreChoice(Mod mod)
     {
         var name = mod.DisplayName.EscapeMarkup();
@@ -193,9 +331,9 @@ public sealed class InteractivePromptService : IUserPromptService
         return $"{name}  [grey]{local} -> {latest}[/]";
     }
 
-    private static void DrainBufferedKeys()
+    private void DrainBufferedKeys()
     {
-        if (Console.IsInputRedirected)
+        if (_console is not null || Console.IsInputRedirected)
         {
             return;
         }

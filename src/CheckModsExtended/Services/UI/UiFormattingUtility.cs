@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using CheckModsExtended.Configuration;
 using Spectre.Console;
 
@@ -47,10 +49,36 @@ public static class UiFormattingUtility
     }
 
     /// <summary>
+    /// Formats a URL with a concise OSC-8 link label when terminal hyperlinks are supported, falling back to the escaped URL.
+    /// </summary>
+    /// <param name="url">The target URL.</param>
+    /// <param name="label">The concise link label shown when OSC-8 links are supported.</param>
+    /// <returns>Spectre.Console markup representing the link.</returns>
+    public static string FormatShortLink(string? url, string label)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return string.Empty;
+        }
+
+        if (AnsiConsole.Profile.Capabilities.Links && IsLinkUrlSafe(url))
+        {
+            return $"[link={url}]{label.EscapeMarkup()}[/]";
+        }
+
+        return $"[link]{url.EscapeMarkup()}[/]";
+    }
+
+    /// <summary>
     /// Checks if a URL is safe to use in a Spectre.Console link tag.
     /// </summary>
     public static bool IsLinkUrlSafe(string? url)
     {
-        return !string.IsNullOrWhiteSpace(url) && !url.Contains('[') && !url.Contains(']');
+        return !string.IsNullOrWhiteSpace(url)
+            && !url.Contains('[')
+            && !url.Contains(']')
+            && !url.Any(char.IsWhiteSpace)
+            && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
     }
 }

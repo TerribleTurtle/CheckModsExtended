@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Commands;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
@@ -21,7 +22,14 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     /// <inheritdoc />
     public bool IsInteractive
     {
-        get { return !System.Console.IsInputRedirected; }
+        get
+        {
+            return !System.Console.IsInputRedirected
+                && !System.Console.IsOutputRedirected
+                && !_runtimeConfig.IsHeadless
+                && !_runtimeConfig.SuppressPipelineOutput
+                && !CliOutputFormatter.IsStructured(_runtimeConfig.Format);
+        }
     }
     private readonly ITextRenderer _textRenderer;
     private readonly IVersionTableUiRenderer _versionTableRenderer;
@@ -230,7 +238,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             });
         };
 
-        if (!ShouldRender())
+        if (!ShouldRender() || _runtimeConfig.IsHeadless || Console.IsInputRedirected || Console.IsOutputRedirected)
         {
             await wrappedWork(_ => { });
             return;
@@ -270,7 +278,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             });
         };
 
-        if (!ShouldRender())
+        if (!ShouldRender() || _runtimeConfig.IsHeadless || Console.IsInputRedirected || Console.IsOutputRedirected)
         {
             return await wrappedWork(_ => { });
         }
@@ -436,9 +444,31 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     }
 
     /// <inheritdoc />
-    public EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates)
+    public EndOfRunChoice PromptEndOfRun(
+        int openableUpdateCount,
+        bool canManageIgnoredUpdates,
+        int installableUpdateCount = 0
+    )
     {
-        return _promptService.PromptEndOfRun(openableUpdateCount, canManageIgnoredUpdates);
+        return _promptService.PromptEndOfRun(openableUpdateCount, canManageIgnoredUpdates, installableUpdateCount);
+    }
+
+    /// <inheritdoc />
+    public bool PromptConfirmInstallUpdates(IReadOnlyList<Mod> targets)
+    {
+        return _promptService.PromptConfirmInstallUpdates(targets);
+    }
+
+    /// <inheritdoc />
+    public ModBackupEntry? SelectBackupToRestore(IReadOnlyList<ModBackupEntry> backups)
+    {
+        return _promptService.SelectBackupToRestore(backups);
+    }
+
+    /// <inheritdoc />
+    public bool PromptConfirmRollback(ModBackupEntry backup)
+    {
+        return _promptService.PromptConfirmRollback(backup);
     }
 
     /// <inheritdoc />

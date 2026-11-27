@@ -147,7 +147,7 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
 
         foreach (var item in results)
         {
-            var typeColor = item.Type == "Server" ? "green" : "blue";
+            var typeColor = item.Type == "Server" ? "green" : "cyan";
 
             table.AddRow(
                 item.Mod.DisplayName.EscapeMarkup(),
@@ -160,7 +160,7 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
         AnsiConsole.Write(table);
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine(
-            $"Total: [bold]{results.Count}[/] mods ([green]{results.Count(x => x.Type == "Server")} server[/], [blue]{results.Count(x => x.Type == "Client")} client[/])"
+            $"Total: [bold]{results.Count}[/] mods ([green]{results.Count(x => x.Type == "Server")} server[/], [cyan]{results.Count(x => x.Type == "Client")} client[/])"
         );
     }
 
@@ -222,14 +222,19 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
     /// <inheritdoc />
     public void PendingConfirmationsSummary(IReadOnlyList<PendingConfirmation> pendingConfirmations)
     {
-        AnsiConsole.MarkupLine($"\n[yellow]Found {pendingConfirmations.Count} match(es) that need confirmation...[/]");
+        AnsiConsole.MarkupLine(
+            $"\n[deepskyblue1]? Found {pendingConfirmations.Count} match(es) that need confirmation...[/]"
+        );
 
-        var table = new Table();
-        table.AddColumn("Local Server Mod");
-        table.AddColumn("Author");
-        table.AddColumn("API Match");
-        table.AddColumn("API Author");
-        table.AddColumn("Confidence");
+        var table = new Table()
+            .Border(TableBorder.Rounded)
+            .BorderColor(Color.Grey)
+            .Title("[deepskyblue1]? Pending Match Confirmations[/]")
+            .AddColumn("Local Mod")
+            .AddColumn("Author")
+            .AddColumn("API Match")
+            .AddColumn("API Author")
+            .AddColumn("Confidence");
 
         foreach (var pending in pendingConfirmations)
         {
@@ -238,7 +243,7 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
                 pending.OriginalMod.Local.LocalAuthor?.EscapeMarkup() ?? "Unknown",
                 pending.ApiMatch.Name.EscapeMarkup(),
                 pending.ApiMatch.Owner?.Name.EscapeMarkup() ?? "N/A",
-                $"{pending.ConfidenceScore}%"
+                $"[deepskyblue1]? {pending.ConfidenceScore}%[/]"
             );
         }
         AnsiConsole.Write(table);

@@ -178,7 +178,9 @@ public sealed class TextRenderer : ITextRenderer
 
         if (!string.IsNullOrWhiteSpace(latest.Link))
         {
-            AnsiConsole.MarkupLine($"[grey]{latest.Link.EscapeMarkup()}[/]");
+            AnsiConsole.MarkupLine(
+                $"[grey]Download:[/] {UiFormattingUtility.FormatShortLink(latest.Link, "Download release")}"
+            );
         }
     }
 
@@ -196,7 +198,9 @@ public sealed class TextRenderer : ITextRenderer
                 );
                 if (!string.IsNullOrWhiteSpace(result.DownloadLink))
                 {
-                    AnsiConsole.MarkupLine($"[grey]Download:[/] [link]{result.DownloadLink.EscapeMarkup()}[/]");
+                    AnsiConsole.MarkupLine(
+                        $"[grey]Download:[/] {UiFormattingUtility.FormatShortLink(result.DownloadLink, "Download release")}"
+                    );
                 }
                 break;
 
@@ -220,7 +224,9 @@ public sealed class TextRenderer : ITextRenderer
                 );
                 if (!string.IsNullOrWhiteSpace(result.DownloadLink))
                 {
-                    AnsiConsole.MarkupLine($"[grey]Download:[/] [link]{result.DownloadLink.EscapeMarkup()}[/]");
+                    AnsiConsole.MarkupLine(
+                        $"[grey]Download:[/] {UiFormattingUtility.FormatShortLink(result.DownloadLink, "Download release")}"
+                    );
                 }
                 break;
 

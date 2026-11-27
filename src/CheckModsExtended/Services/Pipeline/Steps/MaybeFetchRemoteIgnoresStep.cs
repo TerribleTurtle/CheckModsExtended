@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Commands;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
@@ -52,6 +53,7 @@ public sealed class MaybeFetchRemoteIgnoresStep(
         if (
             runtimeConfig?.SuppressPipelineOutput == true
             || runtimeConfig?.IsHeadless == true
+            || CliOutputFormatter.IsStructured(runtimeConfig?.Format)
             || !reporter.IsInteractive
         )
         {

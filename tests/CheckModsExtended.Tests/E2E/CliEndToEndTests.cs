@@ -1170,4 +1170,109 @@ public sealed class CliEndToEndTests
             }
         }
     }
+
+    [Fact]
+    public async Task Program_main_when_gui_help_passed_prints_usage_and_exits_without_starting_kestrel()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_gui_help_" + Guid.NewGuid().ToString("N"));
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        var originalAnsiConsole = Spectre.Console.AnsiConsole.Console;
+        var testConsole = new Spectre.Console.Testing.TestConsole();
+        Spectre.Console.AnsiConsole.Console = testConsole;
+
+        try
+        {
+            var exitLong = await Program.Main(["gui", "--help"]);
+            Assert.Equal(ExitCodes.Success, exitLong);
+            Assert.Contains("--host", testConsole.Output);
+            Assert.Contains("--port", testConsole.Output);
+            Assert.Contains("--no-browser", testConsole.Output);
+            Assert.DoesNotContain("Starting CheckModsExtended Web Manager", testConsole.Output);
+
+            var shortConsole = new Spectre.Console.Testing.TestConsole();
+            Spectre.Console.AnsiConsole.Console = shortConsole;
+            var exitShort = await Program.Main(["gui", "-h"]);
+            Assert.Equal(ExitCodes.Success, exitShort);
+            Assert.Contains("gui", shortConsole.Output);
+            Assert.DoesNotContain("Starting CheckModsExtended Web Manager", shortConsole.Output);
+        }
+        finally
+        {
+            Spectre.Console.AnsiConsole.Console = originalAnsiConsole;
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Program_main_accepts_short_equals_type_switch_in_cli_and_gui_modes()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_short_eq_" + Guid.NewGuid().ToString("N"));
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            var fakeModDir = Path.Combine(sptRoot, "user", "mods", "FakeMod");
+            Directory.CreateDirectory(fakeModDir);
+            await File.WriteAllTextAsync(
+                Path.Combine(fakeModDir, "package.json"),
+                """
+                {
+                  "name": "FakeMod",
+                  "version": "1.0.0",
+                  "author": "FakeAuthor"
+                }
+                """
+            );
+            await File.WriteAllTextAsync(Path.Combine(sptRoot, "SPTarkov.Server.Core.dll"), "dummy");
+            await File.WriteAllTextAsync(Path.Combine(sptRoot, ".spt_version_test"), "3.8.0");
+
+            var originalAnsiConsole = Spectre.Console.AnsiConsole.Console;
+            var testConsole = new Spectre.Console.Testing.TestConsole();
+            var originalOut = Console.Out;
+            var sw = new StringWriter();
+
+            try
+            {
+                Spectre.Console.AnsiConsole.Console = testConsole;
+                Console.SetOut(sw);
+
+                var cliExit = await Program.Main(["cli", "list", sptRoot, "-t=server", "-y", "-f=json"]);
+                Assert.Equal(ExitCodes.Success, cliExit);
+                using var doc = System.Text.Json.JsonDocument.Parse(sw.ToString().Trim());
+                Assert.Equal(1, doc.RootElement.GetArrayLength());
+
+                var guiHelpExit = await Program.Main(["gui", "-t=server", "--help"]);
+                Assert.Equal(ExitCodes.Success, guiHelpExit);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Spectre.Console.AnsiConsole.Console = originalAnsiConsole;
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
 }
