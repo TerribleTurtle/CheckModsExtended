@@ -70,7 +70,7 @@ public sealed class UpdateOrchestrationServiceTests
             "2.0.0"
         );
 
-        await _sut.CheckForCheckModsExtendedUpdateAsync(new Version("1.0.0"));
+        await _sut.CheckForCheckModsExtendedUpdateAsync();
 
         Assert.Contains("Checking for CheckModsExtended updates...", _reporter.Headings);
     }

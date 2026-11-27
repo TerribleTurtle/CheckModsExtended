@@ -47,12 +47,13 @@ public interface IModUpdateClient
     /// <param name="sptVersion">The SPT version to resolve dependency versions against.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
-    /// Returns a <see cref="OneOf{T0, T1, T2}"/> where:
+    /// Returns a <see cref="OneOf{T0, T1, T2, T3}"/> where:
     /// - A <see cref="Dictionary{TKey, TValue}"/> mapping each queried <c>identifier:version</c> pair to its <see cref="List{ModDependency}"/>.
-    /// - <see cref="NotFound"/> if the dependency information could not be found.
+    /// - <see cref="NotFound"/> if no mod versions were supplied or the dependency information could not be found.
+    /// - <see cref="InvalidSptVersion"/> if <paramref name="sptVersion"/> is <see langword="null"/>.
     /// - <see cref="ApiError"/> if an error occurs while communicating with the Forge API.
     /// </returns>
-    Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesAsync(
+    Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>> GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
         SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default

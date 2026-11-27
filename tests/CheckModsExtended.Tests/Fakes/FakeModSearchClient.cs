@@ -19,6 +19,9 @@ internal sealed class FakeModSearchClient : IModSearchClient
         OneOf<List<ModSearchResult>, ApiError>
     >? OnSearchWithVersion { get; set; }
     public Func<int, OneOf<ModSearchResult, NotFound, InvalidInput, ApiError>>? OnGetModById { get; set; }
+    public Action<IReadOnlyList<string>, SemanticVersioning.Version>? OnPrefetchModsByGuids { get; set; }
+    public int PrefetchCallCount { get; private set; }
+    public List<string> LastPrefetchedGuids { get; private set; } = [];
 
     public Task<OneOf<List<ModSearchResult>, ApiError>> SearchModsAsync(
         string modName,
@@ -36,15 +39,6 @@ internal sealed class FakeModSearchClient : IModSearchClient
             ? OnSearch(modName)
             : new List<ModSearchResult>();
         return Task.FromResult(result);
-    }
-
-    public Task<OneOf<List<ModSearchResult>, ApiError>> SearchClientModsAsync(
-        string modName,
-        SemanticVersioning.Version? sptVersion,
-        CancellationToken cancellationToken = default
-    )
-    {
-        return SearchModsAsync(modName, sptVersion, cancellationToken);
     }
 
     public Task<OneOf<ModSearchResult, NotFound, InvalidInput, ApiError>> GetModByIdAsync(
@@ -98,5 +92,18 @@ internal sealed class FakeModSearchClient : IModSearchClient
         }
 
         return results;
+    }
+
+    public Task PrefetchModsByGuidsAsync(
+        IEnumerable<string> modGuids,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        PrefetchCallCount++;
+        LastPrefetchedGuids = [.. modGuids];
+        OnPrefetchModsByGuids?.Invoke(LastPrefetchedGuids, sptVersion);
+        return Task.CompletedTask;
     }
 }

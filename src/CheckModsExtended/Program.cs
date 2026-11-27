@@ -213,11 +213,10 @@ public sealed class Program
                 configuration.GetSection("LoggingOptions").Get<LoggingOptions>() ?? new LoggingOptions();
             var appPaths = configuration.GetSection("AppPaths").Get<AppPaths>() ?? new AppPaths();
 
-            finalLogPath = loggingOptions.LogFilePath;
-            if (!string.IsNullOrEmpty(finalLogPath) && !Path.IsPathRooted(finalLogPath))
-            {
-                finalLogPath = Path.Combine(appPaths.AppDataDirectory, "logs", finalLogPath);
-            }
+            finalLogPath = CheckModsExtended.Extensions.LoggingServiceCollectionExtensions.ResolveLogFilePath(
+                loggingOptions,
+                appPaths
+            );
 
             // Determine execution mode
             // In the Web build, default to GUI if no args are provided.

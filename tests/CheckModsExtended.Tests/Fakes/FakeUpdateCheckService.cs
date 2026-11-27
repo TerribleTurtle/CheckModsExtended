@@ -1,7 +1,8 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using SemanticVersioning;
-using Version = SemanticVersioning.Version;
 
 namespace CheckModsExtended.Tests.Fakes;
 
@@ -16,10 +17,7 @@ public sealed class FakeUpdateCheckService : IUpdateCheckService
     public Exception? CheckAsyncThrows { get; set; }
 
     /// <inheritdoc />
-    public Task<CheckModsExtendedUpdateResult> CheckAsync(
-        Version sptVersion,
-        CancellationToken cancellationToken = default
-    )
+    public Task<CheckModsExtendedUpdateResult> CheckAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (CheckAsyncThrows is null)

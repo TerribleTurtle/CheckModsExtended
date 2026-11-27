@@ -45,15 +45,12 @@ public sealed class UpdateOrchestrationService(
     }
 
     /// <inheritdoc />
-    public async Task CheckForCheckModsExtendedUpdateAsync(
-        Version sptVersion,
-        CancellationToken cancellationToken = default
-    )
+    public async Task CheckForCheckModsExtendedUpdateAsync(CancellationToken cancellationToken = default)
     {
-        reporter.Heading("Checking for CheckModsExtended updates...");
+        reporter.Heading("Checking for CheckModsExtended updates...", WebScanPhase.CheckingAppUpdate);
 
-        var result = await updateCheckService.CheckAsync(sptVersion, cancellationToken);
-        reporter.CheckModsExtendedUpdate(result, sptVersion);
+        var result = await updateCheckService.CheckAsync(cancellationToken);
+        reporter.CheckModsExtendedUpdate(result);
     }
 
     /// <inheritdoc />

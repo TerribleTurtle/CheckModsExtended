@@ -211,6 +211,11 @@ public class FakeFileSystem : IFileSystem
             throw new FileNotFoundException("File not found.", sourceFileName);
         }
 
+        if (Directories.Contains(destFileName))
+        {
+            throw new IOException($"Destination path '{destFileName}' is a directory.");
+        }
+
         if (!overwrite && Files.ContainsKey(destFileName))
         {
             throw new IOException("File already exists.");
@@ -301,22 +306,12 @@ public class FakeFileSystem : IFileSystem
                     .IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) == -1
             )
             .Where(f =>
-            {
-                if (searchPattern == "*")
-                {
-                    return true;
-                }
-
-                if (
-                    searchPattern.StartsWith("*")
-                    && f.EndsWith(searchPattern.Substring(1), StringComparison.OrdinalIgnoreCase)
+                System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(
+                    searchPattern,
+                    Path.GetFileName(f),
+                    ignoreCase: true
                 )
-                {
-                    return true;
-                }
-
-                return true;
-            })
+            )
             .ToArray();
     }
 

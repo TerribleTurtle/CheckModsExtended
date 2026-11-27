@@ -52,17 +52,6 @@ public sealed class CachedModSearchClient(
     }
 
     /// <inheritdoc />
-    public Task<OneOf<List<ModSearchResult>, ApiError>> SearchClientModsAsync(
-        string modName,
-        SemanticVersioning.Version? sptVersion,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var key = $"ForgeApi_SearchClientMods_{modName}_{sptVersion?.ToString() ?? "any"}";
-        return GetCachedAsync(key, () => inner.SearchClientModsAsync(modName, sptVersion, cancellationToken));
-    }
-
-    /// <inheritdoc />
     public Task<OneOf<ModSearchResult, NotFound, InvalidInput, ApiError>> GetModByIdAsync(
         int modId,
         CancellationToken cancellationToken = default
@@ -141,5 +130,15 @@ public sealed class CachedModSearchClient(
         }
 
         return results;
+    }
+
+    /// <inheritdoc />
+    public async Task PrefetchModsByGuidsAsync(
+        IEnumerable<string> modGuids,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken = default
+    )
+    {
+        _ = await GetModsByGuidsAsync(modGuids, sptVersion, cancellationToken);
     }
 }

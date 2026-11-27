@@ -20,6 +20,8 @@ internal sealed class FakeModUpdateClient : IModUpdateClient
         OneOf<List<ModDependency>, NotFound, ApiError>
     >? OnGetModDependenciesVersioned { get; set; }
 
+    public bool ReturnInvalidSptVersionWhenNull { get; set; }
+
     public Task<OneOf<ModUpdatesData, NotFound, ApiError>> GetModUpdatesAsync(
         IEnumerable<(int ModId, string CurrentVersion)> modUpdates,
         SemanticVersioning.Version sptVersion,
@@ -36,15 +38,32 @@ internal sealed class FakeModUpdateClient : IModUpdateClient
         return Task.FromResult(OnGetModUpdates());
     }
 
-    public Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesAsync(
+    public Task<
+        OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>
+    > GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
         SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     )
     {
+        var versionsList = modVersions.ToList();
+        if (versionsList.Count == 0)
+        {
+            return Task.FromResult<
+                OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>
+            >(new NotFound());
+        }
+
+        if (ReturnInvalidSptVersionWhenNull && sptVersion is null)
+        {
+            return Task.FromResult<
+                OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>
+            >(new InvalidSptVersion());
+        }
+
         var results = new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (rawIdentifier, rawVersion) in modVersions)
+        foreach (var (rawIdentifier, rawVersion) in versionsList)
         {
             var identifier = rawIdentifier ?? string.Empty;
             var version = rawVersion ?? string.Empty;
@@ -65,21 +84,23 @@ internal sealed class FakeModUpdateClient : IModUpdateClient
 
             if (singleResult.IsT1)
             {
-                return Task.FromResult<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>>(
-                    singleResult.AsT1
-                );
+                return Task.FromResult<
+                    OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>
+                >(singleResult.AsT1);
             }
 
             if (singleResult.IsT2)
             {
-                return Task.FromResult<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>>(
-                    singleResult.AsT2
-                );
+                return Task.FromResult<
+                    OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>
+                >(singleResult.AsT2);
             }
 
             results[$"{identifier}:{version}"] = singleResult.AsT0;
         }
 
-        return Task.FromResult<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>>(results);
+        return Task.FromResult<OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>>(
+            results
+        );
     }
 }

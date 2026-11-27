@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using SemanticVersioning;
@@ -130,16 +131,10 @@ public sealed class ModEnrichmentService(
                 continue;
             }
 
-            var compatibleApiVersions = mod
-                .Api.ApiVersions.Where(v => SemVer.SatisfiesRange(v.SptVersionConstraint, sptVersion))
-                .OrderByDescending(v => v.Version.ParseOrDefault())
-                .ToList();
+            var latestCompatible = SptCompatibilityEvaluator.FindLatestCompatibleApiVersion(mod, sptVersion);
+            var installedApiVersion = SptCompatibilityEvaluator.FindInstalledApiVersion(mod);
 
-            var installedApiVersion = mod.Api.ApiVersions.FirstOrDefault(v =>
-                SemVer.AreVersionsEquivalent(v.Version, mod.Local.LocalVersion)
-            );
-
-            if (compatibleApiVersions.Count == 0)
+            if (latestCompatible is null)
             {
                 var constraint =
                     installedApiVersion?.SptVersionConstraint ?? mod.Api.ApiVersions[0].SptVersionConstraint;
@@ -151,42 +146,19 @@ public sealed class ModEnrichmentService(
             }
             else
             {
-                var latestCompatible = compatibleApiVersions[0];
                 var latestCompatibleVersion = latestCompatible.Version;
                 var latestCompatibleLink = latestCompatible.Link;
 
-                var isInstalledCompatible = true;
-                string? incompatibleReason = null;
+                var constraintEval = SptCompatibilityEvaluator.EvaluateInstalledConstraint(
+                    mod,
+                    installedApiVersion,
+                    sptVersion
+                );
 
-                if (installedApiVersion != null)
-                {
-                    if (
-                        !string.IsNullOrWhiteSpace(installedApiVersion.SptVersionConstraint)
-                        && !SemVer.SatisfiesRange(installedApiVersion.SptVersionConstraint, sptVersion)
-                    )
-                    {
-                        isInstalledCompatible = false;
-                        incompatibleReason =
-                            $"Version {mod.Local.LocalVersion} requires SPT {installedApiVersion.SptVersionConstraint}";
-                    }
-                }
-                else if (!string.IsNullOrWhiteSpace(mod.Local.LocalSptVersion))
-                {
-                    if (
-                        SemanticVersioning.Range.TryParse(mod.Local.LocalSptVersion, out var localRange)
-                        && !SemVer.SatisfiesRange(localRange, sptVersion)
-                    )
-                    {
-                        isInstalledCompatible = false;
-                        incompatibleReason =
-                            $"Version {mod.Local.LocalVersion} requires SPT {mod.Local.LocalSptVersion}";
-                    }
-                }
-
-                if (!isInstalledCompatible)
+                if (!constraintEval.IsCompatible)
                 {
                     modList[i] = mod.WithLocalSptIncompatible(
-                        incompatibleReason!,
+                        constraintEval.IncompatibilityReason!,
                         latestCompatibleVersion,
                         latestCompatibleLink
                     );

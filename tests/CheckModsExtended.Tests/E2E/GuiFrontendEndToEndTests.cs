@@ -169,7 +169,10 @@ public sealed class GuiFrontendEndToEndTests
 
     private sealed class E2EFakeDiagnosticService : IDiagnosticService
     {
-        public Task<string?> ExportLogsAsync(CancellationToken cancellationToken = default)
+        public Task<string?> ExportLogsAsync(
+            string? destinationPath = null,
+            CancellationToken cancellationToken = default
+        )
         {
             return Task.FromResult<string?>(@"C:\Temp\CheckMods-Diagnostics.zip");
         }

@@ -122,17 +122,10 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
             var resolvedName = string.IsNullOrWhiteSpace(settings.Name) ? null : settings.Name.Trim();
             if (resolvedName is null)
             {
-                try
-                {
-                    var ignores = await _ignoreService.GetIgnoresAsync(cancellationToken);
-                    resolvedName = ignores
-                        .FirstOrDefault(i => i.ApiModId == settings.ApiModId && !string.IsNullOrWhiteSpace(i.Name))
-                        ?.Name;
-                }
-                catch (NotImplementedException)
-                {
-                    // Minimal test fakes that omit GetIgnoresAsync leave Name unset
-                }
+                var ignores = await _ignoreService.GetIgnoresAsync(cancellationToken);
+                resolvedName = ignores
+                    .FirstOrDefault(i => i.ApiModId == settings.ApiModId && !string.IsNullOrWhiteSpace(i.Name))
+                    ?.Name;
             }
 
             var message = added

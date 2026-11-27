@@ -42,6 +42,8 @@ public sealed class IgnoredUpdateWorkflowTests
         public async Task RunForgeQueryProgressAsync(
             int total,
             Func<Action<int>, Task> work,
+            string? phase = null,
+            string? label = null,
             CancellationToken cancellationToken = default
         )
         {
@@ -51,6 +53,8 @@ public sealed class IgnoredUpdateWorkflowTests
         public async Task<T> RunForgeQueryProgressAsync<T>(
             int total,
             Func<Action<int>, Task<T>> work,
+            string? phase = null,
+            string? label = null,
             CancellationToken cancellationToken = default
         )
         {
@@ -63,7 +67,7 @@ public sealed class IgnoredUpdateWorkflowTests
 
         public void Blank() { }
 
-        public void Heading(string text) { }
+        public void Heading(string text, string? phase = null) { }
 
         public void Status(string text) { }
 
@@ -95,7 +99,7 @@ public sealed class IgnoredUpdateWorkflowTests
 
         public void CheckModsExtendedUpdate(
             CheckModsExtendedUpdateResult result,
-            SemanticVersioning.Version sptVersion
+            SemanticVersioning.Version? sptVersion = null
         ) { }
 
         public void NoModsFound() { }

@@ -61,7 +61,6 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
     {
         var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
 
-        string? zipPath = null;
         try
         {
             var trimmedOutput = string.IsNullOrWhiteSpace(settings.OutputPath) ? null : settings.OutputPath.Trim();
@@ -79,8 +78,8 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
                 }
             }
 
-            zipPath = await _diagnosticService.ExportLogsAsync(cancellationToken);
-            if (zipPath == null)
+            var finalPath = await _diagnosticService.ExportLogsAsync(trimmedOutput, cancellationToken);
+            if (finalPath == null)
             {
                 RenderResult(
                     new DiagCommandResult(true, null, "Logs directory does not exist, nothing to export."),
@@ -90,61 +89,11 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
                 return ExitCodes.Success;
             }
 
-            var finalPath = zipPath;
-            if (trimmedOutput is not null)
-            {
-                var destination = trimmedOutput;
-                var isZipFile = destination.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
-
-                if (
-                    Directory.Exists(destination)
-                    || destination.EndsWith(Path.DirectorySeparatorChar)
-                    || destination.EndsWith(Path.AltDirectorySeparatorChar)
-                    || !isZipFile
-                )
-                {
-                    Directory.CreateDirectory(destination);
-                    finalPath = Path.Combine(destination, Path.GetFileName(zipPath));
-                }
-                else
-                {
-                    var parentDir = Path.GetDirectoryName(Path.GetFullPath(destination));
-                    if (!string.IsNullOrEmpty(parentDir) && !Directory.Exists(parentDir))
-                    {
-                        Directory.CreateDirectory(parentDir);
-                    }
-                    finalPath = destination;
-                }
-
-                if (
-                    !string.Equals(
-                        Path.GetFullPath(zipPath),
-                        Path.GetFullPath(finalPath),
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
-                {
-                    File.Move(zipPath, finalPath, overwrite: true);
-                }
-            }
-
             RenderResult(new DiagCommandResult(true, finalPath, $"Successfully exported logs to {finalPath}"), format);
             return ExitCodes.Success;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            if (!string.IsNullOrWhiteSpace(zipPath) && File.Exists(zipPath))
-            {
-                try
-                {
-                    File.Delete(zipPath);
-                }
-                catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
-                {
-                    // Best-effort cleanup of orphaned diagnostic archive
-                }
-            }
-
             RenderResult(new DiagCommandResult(false, null, $"Failed to export logs: {ex.Message}"), format);
             return ExitCodes.Error;
         }

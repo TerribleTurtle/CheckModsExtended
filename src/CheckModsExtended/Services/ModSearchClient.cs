@@ -45,21 +45,20 @@ public sealed partial class ModSearchClient(
         CancellationToken cancellationToken = default
     )
     {
-        logger.LogDebug("Searching for server mod: {ModName}", modName);
+        logger.LogDebug("Searching for mod: {ModName}", modName);
         var searchQuery = ConvertCamelCaseToSpaces(modName);
         return await SearchModsInternalAsync(searchQuery, sptVersion, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<OneOf<List<ModSearchResult>, ApiError>> SearchClientModsAsync(
-        string modName,
-        SemanticVersioning.Version? sptVersion,
+    public Task PrefetchModsByGuidsAsync(
+        IEnumerable<string> modGuids,
+        SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default
     )
     {
-        logger.LogDebug("Searching for client mod: {ModName}", modName);
-        var searchQuery = ConvertCamelCaseToSpaces(modName);
-        return await SearchModsInternalAsync(searchQuery, sptVersion, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc />

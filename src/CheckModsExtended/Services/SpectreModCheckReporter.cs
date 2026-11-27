@@ -29,7 +29,6 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     private readonly IProgressRenderer _progressRenderer;
     private readonly IWebProgressTracker _webProgressTracker;
     private readonly RuntimeConfig _runtimeConfig;
-    private string _activeHeading = string.Empty;
 
     public SpectreModCheckReporter(
         ITextRenderer textRenderer,
@@ -58,7 +57,8 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
     private bool ShouldRender()
     {
-        return _runtimeConfig.Format.Equals("table", StringComparison.OrdinalIgnoreCase);
+        return !_runtimeConfig.SuppressPipelineOutput
+            && _runtimeConfig.Format.Equals("table", StringComparison.OrdinalIgnoreCase);
     }
 
     public void Banner()
@@ -85,11 +85,10 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
-    public void Heading(string text)
+    public void Heading(string text, string? phase = null)
     {
-        _activeHeading = text;
-        var phase = DeterminePhase(text);
-        _webProgressTracker?.ReportStep(phase, text);
+        var resolvedPhase = string.IsNullOrWhiteSpace(phase) ? WebScanPhase.General : phase;
+        _webProgressTracker?.ReportStep(resolvedPhase, text);
         if (ShouldRender())
         {
             _textRenderer.Heading(text);
@@ -172,12 +171,13 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     public Task RunForgeQueryProgressAsync(
         int total,
         Func<Action<int>, Task> work,
+        string? phase = null,
+        string? label = null,
         CancellationToken cancellationToken = default
     )
     {
-        var headingSnapshot = _activeHeading;
-        var phase = DeterminePhase(headingSnapshot);
-        var label = !string.IsNullOrWhiteSpace(headingSnapshot) ? headingSnapshot.TrimEnd('.') : "Processing";
+        var resolvedPhase = string.IsNullOrWhiteSpace(phase) ? WebScanPhase.General : phase;
+        var resolvedLabel = !string.IsNullOrWhiteSpace(label) ? label.TrimEnd('.') : "Processing";
         Func<Action<int>, Task> wrappedWork = async innerSet =>
         {
             await work(current =>
@@ -185,9 +185,9 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
                 if (total > 0)
                 {
                     var progress = (current * 100.0) / total;
-                    var text = $"{label} ({current}/{total})...";
+                    var text = $"{resolvedLabel} ({current}/{total})...";
                     _webProgressTracker?.ReportStep(
-                        phase: phase,
+                        phase: resolvedPhase,
                         text: text,
                         current: current,
                         total: total,
@@ -208,12 +208,13 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     public Task<T> RunForgeQueryProgressAsync<T>(
         int total,
         Func<Action<int>, Task<T>> work,
+        string? phase = null,
+        string? label = null,
         CancellationToken cancellationToken = default
     )
     {
-        var headingSnapshot = _activeHeading;
-        var phase = DeterminePhase(headingSnapshot);
-        var label = !string.IsNullOrWhiteSpace(headingSnapshot) ? headingSnapshot.TrimEnd('.') : "Processing";
+        var resolvedPhase = string.IsNullOrWhiteSpace(phase) ? WebScanPhase.General : phase;
+        var resolvedLabel = !string.IsNullOrWhiteSpace(label) ? label.TrimEnd('.') : "Processing";
         Func<Action<int>, Task<T>> wrappedWork = async innerSet =>
         {
             return await work(current =>
@@ -221,9 +222,9 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
                 if (total > 0)
                 {
                     var progress = (current * 100.0) / total;
-                    var text = $"{label} ({current}/{total})...";
+                    var text = $"{resolvedLabel} ({current}/{total})...";
                     _webProgressTracker?.ReportStep(
-                        phase: phase,
+                        phase: resolvedPhase,
                         text: text,
                         current: current,
                         total: total,
@@ -259,7 +260,11 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
     public void ValidatingSptVersion(string version)
     {
-        _webProgressTracker?.ReportStep("validating", $"Validating SPT version: {version}", activeItem: version);
+        _webProgressTracker?.ReportStep(
+            WebScanPhase.Validating,
+            $"Validating SPT version: {version}",
+            activeItem: version
+        );
         if (ShouldRender())
         {
             _textRenderer.ValidatingSptVersion(version);
@@ -282,7 +287,10 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
-    public void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, SemanticVersioning.Version sptVersion)
+    public void CheckModsExtendedUpdate(
+        CheckModsExtendedUpdateResult result,
+        SemanticVersioning.Version? sptVersion = null
+    )
     {
         if (ShouldRender())
         {
@@ -466,6 +474,11 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
     public void IgnoredUpdatesList(IReadOnlyList<IgnoredUpdate> ignores, ListFilterOptions? options = null)
     {
+        if (_runtimeConfig.SuppressPipelineOutput)
+        {
+            return;
+        }
+
         if (_runtimeConfig.Format.Equals("json", StringComparison.OrdinalIgnoreCase))
         {
             IReadOnlyList<IgnoredUpdate> filtered = MiscTableUiRenderer.FilterAndSortIgnores(ignores, options);
@@ -502,6 +515,11 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         ListFilterOptions? options = null
     )
     {
+        if (_runtimeConfig.SuppressPipelineOutput)
+        {
+            return;
+        }
+
         if (_runtimeConfig.Format.Equals("json", StringComparison.OrdinalIgnoreCase))
         {
             IReadOnlyList<Mod> filtered = MiscTableUiRenderer
@@ -533,53 +551,5 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         {
             _miscTableRenderer.InstalledModsList(serverMods, clientMods, options);
         }
-    }
-
-    private static string DeterminePhase(string? heading)
-    {
-        if (string.IsNullOrWhiteSpace(heading))
-        {
-            return "general";
-        }
-
-        var lower = heading.ToLowerInvariant();
-        if (lower.Contains("validat"))
-        {
-            return "validating";
-        }
-        if (lower.Contains("load") || lower.Contains("scan"))
-        {
-            return "loading";
-        }
-        if (lower.Contains("reconcil"))
-        {
-            return "reconciling";
-        }
-        if (lower.Contains("verify") || lower.Contains("verifying"))
-        {
-            return "verifying";
-        }
-        if (lower.Contains("enrich"))
-        {
-            return "enriching";
-        }
-        if (lower.Contains("compatib"))
-        {
-            return "compatibility";
-        }
-        if (lower.Contains("dependenc"))
-        {
-            return "dependencies";
-        }
-        if (lower.Contains("ignore"))
-        {
-            return "community_ignores";
-        }
-        if (lower.Contains("checkmodsextended update"))
-        {
-            return "checking_app_update";
-        }
-
-        return heading.TrimEnd('.');
     }
 }

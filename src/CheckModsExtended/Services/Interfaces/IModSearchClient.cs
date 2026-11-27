@@ -39,32 +39,6 @@ public interface IModSearchClient
     );
 
     /// <summary>
-    /// Searches specifically for client-side mods matching the given name and SPT version.
-    /// </summary>
-    /// <param name="modName">The name or partial name of the mod to search for.</param>
-    /// <param name="sptVersion">The SPT version to check compatibility against, or <see langword="null"/> to perform an unfiltered search.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>
-    /// Returns a <see cref="OneOf{T0, T1}"/> where:
-    /// - A <see cref="List{ModSearchResult}"/> containing matching client mods.
-    /// - An <see cref="ApiError"/> if an API or network error occurs.
-    /// </returns>
-    /// <example>
-    /// <code>
-    /// var result = await client.SearchClientModsAsync("mod", version);
-    /// result.Switch(
-    ///     mods => Console.WriteLine($"Found {mods.Count} mods"),
-    ///     error => Console.WriteLine($"Error: {error.Message}")
-    /// );
-    /// </code>
-    /// </example>
-    Task<OneOf<List<ModSearchResult>, ApiError>> SearchClientModsAsync(
-        string modName,
-        SemanticVersioning.Version? sptVersion,
-        CancellationToken cancellationToken = default
-    );
-
-    /// <summary>
     /// Retrieves detailed information for a specific mod by its unique ID.
     /// </summary>
     /// <param name="modId">The unique integer ID of the mod on the Forge.</param>
@@ -136,6 +110,19 @@ public interface IModSearchClient
     Task<
         OneOf<Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>, ApiError>
     > GetModsByGuidsAsync(
+        IEnumerable<string> modGuids,
+        SemanticVersioning.Version sptVersion,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Warms any underlying cache for the specified mod GUIDs in batched Forge API requests.
+    /// Non-caching implementations perform no work.
+    /// </summary>
+    /// <param name="modGuids">The collection of mod GUIDs to prefetch.</param>
+    /// <param name="sptVersion">The SPT version to find compatible mod versions for.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    Task PrefetchModsByGuidsAsync(
         IEnumerable<string> modGuids,
         SemanticVersioning.Version sptVersion,
         CancellationToken cancellationToken = default

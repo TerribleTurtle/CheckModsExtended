@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services;
+using CheckModsExtended.Services.Decorators;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SemanticVersioning;
@@ -104,5 +106,41 @@ public sealed class ModUpdateClientTests
         var result = await client.GetModDependenciesAsync(mods);
 
         Assert.True(result.IsT1);
+    }
+
+    [Fact]
+    public async Task GetModDependenciesAsync_ReturnsInvalidSptVersion_WhenNonEmptyModsAndSptVersionIsNull()
+    {
+        var (client, handler) = CreateClientWithHandler(HttpStatusCode.OK, "{}");
+        var mods = new List<(string, string)> { ("1", "1.0.0") };
+
+        var result = await client.GetModDependenciesAsync(mods, null);
+
+        Assert.True(result.IsT2);
+        Assert.Empty(handler.RequestedUris);
+    }
+
+    [Fact]
+    public async Task CachedModUpdateClient_GetModDependenciesAsync_PreservesOrderingAndDoesNotCacheInvalidSptVersion()
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var body =
+            @"{""success"":true,""data"":{""1:1.0.0"":[{""id"":2,""guid"":""com.test.dep"",""name"":""Dep"",""slug"":""dep"",""conflict"":false,""dependencies"":[]}]}}";
+        var (inner, handler) = CreateClientWithHandler(HttpStatusCode.OK, body);
+        var cached = new CachedModUpdateClient(inner, cache, NullLogger<CachedModUpdateClient>.Instance);
+
+        var emptyNullSpt = await cached.GetModDependenciesAsync([], null);
+        Assert.True(emptyNullSpt.IsT1);
+
+        var nonEmptyNullSpt = await cached.GetModDependenciesAsync([("1", "1.0.0")], null);
+        Assert.True(nonEmptyNullSpt.IsT2);
+        Assert.Empty(handler.RequestedUris);
+
+        var validSpt = await cached.GetModDependenciesAsync(
+            [("1", "1.0.0")],
+            SemanticVersioning.Version.Parse("4.0.0")
+        );
+        Assert.True(validSpt.IsT0);
+        Assert.Single(handler.RequestedUris);
     }
 }

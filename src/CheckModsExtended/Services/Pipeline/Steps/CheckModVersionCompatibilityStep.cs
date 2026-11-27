@@ -1,5 +1,7 @@
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -20,7 +22,7 @@ public sealed class CheckModVersionCompatibilityStep(
     {
         logger.LogDebug("Checking mod version compatibility");
         reporter.Blank();
-        reporter.Heading("Checking mod version compatibility...");
+        reporter.Heading("Checking mod version compatibility...", WebScanPhase.Compatibility);
 
         var (updatedMods, events) = compatibilityValidationService.CheckModVersionCompatibility(
             context.Mods,

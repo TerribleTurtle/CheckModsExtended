@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Commands;
 using CheckModsExtended.Models;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Tests.Fakes;
 using CheckModsExtended.Utils;
@@ -27,6 +28,7 @@ public class ListModsCommandTests
         services.AddSingleton<IInitializationService>(initService);
         services.AddSingleton<IModScannerService>(scannerService);
         services.AddSingleton<IModCheckReporter>(reporter);
+        services.AddSingleton<IMisplacedModAnalyzerService>(new MisplacedModAnalyzerService());
         var app = new CommandApp<ListModsCommand>(new TypeRegistrar(services));
         app.Configure(config => config.ConfigureConsole(new TestConsole()));
         var exitCode = await app.RunAsync(new string[0]);
@@ -45,6 +47,7 @@ public class ListModsCommandTests
         services.AddSingleton<IInitializationService>(initService);
         services.AddSingleton<IModScannerService>(scannerService);
         services.AddSingleton<IModCheckReporter>(reporter);
+        services.AddSingleton<IMisplacedModAnalyzerService>(new MisplacedModAnalyzerService());
         var app = new CommandApp<ListModsCommand>(new TypeRegistrar(services));
         app.Configure(config => config.ConfigureConsole(new TestConsole()));
         var exitCode = await app.RunAsync(new[] { "invalid" });
@@ -73,6 +76,23 @@ public class ListModsCommandTests
         {
             ExcludeMisplacedModsCalled = true;
             return [];
+        }
+
+        public async Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAndExcludeMisplacedAsync(
+            IModScannerService modScannerService,
+            string sptPath,
+            MisplacedModReport? misplacedReport,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var (serverMods, clientMods) = await modScannerService.ScanAllModsAsync(sptPath, cancellationToken);
+            if (misplacedReport is not null && misplacedReport.Any)
+            {
+                serverMods = ExcludeMisplacedMods(serverMods, misplacedReport);
+                clientMods = ExcludeMisplacedMods(clientMods, misplacedReport);
+            }
+
+            return (serverMods, clientMods);
         }
     }
 

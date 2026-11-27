@@ -42,11 +42,14 @@ public class IgnoreAddCommandTests
             return Task.FromResult(ReturnValue);
         }
 
+        public System.Collections.Generic.IReadOnlyList<CheckModsExtended.Models.IgnoredUpdate> StoredIgnores { get; set; } =
+        [];
+
         public Task<System.Collections.Generic.IReadOnlyList<CheckModsExtended.Models.IgnoredUpdate>> GetIgnoresAsync(
             CancellationToken cancellationToken = default
         )
         {
-            throw new System.NotImplementedException();
+            return Task.FromResult(StoredIgnores);
         }
 
         public Task<int> RemoveIgnoreAsync(int apiModId, CancellationToken cancellationToken = default)

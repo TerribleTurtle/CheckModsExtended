@@ -4,7 +4,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended;
 using CheckModsExtended.Commands;
+using CheckModsExtended.Configuration;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
+using Microsoft.Extensions.Options;
 using Spectre.Console.Cli;
 using Xunit;
 
@@ -19,11 +23,16 @@ public class DiagCommandTests
     private sealed class FakeDiagnosticService : IDiagnosticService
     {
         public bool WasExportCalled { get; private set; }
+        public string? LastDestinationPath { get; private set; }
         public string? ZipPathToReturn { get; set; } = "dummy.zip";
 
-        public Task<string?> ExportLogsAsync(CancellationToken cancellationToken = default)
+        public Task<string?> ExportLogsAsync(
+            string? destinationPath = null,
+            CancellationToken cancellationToken = default
+        )
         {
             WasExportCalled = true;
+            LastDestinationPath = destinationPath;
             return Task.FromResult(ZipPathToReturn);
         }
     }
@@ -37,10 +46,25 @@ public class DiagCommandTests
             _exceptionToThrow = exceptionToThrow;
         }
 
-        public Task<string?> ExportLogsAsync(CancellationToken cancellationToken = default)
+        public Task<string?> ExportLogsAsync(
+            string? destinationPath = null,
+            CancellationToken cancellationToken = default
+        )
         {
             throw _exceptionToThrow;
         }
+    }
+
+    private static DiagnosticService CreateRealDiagnosticService(string appDataDir)
+    {
+        var logsDir = Path.Combine(appDataDir, "logs");
+        Directory.CreateDirectory(logsDir);
+        File.WriteAllText(Path.Combine(logsDir, "checkmod.log"), "diag-log-content");
+        return new DiagnosticService(
+            Options.Create(new AppPaths { AppDataDirectory = appDataDir }),
+            Options.Create(new LoggingOptions()),
+            new FileSystem()
+        );
     }
 
     /// <summary>
@@ -60,6 +84,7 @@ public class DiagCommandTests
         // Assert
         Assert.Equal(ExitCodes.Success, result);
         Assert.True(fakeService.WasExportCalled);
+        Assert.Null(fakeService.LastDestinationPath);
     }
 
     /// <summary>
@@ -99,78 +124,80 @@ public class DiagCommandTests
     }
 
     /// <summary>
-    /// Verifies that when OutputPath is a directory, the exported archive is moved into that directory.
+    /// Verifies that when OutputPath is a directory, the exported archive is written into that directory.
     /// </summary>
     [Fact]
     public async Task ExecuteAsync_WhenOutputPathIsDirectory_MovesZipFileToDirectory()
     {
-        var tempSourceDir = Path.Combine(Path.GetTempPath(), "diag_src_" + Guid.NewGuid().ToString("N"));
+        var tempAppDataDir = Path.Combine(Path.GetTempPath(), "diag_src_" + Guid.NewGuid().ToString("N"));
         var tempDestDir = Path.Combine(Path.GetTempPath(), "diag_dest_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempSourceDir);
-        var sourceZip = Path.Combine(tempSourceDir, "exported_diag.zip");
-        await File.WriteAllTextAsync(sourceZip, "zip-content");
+        Directory.CreateDirectory(tempAppDataDir);
 
         try
         {
-            var fakeService = new FakeDiagnosticService { ZipPathToReturn = sourceZip };
-            var command = new DiagCommand(fakeService);
+            var service = CreateRealDiagnosticService(tempAppDataDir);
+            var command = new DiagCommand(service);
             var settings = new DiagCommand.Settings { OutputPath = tempDestDir };
 
             var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
 
             Assert.Equal(ExitCodes.Success, result);
-            var expectedFile = Path.Combine(tempDestDir, "exported_diag.zip");
-            Assert.True(File.Exists(expectedFile));
-            Assert.False(File.Exists(sourceZip));
+            var exportedFiles = Directory.GetFiles(tempDestDir, "*.zip");
+            Assert.Single(exportedFiles);
         }
         finally
         {
-            if (Directory.Exists(tempSourceDir))
+            try
             {
-                Directory.Delete(tempSourceDir, true);
+                if (Directory.Exists(tempAppDataDir))
+                {
+                    Directory.Delete(tempAppDataDir, true);
+                }
+                if (Directory.Exists(tempDestDir))
+                {
+                    Directory.Delete(tempDestDir, true);
+                }
             }
-            if (Directory.Exists(tempDestDir))
-            {
-                Directory.Delete(tempDestDir, true);
-            }
+            catch (IOException) { }
         }
     }
 
     /// <summary>
-    /// Verifies that when OutputPath is a .zip file path, the exported archive is moved to that specific file path.
+    /// Verifies that when OutputPath is a .zip file path, the exported archive is written to that specific file path.
     /// </summary>
     [Fact]
     public async Task ExecuteAsync_WhenOutputPathIsZipFile_MovesZipFileToCustomPath()
     {
-        var tempSourceDir = Path.Combine(Path.GetTempPath(), "diag_src_" + Guid.NewGuid().ToString("N"));
+        var tempAppDataDir = Path.Combine(Path.GetTempPath(), "diag_src_" + Guid.NewGuid().ToString("N"));
         var tempDestDir = Path.Combine(Path.GetTempPath(), "diag_dest_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempSourceDir);
-        var sourceZip = Path.Combine(tempSourceDir, "exported_diag.zip");
-        await File.WriteAllTextAsync(sourceZip, "zip-content");
+        Directory.CreateDirectory(tempAppDataDir);
         var customZip = Path.Combine(tempDestDir, "custom_archive.zip");
 
         try
         {
-            var fakeService = new FakeDiagnosticService { ZipPathToReturn = sourceZip };
-            var command = new DiagCommand(fakeService);
+            var service = CreateRealDiagnosticService(tempAppDataDir);
+            var command = new DiagCommand(service);
             var settings = new DiagCommand.Settings { OutputPath = customZip };
 
             var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
 
             Assert.Equal(ExitCodes.Success, result);
             Assert.True(File.Exists(customZip));
-            Assert.False(File.Exists(sourceZip));
         }
         finally
         {
-            if (Directory.Exists(tempSourceDir))
+            try
             {
-                Directory.Delete(tempSourceDir, true);
+                if (Directory.Exists(tempAppDataDir))
+                {
+                    Directory.Delete(tempAppDataDir, true);
+                }
+                if (Directory.Exists(tempDestDir))
+                {
+                    Directory.Delete(tempDestDir, true);
+                }
             }
-            if (Directory.Exists(tempDestDir))
-            {
-                Directory.Delete(tempDestDir, true);
-            }
+            catch (IOException) { }
         }
     }
 
@@ -199,33 +226,35 @@ public class DiagCommandTests
     [Fact]
     public async Task ExecuteAsync_WhenOutputPathContainsBrackets_EscapesMarkupAndSucceeds()
     {
-        var tempSourceDir = Path.Combine(Path.GetTempPath(), "diag_src_" + Guid.NewGuid().ToString("N"));
+        var tempAppDataDir = Path.Combine(Path.GetTempPath(), "diag_src_" + Guid.NewGuid().ToString("N"));
         var tempDestDir = Path.Combine(Path.GetTempPath(), "diag_[test]_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempSourceDir);
-        var sourceZip = Path.Combine(tempSourceDir, "exported_diag.zip");
-        await File.WriteAllTextAsync(sourceZip, "zip-content");
+        Directory.CreateDirectory(tempAppDataDir);
 
         try
         {
-            var fakeService = new FakeDiagnosticService { ZipPathToReturn = sourceZip };
-            var command = new DiagCommand(fakeService);
+            var service = CreateRealDiagnosticService(tempAppDataDir);
+            var command = new DiagCommand(service);
             var settings = new DiagCommand.Settings { OutputPath = tempDestDir };
 
             var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
 
             Assert.Equal(ExitCodes.Success, result);
-            Assert.True(File.Exists(Path.Combine(tempDestDir, "exported_diag.zip")));
+            Assert.Single(Directory.GetFiles(tempDestDir, "*.zip"));
         }
         finally
         {
-            if (Directory.Exists(tempSourceDir))
+            try
             {
-                Directory.Delete(tempSourceDir, true);
+                if (Directory.Exists(tempAppDataDir))
+                {
+                    Directory.Delete(tempAppDataDir, true);
+                }
+                if (Directory.Exists(tempDestDir))
+                {
+                    Directory.Delete(tempDestDir, true);
+                }
             }
-            if (Directory.Exists(tempDestDir))
-            {
-                Directory.Delete(tempDestDir, true);
-            }
+            catch (IOException) { }
         }
     }
 
@@ -283,72 +312,86 @@ public class DiagCommandTests
     [Fact]
     public async Task ExecuteAsync_WhenOutputPathHasSurroundingWhitespace_TrimsPathAndMovesZip()
     {
-        var tempSourceDir = Path.Combine(Path.GetTempPath(), "diag_trim_src_" + Guid.NewGuid().ToString("N"));
+        var tempAppDataDir = Path.Combine(Path.GetTempPath(), "diag_trim_src_" + Guid.NewGuid().ToString("N"));
         var tempDestDir = Path.Combine(Path.GetTempPath(), "diag_trim_dest_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempSourceDir);
-        var sourceZip = Path.Combine(tempSourceDir, "exported_diag.zip");
-        await File.WriteAllTextAsync(sourceZip, "zip-content");
+        Directory.CreateDirectory(tempAppDataDir);
         var customZip = Path.Combine(tempDestDir, "trimmed_archive.zip");
 
         try
         {
-            var fakeService = new FakeDiagnosticService { ZipPathToReturn = sourceZip };
-            var command = new DiagCommand(fakeService);
+            var fakeService = new FakeDiagnosticService { ZipPathToReturn = customZip };
+            var fakeCommand = new DiagCommand(fakeService);
+            var fakeResult = await fakeCommand.ExecuteInternalAsync(
+                null!,
+                new DiagCommand.Settings { OutputPath = $"  {customZip}  " },
+                CancellationToken.None
+            );
+            Assert.Equal(ExitCodes.Success, fakeResult);
+            Assert.Equal(customZip, fakeService.LastDestinationPath);
+
+            var service = CreateRealDiagnosticService(tempAppDataDir);
+            var command = new DiagCommand(service);
             var settings = new DiagCommand.Settings { OutputPath = $"  {customZip}  " };
 
             var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
 
             Assert.Equal(ExitCodes.Success, result);
             Assert.True(File.Exists(customZip));
-            Assert.False(File.Exists(sourceZip));
         }
         finally
         {
-            if (Directory.Exists(tempSourceDir))
+            try
             {
-                Directory.Delete(tempSourceDir, true);
+                if (Directory.Exists(tempAppDataDir))
+                {
+                    Directory.Delete(tempAppDataDir, true);
+                }
+                if (Directory.Exists(tempDestDir))
+                {
+                    Directory.Delete(tempDestDir, true);
+                }
             }
-            if (Directory.Exists(tempDestDir))
-            {
-                Directory.Delete(tempDestDir, true);
-            }
+            catch (IOException) { }
         }
     }
 
     [Fact]
     public async Task ExecuteAsync_WhenMoveFails_DeletesOrphanedSourceZip()
     {
-        var tempSourceDir = Path.Combine(Path.GetTempPath(), "diag_orphan_src_" + Guid.NewGuid().ToString("N"));
+        var tempAppDataDir = Path.Combine(Path.GetTempPath(), "diag_orphan_src_" + Guid.NewGuid().ToString("N"));
         var tempDestDir = Path.Combine(Path.GetTempPath(), "diag_orphan_dest_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempSourceDir);
-        Directory.CreateDirectory(tempDestDir);
-        var sourceZip = Path.Combine(tempSourceDir, "exported_diag.zip");
-        await File.WriteAllTextAsync(sourceZip, "zip-content");
-        // Create a directory at the exact target file path so File.Move fails with IOException/UnauthorizedAccessException
-        var blockingTargetDir = Path.Combine(tempDestDir, "exported_diag.zip");
-        Directory.CreateDirectory(blockingTargetDir);
+        Directory.CreateDirectory(tempAppDataDir);
+        // Create a directory at the exact target file path so MoveFile fails with IOException/UnauthorizedAccessException
+        var blockingTargetZipPath = Path.Combine(tempDestDir, "exported_diag.zip");
+        Directory.CreateDirectory(blockingTargetZipPath);
 
         try
         {
-            var fakeService = new FakeDiagnosticService { ZipPathToReturn = sourceZip };
-            var command = new DiagCommand(fakeService);
-            var settings = new DiagCommand.Settings { OutputPath = tempDestDir };
+            var beforeTempZips = Directory.GetFiles(Path.GetTempPath(), "cme-diag-*.zip");
+            var service = CreateRealDiagnosticService(tempAppDataDir);
+            var command = new DiagCommand(service);
+            var settings = new DiagCommand.Settings { OutputPath = blockingTargetZipPath };
 
             var result = await command.ExecuteInternalAsync(null!, settings, CancellationToken.None);
+            var afterTempZips = Directory.GetFiles(Path.GetTempPath(), "cme-diag-*.zip");
 
             Assert.Equal(ExitCodes.Error, result);
-            Assert.False(File.Exists(sourceZip));
+            Assert.Equal(beforeTempZips.Length, afterTempZips.Length);
         }
         finally
         {
-            if (Directory.Exists(tempSourceDir))
+            try
             {
-                Directory.Delete(tempSourceDir, true);
+                if (Directory.Exists(tempAppDataDir))
+                {
+                    Directory.Delete(tempAppDataDir, true);
+                }
+                if (Directory.Exists(tempDestDir))
+                {
+                    Directory.Delete(tempDestDir, true);
+                }
             }
-            if (Directory.Exists(tempDestDir))
-            {
-                Directory.Delete(tempDestDir, true);
-            }
+            catch (IOException) { }
         }
     }
 }

@@ -22,8 +22,6 @@ namespace CheckModsExtended.Services;
 public sealed class ModMatchingService(
     IModLookupStrategy modLookupStrategy,
     IOptions<ModMatchingOptions> options,
-    RuntimeConfig runtimeConfig,
-    IModCheckReporter reporter,
     ILogger<ModMatchingService> logger,
     IConfirmedMatchStore confirmedMatchStore,
     IModSearchClient modSearchClient
@@ -121,14 +119,11 @@ public sealed class ModMatchingService(
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            if (
-                candidateGuids.Count > 1
-                && modSearchClient is CheckModsExtended.Services.Decorators.CachedModSearchClient
-            )
+            if (candidateGuids.Count > 1)
             {
                 try
                 {
-                    await modSearchClient.GetModsByGuidsAsync(candidateGuids, sptVersion, cancellationToken);
+                    await modSearchClient.PrefetchModsByGuidsAsync(candidateGuids, sptVersion, cancellationToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -192,51 +187,6 @@ public sealed class ModMatchingService(
             .OrderBy(c => c.ResultIndex)
             .ToList();
 
-        if (runtimeConfig.IsHeadless || !reporter.IsInteractive)
-        {
-            return new ModMatchResult(results, pendingConfirmations);
-        }
-
-        if (pendingConfirmations.Count > 0)
-        {
-            await HandlePendingConfirmationsAsync(pendingConfirmations, results);
-        }
-
-        return new ModMatchResult(results, []);
-    }
-
-    /// <summary>
-    /// Handles user confirmations for low-confidence mod matches.
-    /// </summary>
-    private async Task HandlePendingConfirmationsAsync(
-        List<PendingConfirmation> pendingConfirmations,
-        List<Mod> orderedResults
-    )
-    {
-        reporter.PendingConfirmationsSummary(pendingConfirmations);
-
-        foreach (var pending in pendingConfirmations)
-        {
-            var isMatch = await reporter.PromptForConfirmationAsync(pending);
-
-            var resultIndex = pending.ResultIndex;
-            if (resultIndex >= 0)
-            {
-                if (isMatch)
-                {
-                    orderedResults[resultIndex] = orderedResults[resultIndex].WithApiMatch(pending.ApiMatch);
-                    await confirmedMatchStore.SaveConfirmationAsync(
-                        pending.OriginalMod.Local.Guid,
-                        pending.ApiMatch.Id
-                    );
-                }
-                else
-                {
-                    orderedResults[resultIndex] = orderedResults[resultIndex].MarkUnmatched();
-                }
-            }
-        }
-
-        reporter.Blank();
+        return new ModMatchResult(results, pendingConfirmations);
     }
 }

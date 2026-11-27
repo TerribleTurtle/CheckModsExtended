@@ -919,7 +919,10 @@ public sealed class SystemEndpointsTests
         public string? ArchivePath { get; set; }
         public bool WasExportCalled { get; private set; }
 
-        public Task<string?> ExportLogsAsync(CancellationToken cancellationToken = default)
+        public Task<string?> ExportLogsAsync(
+            string? destinationPath = null,
+            CancellationToken cancellationToken = default
+        )
         {
             WasExportCalled = true;
             return Task.FromResult(ArchivePath);

@@ -1,8 +1,11 @@
 using System;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Services;
+using CheckModsExtended.Tests.Fixtures;
+using CheckModsExtended.Utils;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -50,7 +53,10 @@ public sealed class MaintenanceServiceTests : IDisposable
         await File.WriteAllTextAsync(cacheFile, "{}");
         await File.WriteAllTextAsync(perPathCacheFile, "{}");
 
-        var service = new MaintenanceService(Options.Create(new AppPaths { AppDataDirectory = _appDataDir }));
+        var service = new MaintenanceService(
+            Options.Create(new AppPaths { AppDataDirectory = _appDataDir }),
+            new FileSystem()
+        );
 
         using var lockStream = new FileStream(lockedLog, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
 
@@ -62,5 +68,33 @@ public sealed class MaintenanceServiceTests : IDisposable
         Assert.False(File.Exists(perPathCacheFile));
         Assert.False(Directory.Exists(scanCachesDir));
         Assert.True(File.Exists(lockedLog));
+    }
+
+    [Fact]
+    public async Task CleanAppDataAsync_routes_operations_through_ifilesystem_and_preserves_backups()
+    {
+        var fakeFs = new FakeFileSystem();
+        var appData = Path.Combine(Path.GetTempPath(), "fake_maint_appdata");
+        var backupsDir = Path.Combine(appData, "backups");
+        var cacheDir = Path.Combine(appData, "scan_caches");
+        fakeFs.CreateDirectory(backupsDir);
+        fakeFs.CreateDirectory(cacheDir);
+
+        var backupFile = Path.Combine(backupsDir, "mod.zip");
+        var cacheFile = Path.Combine(cacheDir, "cache.json");
+        var rootFile = Path.Combine(appData, "scan_cache.json");
+        fakeFs.Files[backupFile] = Encoding.UTF8.GetBytes("backup");
+        fakeFs.Files[cacheFile] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.Files[rootFile] = Encoding.UTF8.GetBytes("{}");
+
+        var service = new MaintenanceService(Options.Create(new AppPaths { AppDataDirectory = appData }), fakeFs);
+
+        var result = await service.CleanAppDataAsync();
+
+        Assert.True(result);
+        Assert.True(fakeFs.FileExists(backupFile));
+        Assert.False(fakeFs.FileExists(cacheFile));
+        Assert.False(fakeFs.FileExists(rootFile));
+        Assert.False(fakeFs.DirectoryExists(cacheDir));
     }
 }

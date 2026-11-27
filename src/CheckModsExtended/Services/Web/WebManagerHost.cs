@@ -37,6 +37,7 @@ public static class WebManagerHost
         var runtimeConfig = new RuntimeConfig
         {
             IsHeadless = true, // Never prompt for CLI input when running the Web Manager
+            SuppressPipelineOutput = true, // Suppress CLI Spectre output during Web API pipeline runs
             IsVerbose = args.Contains("-v") || args.Contains("--verbose"),
             IsDebug = args.Contains("-d") || args.Contains("--debug"),
         };
@@ -134,8 +135,8 @@ public static class WebManagerHost
 
         if (!args.Contains("--from-cli"))
         {
-            var reporter = app.Services.GetRequiredService<IModCheckReporter>();
-            reporter.Banner();
+            var textRenderer = app.Services.GetRequiredService<ITextRenderer>();
+            textRenderer.Banner();
         }
 
         AnsiConsole.MarkupLine("[grey]Starting CheckModsExtended Web Manager...[/]");

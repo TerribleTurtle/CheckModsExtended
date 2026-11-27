@@ -6,6 +6,9 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services;
+using CheckModsExtended.Services.Decorators;
+using CheckModsExtended.Tests.Fakes;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SemanticVersioning;
@@ -81,16 +84,99 @@ public sealed class ModSearchClientTests
     }
 
     [Fact]
-    public async Task SearchClientModsAsync_ReturnsMods_OnSuccess()
+    public async Task PrefetchModsByGuidsAsync_IsNoOp_AndSendsNoHttpRequests()
     {
-        var body = @"{""success"":true,""data"":[{""name"":""TestMod"",""slug"":""test-slug"",""versions"":[]}]}";
-        var client = CreateClient(HttpStatusCode.OK, body);
+        var handler = new RecordingHandler(HttpStatusCode.OK, @"{""success"":true,""data"":[]}");
+        var options = Options.Create(new ForgeApiOptions { BaseUrl = "https://example.test/" });
+        var httpClient = new HttpClient(handler);
+        var apiClient = new ForgeApiClient(httpClient, NullLogger<ForgeApiClient>.Instance);
+        var client = new ModSearchClient(apiClient, options, NullLogger<ModSearchClient>.Instance);
 
-        var sptVersion = SemanticVersioning.Version.Parse("3.8.0");
-        var result = await client.SearchClientModsAsync("TestMod", sptVersion);
+        await client.PrefetchModsByGuidsAsync(
+            ["com.mod.one", "com.mod.two"],
+            SemanticVersioning.Version.Parse("3.8.0")
+        );
 
-        Assert.True(result.IsT0);
-        Assert.Single(result.AsT0);
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Fact]
+    public async Task CachedModSearchClient_PairedServerAndClientLookup_HitsForgeOncePerQuery()
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var searchCallCount = 0;
+        var expected = new ModSearchResult(42, null, "Paired Mod", "paired-mod", null, null, 0, null, null, null, null);
+        var inner = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ =>
+            {
+                searchCallCount++;
+                return new System.Collections.Generic.List<ModSearchResult> { expected };
+            },
+        };
+        var cachedClient = new CachedModSearchClient(inner, cache, NullLogger<CachedModSearchClient>.Instance);
+        var strategy = new ModLookupStrategy(cachedClient);
+        var sptVersion = SemanticVersioning.Version.Parse("4.0.0");
+
+        var serverMod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.test.server",
+                LocalName = "Paired Mod",
+                FilePath = "user/mods/PairedMod/package.json",
+                LocalAuthor = "Author",
+                IsServerMod = true,
+                LocalVersion = "1.0.0",
+            },
+        };
+        var clientMod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.test.client",
+                LocalName = "Paired Mod",
+                FilePath = "BepInEx/plugins/PairedMod.dll",
+                LocalAuthor = "Author",
+                IsServerMod = false,
+                LocalVersion = "1.0.0",
+            },
+        };
+
+        var serverMatch = await strategy.LookupModAsync(serverMod, sptVersion);
+        var clientMatch = await strategy.LookupModAsync(clientMod, sptVersion);
+
+        Assert.NotNull(serverMatch);
+        Assert.NotNull(clientMatch);
+        Assert.Equal(42, serverMatch!.Value.Match.Id);
+        Assert.Equal(42, clientMatch!.Value.Match.Id);
+        Assert.Equal(1, searchCallCount);
+    }
+
+    [Fact]
+    public async Task CachedModSearchClient_PrefetchModsByGuidsAsync_WarmsGuidLookupCache()
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var guidLookups = 0;
+        var expected = new ModSearchResult(77, null, "Cached Mod", "cached-mod", null, null, 0, null, null, null, null);
+        var inner = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ =>
+            {
+                guidLookups++;
+                return expected;
+            },
+        };
+        var cachedClient = new CachedModSearchClient(inner, cache, NullLogger<CachedModSearchClient>.Instance);
+        var sptVersion = SemanticVersioning.Version.Parse("4.0.0");
+
+        await cachedClient.PrefetchModsByGuidsAsync(["com.test.cached"], sptVersion);
+        var single = await cachedClient.GetModByGuidAsync("com.test.cached", sptVersion);
+
+        Assert.True(single.IsT0);
+        Assert.Equal(77, single.AsT0.Id);
+        Assert.Equal(1, guidLookups);
     }
 
     [Fact]

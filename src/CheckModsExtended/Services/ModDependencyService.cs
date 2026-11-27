@@ -120,6 +120,7 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
             var depsByModVersion = depsResult.Match(
                 dependencies => dependencies,
                 _ => new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase),
+                _ => new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase),
                 _ => new Dictionary<string, List<ModDependency>>(StringComparer.OrdinalIgnoreCase)
             );
 
@@ -177,6 +178,7 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
 
             var targetDepsByModVersion = targetResult.Match(
                 dependencies => (Dictionary<string, List<ModDependency>>?)dependencies,
+                _ => null,
                 _ => null,
                 _ => null
             );

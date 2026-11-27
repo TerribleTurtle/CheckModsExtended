@@ -239,38 +239,11 @@ public static class BackupEndpoints
                 return Results.BadRequest(new ErrorResponse("No scan state available or no mods found."));
             }
 
-            var hasIdFilter = req.ModIds is { Count: > 0 };
-            var hasNameFilter = req.ModNames is { Count: > 0 };
+            var candidateMods = req.AllMods
+                ? mods
+                : ModTargetSelector.FilterByIdsOrNames(mods, req.ModIds, req.ModNames);
 
-            IEnumerable<Mod> candidateMods;
-            if (req.AllMods || (!hasIdFilter && !hasNameFilter))
-            {
-                candidateMods = mods;
-            }
-            else
-            {
-                candidateMods = mods.Where(m =>
-                {
-                    var idMatch = hasIdFilter && m.Api.ApiModId.HasValue && req.ModIds!.Contains(m.Api.ApiModId.Value);
-                    var nameMatch =
-                        hasNameFilter
-                        && req.ModNames!.Any(name =>
-                            string.Equals(name, m.DisplayName, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(name, m.Local?.LocalName, StringComparison.OrdinalIgnoreCase)
-                        );
-                    return idMatch || nameMatch;
-                });
-            }
-
-            var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
-            var targetMods = new List<Mod>();
-            foreach (var mod in candidateMods)
-            {
-                if (seenMods.Add(mod))
-                {
-                    targetMods.Add(mod);
-                }
-            }
+            var targetMods = ModTargetSelector.Deduplicate(candidateMods, collapseSharedApiModId: false);
 
             if (targetMods.Count == 0)
             {

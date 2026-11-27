@@ -160,7 +160,10 @@ public sealed class TextRenderer : ITextRenderer
         }
     }
 
-    public void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, SemanticVersioning.Version sptVersion)
+    public void CheckModsExtendedUpdate(
+        CheckModsExtendedUpdateResult result,
+        SemanticVersioning.Version? sptVersion = null
+    )
     {
         switch (result.Status)
         {
@@ -182,7 +185,9 @@ public sealed class TextRenderer : ITextRenderer
 
             case CheckModsExtendedUpdateStatus.IncompatibleWithSpt:
                 AnsiConsole.MarkupLine(
-                    $"[grey]A newer version of CheckModsExtended exists but isn't compatible with SPT {sptVersion.ToString().EscapeMarkup()}.[/]"
+                    sptVersion is not null
+                        ? $"[grey]A newer version of CheckModsExtended exists but isn't compatible with SPT {sptVersion.ToString().EscapeMarkup()}.[/]"
+                        : "[grey]A newer version of CheckModsExtended exists but isn't compatible with your SPT version.[/]"
                 );
                 break;
 

@@ -126,7 +126,7 @@ public static class WebEndpoints
             string? latestAppVersion = null;
             if (sptVer != null)
             {
-                var updateInfo = await updateCheck.CheckAsync(sptVer, token);
+                var updateInfo = await updateCheck.CheckAsync(token);
                 updateAvailable = updateInfo.Status == CheckModsExtendedUpdateStatus.UpdateAvailable;
                 latestAppVersion = updateInfo.LatestVersion;
             }
@@ -334,9 +334,8 @@ public static class WebEndpoints
             }
 
             var misplacedReport = await scannerService.DetectMisplacedModsAsync(sptPath, token);
-            var (serverMods, clientMods) = await ScanAndReconcileModsStep.ScanAndExcludeMisplacedAsync(
+            var (serverMods, clientMods) = await misplacedModAnalyzer.ScanAndExcludeMisplacedAsync(
                 scannerService,
-                misplacedModAnalyzer,
                 sptPath,
                 misplacedReport,
                 token

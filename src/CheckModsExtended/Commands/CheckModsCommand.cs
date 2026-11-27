@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using Spectre.Console.Cli;
 
 namespace CheckModsExtended.Commands;
@@ -120,11 +121,10 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
                 {
                     if (_installerService is not null && contextResult.SptPath is not null)
                     {
-                        var safeUpdates = currentMods
-                            .Where(m => m.IsEligibleForInstall())
-                            .GroupBy(m => m.Api.ApiModId.HasValue ? (object)m.Api.ApiModId.Value : m.GetHashCode())
-                            .Select(g => g.First())
-                            .ToList();
+                        var safeUpdates = ModTargetSelector.Deduplicate(
+                            currentMods.Where(m => m.IsEligibleForInstall()),
+                            collapseSharedApiModId: true
+                        );
 
                         var options = new ModInstallOptions(
                             ComponentFilter: string.IsNullOrWhiteSpace(settings.Type) ? "all" : settings.Type

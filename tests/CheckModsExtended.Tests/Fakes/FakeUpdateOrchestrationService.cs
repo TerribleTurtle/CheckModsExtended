@@ -22,7 +22,7 @@ public sealed class FakeUpdateOrchestrationService : IUpdateOrchestrationService
         return Task.CompletedTask;
     }
 
-    public Task CheckForCheckModsExtendedUpdateAsync(Version sptVersion, CancellationToken cancellationToken = default)
+    public Task CheckForCheckModsExtendedUpdateAsync(CancellationToken cancellationToken = default)
     {
         CheckForCheckModsExtendedUpdateCalled = true;
         return Task.CompletedTask;

@@ -138,7 +138,9 @@ public sealed class ModUpdateClient(
     }
 
     /// <inheritdoc />
-    public async Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesAsync(
+    public async Task<
+        OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>
+    > GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
         SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
@@ -150,11 +152,18 @@ public sealed class ModUpdateClient(
             return new NotFound();
         }
 
-        var effectiveSptVersion = sptVersion ?? new SemanticVersioning.Version(4, 0, 0);
+        if (sptVersion is null)
+        {
+            logger.LogDebug("Skipping mod dependency lookup because SPT version was not provided");
+            return new InvalidSptVersion();
+        }
 
         if (modList.Count <= MaxModsPerUpdateRequest)
         {
-            return await GetModDependenciesChunkAsync(modList, effectiveSptVersion, cancellationToken);
+            var singleResult = await GetModDependenciesChunkAsync(modList, sptVersion, cancellationToken);
+            return singleResult.Match<
+                OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>
+            >(dependencies => dependencies, notFound => notFound, error => error);
         }
 
         var chunks = modList.Chunk(MaxModsPerUpdateRequest).ToArray();
@@ -165,7 +174,7 @@ public sealed class ModUpdateClient(
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
             async (item, ct) =>
             {
-                chunkResults[item.index] = await GetModDependenciesChunkAsync(item.chunk, effectiveSptVersion, ct);
+                chunkResults[item.index] = await GetModDependenciesChunkAsync(item.chunk, sptVersion, ct);
             }
         );
 

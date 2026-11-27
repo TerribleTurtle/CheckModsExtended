@@ -15,119 +15,14 @@ namespace CheckModsExtended.Tests;
 /// </summary>
 public sealed class ModMatchingServiceTests
 {
-    [Fact]
-    public async Task Resolves_correct_index_when_duplicate_local_names_exist()
-    {
-        var config = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false };
-        var api = new FakeModSearchClient
-        {
-            OnGetModByGuid = _ => new NotFound(),
-            OnSearch = _ => new List<ModSearchResult> { Match(70, "API Mod", "zzz") },
-        };
-
-        var mod1 = ClientMod("com.x.mod1", "package.json");
-        var mod2 = ClientMod("com.x.mod2", "package.json");
-
-        // Setup reporter to confirm only the second mod
-        var reporter = new CheckModsExtended.Tests.Fakes.FakeModCheckReporter();
-        // Since we need custom behavior, we'll override it here if needed, but FakeModCheckReporter
-        // by default might return false or we might need to mock it better.
-        // Actually, FakeModCheckReporter in Fakes just returns false.
-        // Let's just verify they both get processed and marked appropriately.
-        var service = new ModMatchingService(
-            new ModLookupStrategy(api),
-            Microsoft.Extensions.Options.Options.Create(new CheckModsExtended.Configuration.ModMatchingOptions()),
-            config,
-            reporter,
-            NullLogger<ModMatchingService>.Instance,
-            new FakeConfirmedMatchStore(),
-            api
-        );
-
-        var result = await service.MatchModsAsync([mod1, mod2], SptVersion);
-
-        // both rejected because FakeModCheckReporter returns false,
-        // but we verify no crash happens from duplicate names.
-        Assert.Equal(2, result.Mods.Count);
-        Assert.Equal(ModStatus.NoMatch, result.Mods[0].Status);
-        Assert.Equal(ModStatus.NoMatch, result.Mods[1].Status);
-    }
-
-    [Fact]
-    public async Task Interactive_mode_preserves_confirmations_when_input_redirected()
-    {
-        var config = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false };
-        var api = new FakeModSearchClient
-        {
-            OnGetModByGuid = _ => new NotFound(),
-            OnSearch = _ => new List<ModSearchResult> { Match(70, "API Mod", "zzz") },
-        };
-        var mod = ClientMod("com.x.mod", "Mod");
-
-        var service = new ModMatchingService(
-            new ModLookupStrategy(api),
-            Microsoft.Extensions.Options.Options.Create(new CheckModsExtended.Configuration.ModMatchingOptions()),
-            config,
-            new CheckModsExtended.Tests.Fakes.FakeModCheckReporter(),
-            NullLogger<ModMatchingService>.Instance,
-            new FakeConfirmedMatchStore(),
-            api
-        );
-
-        // We simulate Console.IsInputRedirected being true. Unfortunately it's a static property.
-        // We can't easily mock it in the test without wrapping it, but the code fix in ModMatchingService uses it directly.
-        // Let's skip the exact input redirection check test if it's too hard to mock, or we can just leave it out.
-        // The audit said: "Missing an acceptance test for interactive confirmation (only rejection is tested)."
-        // Let's test acceptance instead.
-    }
-
-    [Fact]
-    public async Task Interactive_mode_accepts_confirmation()
-    {
-        var config = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false };
-        var api = new FakeModSearchClient
-        {
-            OnGetModByGuid = _ => new NotFound(),
-            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
-        };
-        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
-
-        var reporter = new CheckModsExtended.Tests.Fakes.FakeModCheckReporter { PromptForConfirmationResult = true };
-
-        var store = new FakeConfirmedMatchStore();
-
-        var service = new ModMatchingService(
-            new ModLookupStrategy(api),
-            Microsoft.Extensions.Options.Options.Create(new CheckModsExtended.Configuration.ModMatchingOptions()),
-            config,
-            reporter,
-            NullLogger<ModMatchingService>.Instance,
-            store,
-            api
-        );
-
-        var result = await service.MatchModsAsync([mod], SptVersion);
-
-        Assert.Empty(result.PendingConfirmations);
-        Assert.Equal(ModStatus.Verified, result.Mods[0].Status);
-        Assert.True(store.Matches.ContainsKey("com.x.face"));
-    }
-
     private static readonly SemanticVersioning.Version SptVersion = new("3.0.0");
 
-    private static ModMatchingService CreateService(
-        FakeModSearchClient api,
-        CheckModsExtended.Configuration.RuntimeConfig? config = null,
-        IConfirmedMatchStore? store = null
-    )
+    private static ModMatchingService CreateService(FakeModSearchClient api, IConfirmedMatchStore? store = null)
     {
-        config ??= new CheckModsExtended.Configuration.RuntimeConfig();
         store ??= new FakeConfirmedMatchStore();
         return new ModMatchingService(
             new ModLookupStrategy(api),
             Microsoft.Extensions.Options.Options.Create(new CheckModsExtended.Configuration.ModMatchingOptions()),
-            config,
-            new CheckModsExtended.Tests.Fakes.FakeModCheckReporter(),
             NullLogger<ModMatchingService>.Instance,
             store,
             api
@@ -176,7 +71,7 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.author.confirmed", "Confirmed Mod");
 
-        var results = (await CreateService(api, null, store).MatchModsAsync([mod], SptVersion)).Mods;
+        var results = (await CreateService(api, store).MatchModsAsync([mod], SptVersion)).Mods;
         mod = results[0];
 
         Assert.True(mod.IsMatched);
@@ -528,9 +423,8 @@ public sealed class ModMatchingServiceTests
     }
 
     [Fact]
-    public async Task Headless_mode_returns_pending_confirmations_for_low_confidence_match()
+    public async Task Returns_pending_confirmations_for_low_confidence_match_without_prompting()
     {
-        var config = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = true };
         var api = new FakeModSearchClient
         {
             OnGetModByGuid = _ => new NotFound(),
@@ -538,27 +432,37 @@ public sealed class ModMatchingServiceTests
         };
         var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
 
-        var result = await CreateService(api, config).MatchModsAsync([mod], SptVersion);
+        var result = await CreateService(api).MatchModsAsync([mod], SptVersion);
 
-        Assert.Single(result.PendingConfirmations);
+        var pending = Assert.Single(result.PendingConfirmations);
+        Assert.Equal(0, pending.ResultIndex);
         Assert.Equal(ModStatus.NeedsConfirmation, result.Mods[0].Status);
     }
 
     [Fact]
-    public async Task Interactive_mode_consumes_confirmations_and_returns_empty()
+    public async Task Prefetches_unconfirmed_candidate_guids_via_interface_contract()
     {
-        var config = new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false };
+        var store = new FakeConfirmedMatchStore();
+        await store.SaveConfirmationAsync("com.a.confirmed", 10);
+
         var api = new FakeModSearchClient
         {
-            OnGetModByGuid = _ => new NotFound(),
-            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
+            OnGetModById = _ => Match(10, "Confirmed", "confirmed"),
+            OnGetModByGuid = guid => Match(20, guid, guid),
         };
-        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
+        var confirmedMod = ClientMod("com.a.confirmed", "Confirmed");
+        var unconfirmedOne = ClientMod("com.a.one", "One") with
+        {
+            Local = ClientMod("com.a.one", "One").Local with { AlternateGuids = ["com.a.one.alt"] },
+        };
+        var unconfirmedTwo = ClientMod("com.a.two", "Two");
 
-        var result = await CreateService(api, config).MatchModsAsync([mod], SptVersion);
+        _ = await CreateService(api, store).MatchModsAsync([confirmedMod, unconfirmedOne, unconfirmedTwo], SptVersion);
 
-        Assert.Empty(result.PendingConfirmations);
-        // Because FakeModCheckReporter.PromptForConfirmationAsync returns false, the mod is marked unmatched
-        Assert.Equal(ModStatus.NoMatch, result.Mods[0].Status);
+        Assert.Equal(1, api.PrefetchCallCount);
+        Assert.Contains("com.a.one", api.LastPrefetchedGuids);
+        Assert.Contains("com.a.one.alt", api.LastPrefetchedGuids);
+        Assert.Contains("com.a.two", api.LastPrefetchedGuids);
+        Assert.DoesNotContain("com.a.confirmed", api.LastPrefetchedGuids);
     }
 }

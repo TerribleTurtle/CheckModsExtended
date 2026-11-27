@@ -26,7 +26,7 @@ public interface ITextRenderer
     void ValidatingSptVersion(string version);
     void SptVersionValidated(string version);
     void SptUpdateAvailable(SptVersionResult latest);
-    void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, SemanticVersioning.Version sptVersion);
+    void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, SemanticVersioning.Version? sptVersion = null);
     void NoModsFound();
     void RemoteIgnoresMerged(int added);
     void RemoteIgnoresUnavailable();

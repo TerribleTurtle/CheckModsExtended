@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -130,7 +131,7 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
 
             if (!string.IsNullOrWhiteSpace(settings.ModFilter))
             {
-                candidates = FilterCandidatesByModFilter(candidates, settings.ModFilter);
+                candidates = ModTargetSelector.FilterByQuery(candidates, settings.ModFilter);
             }
             else
             {
@@ -153,10 +154,7 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 }
             }
 
-            var deduplicated = candidates
-                .GroupBy(m => m.Api.ApiModId.HasValue ? (object)m.Api.ApiModId.Value : m.GetHashCode())
-                .Select(g => g.First())
-                .ToList();
+            var deduplicated = ModTargetSelector.Deduplicate(candidates, collapseSharedApiModId: true);
 
             var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
 
@@ -291,36 +289,5 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
         }
 
         AnsiConsole.Write(table);
-    }
-
-    private static List<Mod> FilterCandidatesByModFilter(List<Mod> candidates, string filter)
-    {
-        var trimmed = filter.Trim();
-        var isId = int.TryParse(trimmed, out var filterId);
-
-        var exactMatches = candidates
-            .Where(mod =>
-                (isId && mod.Api.ApiModId == filterId)
-                || (
-                    !string.IsNullOrWhiteSpace(mod.Local.Guid)
-                    && string.Equals(mod.Local.Guid, trimmed, StringComparison.OrdinalIgnoreCase)
-                )
-                || mod.Local.AlternateGuids.Any(g => string.Equals(g, trimmed, StringComparison.OrdinalIgnoreCase))
-                || string.Equals(mod.DisplayName, trimmed, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(mod.Local.LocalName, trimmed, StringComparison.OrdinalIgnoreCase)
-            )
-            .ToList();
-
-        if (exactMatches.Count > 0)
-        {
-            return exactMatches;
-        }
-
-        return candidates
-            .Where(mod =>
-                mod.DisplayName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
-                || mod.Local.LocalName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
-            )
-            .ToList();
     }
 }

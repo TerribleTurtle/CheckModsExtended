@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -116,50 +117,9 @@ public static class UpdateEndpoints
                 return Results.BadRequest(new ErrorResponse("No scan state available or no mods found."));
             }
 
-            var hasIdFilter = req.ModIds is { Count: > 0 };
-            var hasNameFilter = req.ModNames is { Count: > 0 };
-
-            IEnumerable<Mod> candidateMods;
-            if (hasIdFilter || hasNameFilter)
-            {
-                candidateMods = mods.Where(m =>
-                {
-                    var idMatch = hasIdFilter && m.Api.ApiModId.HasValue && req.ModIds!.Contains(m.Api.ApiModId.Value);
-                    var nameMatch =
-                        hasNameFilter
-                        && req.ModNames!.Any(name =>
-                            string.Equals(name, m.DisplayName, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(name, m.Local.LocalName, StringComparison.OrdinalIgnoreCase)
-                        );
-                    return (idMatch || nameMatch) && IsModEligibleForUpdate(m);
-                });
-            }
-            else
-            {
-                candidateMods = mods.Where(IsModEligibleForUpdate);
-            }
-
-            var seenApiIds = new HashSet<int>();
-            var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
-            var targetMods = new List<Mod>();
-
-            foreach (var mod in candidateMods)
-            {
-                if (mod.Api.ApiModId.HasValue)
-                {
-                    if (seenApiIds.Add(mod.Api.ApiModId.Value))
-                    {
-                        targetMods.Add(mod);
-                    }
-                }
-                else
-                {
-                    if (seenMods.Add(mod))
-                    {
-                        targetMods.Add(mod);
-                    }
-                }
-            }
+            var eligibleMods = mods.Where(IsModEligibleForUpdate);
+            var candidateMods = ModTargetSelector.FilterByIdsOrNames(eligibleMods, req.ModIds, req.ModNames);
+            var targetMods = ModTargetSelector.Deduplicate(candidateMods, collapseSharedApiModId: true);
 
             if (targetMods.Count == 0)
             {

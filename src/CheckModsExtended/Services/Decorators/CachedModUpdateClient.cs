@@ -32,7 +32,7 @@ public sealed class CachedModUpdateClient(
 
         var result = await factory();
 
-        if (result.Value is not ApiError)
+        if (result.Value is not ApiError and not InvalidSptVersion)
         {
             cache.Set(key, result, _cacheEntryOptions);
         }
@@ -55,13 +55,20 @@ public sealed class CachedModUpdateClient(
     }
 
     /// <inheritdoc />
-    public Task<OneOf<Dictionary<string, List<ModDependency>>, NotFound, ApiError>> GetModDependenciesAsync(
+    public Task<
+        OneOf<Dictionary<string, List<ModDependency>>, NotFound, InvalidSptVersion, ApiError>
+    > GetModDependenciesAsync(
         IEnumerable<(string Identifier, string Version)> modVersions,
         SemanticVersioning.Version? sptVersion = null,
         CancellationToken cancellationToken = default
     )
     {
         var versionsList = modVersions.ToList();
+        if (versionsList.Count == 0 || sptVersion is null)
+        {
+            return inner.GetModDependenciesAsync(versionsList, sptVersion, cancellationToken);
+        }
+
         var versionsKey = string.Join(",", versionsList.Select(m => $"{m.Identifier}_{m.Version}").OrderBy(x => x));
         var key = $"ForgeApi_GetModDependencies_{versionsKey}_{sptVersion}";
 

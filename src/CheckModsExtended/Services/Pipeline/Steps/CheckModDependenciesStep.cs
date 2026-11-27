@@ -48,7 +48,8 @@ public sealed class CheckModDependenciesStep(
             .Distinct()
             .Count();
 
-        reporter.Heading($"Checking mod dependencies for {matchedCount} mods...");
+        var heading = $"Checking mod dependencies for {matchedCount} mods...";
+        reporter.Heading(heading, WebScanPhase.Dependencies);
 
         var (updatedMods, result) = await reporter.RunForgeQueryProgressAsync(
             matchedCount + updatableCount,
@@ -60,6 +61,8 @@ public sealed class CheckModDependenciesStep(
                     context.SptVersion,
                     cancellationToken
                 ),
+            WebScanPhase.Dependencies,
+            heading,
             cancellationToken
         );
 

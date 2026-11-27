@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Models;
 
 namespace CheckModsExtended.Services.Interfaces;
@@ -29,4 +31,19 @@ public interface IMisplacedModAnalyzerService
     /// <param name="report">The misplaced mod report.</param>
     /// <returns>A filtered list of mods with misplaced entries removed.</returns>
     List<Mod> ExcludeMisplacedMods(IReadOnlyList<Mod> mods, MisplacedModReport report);
+
+    /// <summary>
+    /// Scans all server and client mods in <paramref name="sptPath"/> and excludes entries reported as misplaced.
+    /// </summary>
+    /// <param name="modScannerService">The scanner service used to discover installed mods.</param>
+    /// <param name="sptPath">The root path of the SPT installation.</param>
+    /// <param name="misplacedReport">The misplaced mod report, or <see langword="null"/> if none was generated.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The filtered server and client mod lists.</returns>
+    Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAndExcludeMisplacedAsync(
+        IModScannerService modScannerService,
+        string sptPath,
+        MisplacedModReport? misplacedReport,
+        CancellationToken cancellationToken = default
+    );
 }

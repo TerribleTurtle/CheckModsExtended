@@ -696,6 +696,23 @@ public sealed class RollbackModsCommandTests
             WasExcludeCalled = true;
             return mods.Where(m => !ReferenceEquals(m, modToExclude)).ToList();
         }
+
+        public async Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAndExcludeMisplacedAsync(
+            IModScannerService modScannerService,
+            string sptPath,
+            MisplacedModReport? misplacedReport,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var (serverMods, clientMods) = await modScannerService.ScanAllModsAsync(sptPath, cancellationToken);
+            if (misplacedReport is not null && misplacedReport.Any)
+            {
+                serverMods = ExcludeMisplacedMods(serverMods, misplacedReport);
+                clientMods = ExcludeMisplacedMods(clientMods, misplacedReport);
+            }
+
+            return (serverMods, clientMods);
+        }
     }
 
     [Fact]

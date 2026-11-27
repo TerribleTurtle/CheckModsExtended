@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -19,7 +20,7 @@ public sealed class DetectMisplacedModsStep(
     public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
     {
         reporter.Blank();
-        reporter.Heading("Loading mods...");
+        reporter.Heading("Loading mods...", WebScanPhase.Loading);
 
         logger.LogDebug("Checking for improperly installed mods");
         reporter.Status("Checking mod installation locations...");

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Utils;
 using Microsoft.Extensions.Options;
 
 namespace CheckModsExtended.Services;
@@ -14,10 +15,17 @@ namespace CheckModsExtended.Services;
 public sealed class MaintenanceService : IMaintenanceService
 {
     private readonly AppPaths _appPaths;
+    private readonly IFileSystem _fileSystem;
 
-    public MaintenanceService(IOptions<AppPaths> appPaths)
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MaintenanceService"/> class.
+    /// </summary>
+    /// <param name="appPaths">The application data paths configuration.</param>
+    /// <param name="fileSystem">The file system abstraction.</param>
+    public MaintenanceService(IOptions<AppPaths> appPaths, IFileSystem fileSystem)
     {
         _appPaths = appPaths.Value;
+        _fileSystem = fileSystem;
     }
 
     /// <inheritdoc />
@@ -25,20 +33,23 @@ public sealed class MaintenanceService : IMaintenanceService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (string.IsNullOrWhiteSpace(_appPaths.AppDataDirectory) || !Directory.Exists(_appPaths.AppDataDirectory))
+        if (
+            string.IsNullOrWhiteSpace(_appPaths.AppDataDirectory)
+            || !_fileSystem.DirectoryExists(_appPaths.AppDataDirectory)
+        )
         {
             return Task.FromResult(false);
         }
 
         try
         {
-            foreach (var file in Directory.GetFiles(_appPaths.AppDataDirectory))
+            foreach (var file in _fileSystem.GetFiles(_appPaths.AppDataDirectory, "*", SearchOption.TopDirectoryOnly))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 TryDeleteFile(file);
             }
 
-            foreach (var subDir in Directory.GetDirectories(_appPaths.AppDataDirectory))
+            foreach (var subDir in _fileSystem.GetDirectories(_appPaths.AppDataDirectory))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var dirName = Path.GetFileName(subDir);
@@ -50,9 +61,9 @@ public sealed class MaintenanceService : IMaintenanceService
                 DeleteDirectoryBestEffort(subDir, cancellationToken);
             }
 
-            if (Directory.GetFileSystemEntries(_appPaths.AppDataDirectory).Length == 0)
+            if (IsDirectoryEmpty(_appPaths.AppDataDirectory))
             {
-                Directory.Delete(_appPaths.AppDataDirectory, false);
+                _fileSystem.DeleteDirectory(_appPaths.AppDataDirectory, false);
             }
         }
         catch (OperationCanceledException)
@@ -67,25 +78,25 @@ public sealed class MaintenanceService : IMaintenanceService
         return Task.FromResult(true);
     }
 
-    private static void DeleteDirectoryBestEffort(string directory, CancellationToken cancellationToken)
+    private void DeleteDirectoryBestEffort(string directory, CancellationToken cancellationToken)
     {
         try
         {
-            foreach (var file in Directory.GetFiles(directory))
+            foreach (var file in _fileSystem.GetFiles(directory, "*", SearchOption.TopDirectoryOnly))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 TryDeleteFile(file);
             }
 
-            foreach (var childDir in Directory.GetDirectories(directory))
+            foreach (var childDir in _fileSystem.GetDirectories(directory))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 DeleteDirectoryBestEffort(childDir, cancellationToken);
             }
 
-            if (Directory.GetFileSystemEntries(directory).Length == 0)
+            if (IsDirectoryEmpty(directory))
             {
-                Directory.Delete(directory, false);
+                _fileSystem.DeleteDirectory(directory, false);
             }
         }
         catch (OperationCanceledException)
@@ -98,11 +109,17 @@ public sealed class MaintenanceService : IMaintenanceService
         }
     }
 
-    private static void TryDeleteFile(string path)
+    private bool IsDirectoryEmpty(string directory)
+    {
+        return _fileSystem.GetFiles(directory, "*", SearchOption.TopDirectoryOnly).Length == 0
+            && _fileSystem.GetDirectories(directory).Length == 0;
+    }
+
+    private void TryDeleteFile(string path)
     {
         try
         {
-            File.Delete(path);
+            _fileSystem.DeleteFile(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

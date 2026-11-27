@@ -736,4 +736,70 @@ public sealed class ModEnrichmentServiceTests
 
         Assert.Null(link);
     }
+
+    [Fact]
+    public async Task Enrichallwithversiondata_when_installed_forge_constraint_is_unparseable_allows_update_classification()
+    {
+        var mod = new Mod
+        {
+            Local = new CheckModsExtended.Models.LocalModIdentity
+            {
+                Guid = "com.test.mod",
+                FilePath = "test.dll",
+                IsServerMod = true,
+                LocalName = "Test Mod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+        }.WithApiMatch(
+            new ModSearchResult(
+                123,
+                null,
+                "Test Mod",
+                "test-mod",
+                null,
+                null,
+                0,
+                null,
+                null,
+                null,
+                [
+                    new ModVersion(
+                        1,
+                        null,
+                        "1.0.0",
+                        null,
+                        "https://download/1.0.0",
+                        "unparseable constraint",
+                        null,
+                        0,
+                        null,
+                        null,
+                        null
+                    ),
+                    new ModVersion(
+                        2,
+                        null,
+                        "1.2.0",
+                        null,
+                        "https://download/1.2.0",
+                        "~3.9.0",
+                        null,
+                        0,
+                        null,
+                        null,
+                        null
+                    ),
+                ]
+            )
+        );
+
+        _forgeApiService.OnGetModUpdates = () => new ModUpdatesData(null, null, null, null);
+
+        var result = (await _service.EnrichAllWithVersionDataAsync([mod], _sptVersion))[0];
+
+        Assert.False(result.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.UpdateAvailable, result.Update.UpdateStatus);
+        Assert.Equal("1.2.0", result.Update.LatestVersion);
+    }
 }

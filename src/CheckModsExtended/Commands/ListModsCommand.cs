@@ -2,9 +2,7 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
-using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
-using CheckModsExtended.Services.Pipeline.Steps;
 using Spectre.Console.Cli;
 
 namespace CheckModsExtended.Commands;
@@ -40,13 +38,13 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
         IInitializationService initializationService,
         IModScannerService scannerService,
         IModCheckReporter reporter,
-        IMisplacedModAnalyzerService? misplacedModAnalyzer = null
+        IMisplacedModAnalyzerService misplacedModAnalyzer
     )
     {
         _initializationService = initializationService;
         _scannerService = scannerService;
         _reporter = reporter;
-        _misplacedModAnalyzer = misplacedModAnalyzer ?? new MisplacedModAnalyzerService();
+        _misplacedModAnalyzer = misplacedModAnalyzer;
     }
 
     /// <summary>
@@ -73,9 +71,8 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
         }
 
         var misplacedReport = await _scannerService.DetectMisplacedModsAsync(sptPath, cancellationToken);
-        var (serverMods, clientMods) = await ScanAndReconcileModsStep.ScanAndExcludeMisplacedAsync(
+        var (serverMods, clientMods) = await _misplacedModAnalyzer.ScanAndExcludeMisplacedAsync(
             _scannerService,
-            _misplacedModAnalyzer,
             sptPath,
             misplacedReport,
             cancellationToken

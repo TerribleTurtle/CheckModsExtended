@@ -584,4 +584,17 @@ public sealed class ModDependencyServiceTests
         Assert.False(recoveredRun.Result.HadApiError);
         Assert.Single(recoveredRun.Result.MissingDependencies);
     }
+
+    [Fact]
+    public async Task Treats_invalid_spt_version_as_no_dependencies_without_flagging_api_error()
+    {
+        var api = new FakeModUpdateClient { ReturnInvalidSptVersionWhenNull = true };
+        var main = UpdatableMod("com.author.main", "Main", 100, "2.0.0");
+
+        var result = await CreateService(api).AnalyzeDependenciesAsync([main], new HashSet<string>(), sptVersion: null);
+
+        Assert.False(result.Result.HadApiError);
+        Assert.Empty(result.Result.MissingDependencies);
+        Assert.Null(result.UpdatedMods[0].Update.UpdateDependencyChanges);
+    }
 }

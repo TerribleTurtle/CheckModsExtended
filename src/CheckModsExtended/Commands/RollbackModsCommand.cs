@@ -8,9 +8,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
-using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
-using CheckModsExtended.Services.Pipeline.Steps;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -245,9 +244,8 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         if (_misplacedModAnalyzer is not null)
         {
             var misplacedReport = await _scannerService.DetectMisplacedModsAsync(sptPath, cancellationToken);
-            (serverMods, clientMods) = await ScanAndReconcileModsStep.ScanAndExcludeMisplacedAsync(
+            (serverMods, clientMods) = await _misplacedModAnalyzer.ScanAndExcludeMisplacedAsync(
                 _scannerService,
-                _misplacedModAnalyzer,
                 sptPath,
                 misplacedReport,
                 cancellationToken
@@ -265,42 +263,8 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             cancellationToken
         );
 
-        IEnumerable<Mod> filtered = candidateMods;
-        if (!string.IsNullOrWhiteSpace(settings.ModFilter))
-        {
-            var filter = settings.ModFilter.Trim();
-            var isId = int.TryParse(filter, out var id);
-            var exactMatches = candidateMods
-                .Where(m =>
-                    (isId && m.Api.ApiModId == id)
-                    || string.Equals(m.DisplayName, filter, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(m.Local?.LocalName, filter, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(m.Local?.Guid, filter, StringComparison.OrdinalIgnoreCase)
-                    || (
-                        m.Local?.AlternateGuids.Any(g => string.Equals(g, filter, StringComparison.OrdinalIgnoreCase))
-                        == true
-                    )
-                )
-                .ToList();
-
-            filtered =
-                exactMatches.Count > 0
-                    ? exactMatches
-                    : candidateMods.Where(m =>
-                        (m.DisplayName?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true)
-                        || (m.Local?.LocalName?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true)
-                    );
-        }
-
-        var seenMods = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
-        var targetMods = new List<Mod>();
-        foreach (var mod in filtered)
-        {
-            if (seenMods.Add(mod))
-            {
-                targetMods.Add(mod);
-            }
-        }
+        var filtered = ModTargetSelector.FilterByQuery(candidateMods, settings.ModFilter);
+        var targetMods = ModTargetSelector.Deduplicate(filtered, collapseSharedApiModId: false);
 
         if (targetMods.Count == 0)
         {

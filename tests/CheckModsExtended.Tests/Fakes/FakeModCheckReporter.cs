@@ -90,7 +90,7 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     public void Blank() { }
 
     /// <inheritdoc />
-    public void Heading(string text)
+    public void Heading(string text, string? phase = null)
     {
         _headings.Add(text);
     }
@@ -149,6 +149,8 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     public async Task RunForgeQueryProgressAsync(
         int total,
         Func<Action<int>, Task> work,
+        string? phase = null,
+        string? label = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -159,6 +161,8 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     public async Task<T> RunForgeQueryProgressAsync<T>(
         int total,
         Func<Action<int>, Task<T>> work,
+        string? phase = null,
+        string? label = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -187,7 +191,7 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     public void SptUpdateAvailable(SptVersionResult latest) { }
 
     /// <inheritdoc />
-    public void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, Version sptVersion) { }
+    public void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, Version? sptVersion = null) { }
 
     /// <inheritdoc />
     public void NoModsFound() { }

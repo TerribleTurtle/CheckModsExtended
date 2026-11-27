@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 
@@ -44,6 +46,24 @@ public sealed class MisplacedModAnalyzerService : IMisplacedModAnalyzerService
                 && !excludedDirectories.Any(directory => IsWithinDirectory(mod.Local.FilePath, directory))
             )
             .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAndExcludeMisplacedAsync(
+        IModScannerService modScannerService,
+        string sptPath,
+        MisplacedModReport? misplacedReport,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (serverMods, clientMods) = await modScannerService.ScanAllModsAsync(sptPath, cancellationToken);
+        if (misplacedReport is not null && misplacedReport.Any)
+        {
+            serverMods = ExcludeMisplacedMods(serverMods, misplacedReport);
+            clientMods = ExcludeMisplacedMods(clientMods, misplacedReport);
+        }
+
+        return (serverMods, clientMods);
     }
 
     private static bool IsWithinDirectory(string filePath, string directory)

@@ -66,9 +66,7 @@ public sealed class ModLookupStrategy(IModSearchClient forgeApiService) : IModLo
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var searchResult = mod.Local.IsServerMod
-                ? await forgeApiService.SearchModsAsync(searchTerm, sptVersion, cancellationToken)
-                : await forgeApiService.SearchClientModsAsync(searchTerm, sptVersion, cancellationToken);
+            var searchResult = await forgeApiService.SearchModsAsync(searchTerm, sptVersion, cancellationToken);
 
             var searchResults = searchResult.Match(results => results, _ => []);
 
@@ -95,9 +93,7 @@ public sealed class ModLookupStrategy(IModSearchClient forgeApiService) : IModLo
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var searchResult = mod.Local.IsServerMod
-                ? await forgeApiService.SearchModsAsync(searchTerm, null, cancellationToken)
-                : await forgeApiService.SearchClientModsAsync(searchTerm, null, cancellationToken);
+            var searchResult = await forgeApiService.SearchModsAsync(searchTerm, null, cancellationToken);
 
             var searchResults = searchResult.Match(results => results, _ => []);
 

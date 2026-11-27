@@ -14,7 +14,7 @@ public interface ILoggingReporter
     void Banner();
     void Rule();
     void Blank();
-    void Heading(string text);
+    void Heading(string text, string? phase = null);
     void Status(string text);
     void Success(string text);
     void Warning(string text);
@@ -26,11 +26,15 @@ public interface ILoggingReporter
     Task RunForgeQueryProgressAsync(
         int total,
         Func<Action<int>, Task> work,
+        string? phase = null,
+        string? label = null,
         CancellationToken cancellationToken = default
     );
     Task<T> RunForgeQueryProgressAsync<T>(
         int total,
         Func<Action<int>, Task<T>> work,
+        string? phase = null,
+        string? label = null,
         CancellationToken cancellationToken = default
     );
     void UsingPath(string path);
@@ -38,7 +42,7 @@ public interface ILoggingReporter
     void ValidatingSptVersion(string version);
     void SptVersionValidated(string version);
     void SptUpdateAvailable(SptVersionResult latest);
-    void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, SemanticVersioning.Version sptVersion);
+    void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, SemanticVersioning.Version? sptVersion = null);
     void NoModsFound();
     void Exception(Exception ex);
     void RemoteIgnoresMerged(int added);

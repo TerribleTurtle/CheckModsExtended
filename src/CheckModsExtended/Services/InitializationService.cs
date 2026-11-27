@@ -1,6 +1,7 @@
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
@@ -72,7 +73,7 @@ public sealed class InitializationService(
         if (!silent)
         {
             reporter.Banner();
-            reporter.Heading("Validating SPT installation...");
+            reporter.Heading("Validating SPT installation...", WebScanPhase.Validating);
         }
 
         string? basePath;

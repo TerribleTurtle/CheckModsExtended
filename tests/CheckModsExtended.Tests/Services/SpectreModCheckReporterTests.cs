@@ -9,8 +9,12 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.UI;
+using CheckModsExtended.Services.Web;
 using CheckModsExtended.Tests.Fakes;
 using CheckModsExtended.Tests.Fixtures;
+using Microsoft.Extensions.DependencyInjection;
+using Spectre.Console;
+using Spectre.Console.Testing;
 using Xunit;
 
 namespace CheckModsExtended.Tests.Services;
@@ -58,7 +62,7 @@ public class SpectreModCheckReporterTests
 
         public void CheckModsExtendedUpdate(
             CheckModsExtended.Models.CheckModsExtendedUpdateResult result,
-            SemanticVersioning.Version sptVersion
+            SemanticVersioning.Version? sptVersion = null
         ) { }
 
         public void NoModsFound() { }
@@ -312,5 +316,136 @@ public class SpectreModCheckReporterTests
         Assert.Equal(2, lines.Length);
         Assert.Equal("ApiModId,Name,LocalVersion,IgnoredLatestVersion,Source", lines[0]);
         Assert.Equal("42,\"Test, Ignore\",1.0.0,1.0.1,User", lines[1]);
+    }
+
+    [Fact]
+    public async Task Suppressed_pipeline_emits_zero_ansiconsole_output_while_forwarding_structured_phases_to_web_tracker()
+    {
+        var originalConsole = AnsiConsole.Console;
+        var testConsole = new TestConsole();
+        AnsiConsole.Console = testConsole;
+        try
+        {
+            var tracker = new FakeWebProgressTracker();
+            var config = new RuntimeConfig
+            {
+                IsHeadless = true,
+                SuppressPipelineOutput = true,
+                Format = "table",
+            };
+            var textRenderer = new TextRenderer(config);
+            var reporter = new SpectreModCheckReporter(
+                textRenderer,
+                new VersionTableUiRenderer(textRenderer),
+                new ReconciliationUiRenderer(textRenderer),
+                new MisplacedModUiRenderer(textRenderer),
+                new DependencyUiRenderer(textRenderer),
+                new MiscTableUiRenderer(),
+                new InteractivePromptService(config),
+                new ProgressRenderer(),
+                tracker,
+                config
+            );
+
+            reporter.Banner();
+            reporter.Heading("Arbitrary label without keyword", WebScanPhase.Verifying);
+            reporter.Status("Working...");
+            reporter.Success("Done");
+            reporter.VersionTable([ModFixture.CreateServerMod("com.test.mod", "TestMod")]);
+            await reporter.RunForgeQueryProgressAsync(
+                2,
+                setValue =>
+                {
+                    setValue(1);
+                    setValue(2);
+                    return Task.CompletedTask;
+                },
+                WebScanPhase.Dependencies,
+                "Checking mod dependencies for 2 mods..."
+            );
+
+            Assert.Equal(string.Empty, testConsole.Output);
+            Assert.Equal(WebScanPhase.Dependencies, tracker.LastReportedPhase);
+            Assert.Equal("Checking mod dependencies for 2 mods (2/2)...", tracker.LastReportedStatus);
+            Assert.Equal(100.0, tracker.LastReportedProgress);
+        }
+        finally
+        {
+            AnsiConsole.Console = originalConsole;
+        }
+    }
+
+    [Fact]
+    public void Headless_cli_with_table_format_and_unsuppressed_output_still_renders_tables()
+    {
+        var originalConsole = AnsiConsole.Console;
+        var testConsole = new TestConsole();
+        AnsiConsole.Console = testConsole;
+        try
+        {
+            var tracker = new FakeWebProgressTracker();
+            var config = new RuntimeConfig
+            {
+                IsHeadless = true,
+                SuppressPipelineOutput = false,
+                Format = "table",
+            };
+            var textRenderer = new TextRenderer(config);
+            var reporter = new SpectreModCheckReporter(
+                textRenderer,
+                new VersionTableUiRenderer(textRenderer),
+                new ReconciliationUiRenderer(textRenderer),
+                new MisplacedModUiRenderer(textRenderer),
+                new DependencyUiRenderer(textRenderer),
+                new MiscTableUiRenderer(),
+                new InteractivePromptService(config),
+                new ProgressRenderer(),
+                tracker,
+                config
+            );
+
+            var mod = ModFixture
+                .CreateServerMod("com.test.mod", "TestMod", "1.0.0")
+                .WithApiMatch(
+                    new ModSearchResult(1, null, "TestMod", "test-mod", null, null, 0, null, null, null, null)
+                )
+                .WithSafeToUpdate(
+                    new SafeToUpdateMod(
+                        null,
+                        new ModUpdateVersion(
+                            2,
+                            1,
+                            "com.test.mod",
+                            "TestMod",
+                            "test-mod",
+                            "2.0.0",
+                            "https://dl/2.zip",
+                            null
+                        ),
+                        null
+                    )
+                );
+
+            reporter.Heading("Loading mods...", WebScanPhase.Loading);
+            reporter.VersionTable([mod]);
+
+            Assert.Contains("Loading mods...", testConsole.Output);
+            Assert.Contains("TestMod", testConsole.Output);
+            Assert.Equal(WebScanPhase.Loading, tracker.LastReportedPhase);
+        }
+        finally
+        {
+            AnsiConsole.Console = originalConsole;
+        }
+    }
+
+    [Fact]
+    public async Task WebManagerHost_BuildApp_sets_SuppressPipelineOutput_and_IsHeadless_true()
+    {
+        await using var app = WebManagerHost.BuildApp(["--port", "0"]);
+        var runtimeConfig = app.Services.GetRequiredService<RuntimeConfig>();
+
+        Assert.True(runtimeConfig.IsHeadless);
+        Assert.True(runtimeConfig.SuppressPipelineOutput);
     }
 }

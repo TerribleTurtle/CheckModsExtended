@@ -10,6 +10,31 @@ namespace CheckModsExtended.Extensions;
 
 public static class LoggingServiceCollectionExtensions
 {
+    /// <summary>
+    /// Resolves the effective log file path from <see cref="LoggingOptions"/> and <see cref="AppPaths"/>.
+    /// Rooted paths are preserved as-is; relative paths are resolved under <c>&lt;AppDataDirectory&gt;/logs</c>.
+    /// </summary>
+    /// <param name="loggingOptions">The logging configuration options.</param>
+    /// <param name="appPaths">The application data path options.</param>
+    /// <returns>The resolved log file path.</returns>
+    public static string ResolveLogFilePath(LoggingOptions loggingOptions, AppPaths appPaths)
+    {
+        var rawLogPath = string.IsNullOrWhiteSpace(loggingOptions.LogFilePath)
+            ? "checkmod.log"
+            : loggingOptions.LogFilePath.Trim();
+
+        var normalized = rawLogPath
+            .Replace('\\', Path.DirectorySeparatorChar)
+            .Replace('/', Path.DirectorySeparatorChar);
+
+        if (Path.IsPathRooted(normalized))
+        {
+            return normalized;
+        }
+
+        return Path.Combine(appPaths.AppDataDirectory, "logs", normalized);
+    }
+
     public static IServiceCollection AddInfrastructureLogging(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -34,11 +59,7 @@ public static class LoggingServiceCollectionExtensions
 
             if (loggingOptions.EnableFileLogging)
             {
-                string logPath = loggingOptions.LogFilePath;
-                if (!string.IsNullOrEmpty(logPath) && !Path.IsPathRooted(logPath))
-                {
-                    logPath = Path.Combine(appPaths.AppDataDirectory, "logs", logPath);
-                }
+                var logPath = ResolveLogFilePath(loggingOptions, appPaths);
                 LogEventLevel serilogLevel = loggingOptions.MinimumLogLevel switch
                 {
                     LogLevel.Trace => LogEventLevel.Verbose,

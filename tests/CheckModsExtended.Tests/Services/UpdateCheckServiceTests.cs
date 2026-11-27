@@ -11,8 +11,6 @@ namespace CheckModsExtended.Tests.Services;
 /// </summary>
 public sealed class UpdateCheckServiceTests
 {
-    private static readonly SemanticVersioning.Version SptVersion = new("3.0.0");
-
     private static UpdateCheckService CreateService(FakeGitHubReleaseClient githubClient)
     {
         return new UpdateCheckService(githubClient, NullLogger<UpdateCheckService>.Instance);
@@ -23,7 +21,7 @@ public sealed class UpdateCheckServiceTests
     {
         var githubClient = new FakeGitHubReleaseClient { OnGetLatestReleaseVersionAsync = (_, _) => (null, null) };
 
-        var result = await CreateService(githubClient).CheckAsync(SptVersion);
+        var result = await CreateService(githubClient).CheckAsync();
 
         Assert.Equal(CheckModsExtendedUpdateStatus.Unavailable, result.Status);
     }
@@ -41,7 +39,7 @@ public sealed class UpdateCheckServiceTests
             OnGetLatestReleaseVersionAsync = (_, _) => (newerVersionStr, downloadLink),
         };
 
-        var result = await CreateService(githubClient).CheckAsync(SptVersion);
+        var result = await CreateService(githubClient).CheckAsync();
 
         Assert.Equal(CheckModsExtendedUpdateStatus.UpdateAvailable, result.Status);
         Assert.Equal(newerVersionStr, result.LatestVersion);
@@ -58,7 +56,7 @@ public sealed class UpdateCheckServiceTests
             OnGetLatestReleaseVersionAsync = (_, _) => ((string?)currentVersion, (string?)"https://link"),
         };
 
-        var result = await CreateService(githubClient).CheckAsync(SptVersion);
+        var result = await CreateService(githubClient).CheckAsync();
 
         Assert.Equal(CheckModsExtendedUpdateStatus.UpToDate, result.Status);
     }
@@ -71,7 +69,7 @@ public sealed class UpdateCheckServiceTests
             OnGetLatestReleaseVersionAsync = (_, _) => ("0.0.1", "https://link"),
         };
 
-        var result = await CreateService(githubClient).CheckAsync(SptVersion);
+        var result = await CreateService(githubClient).CheckAsync();
 
         Assert.Equal(CheckModsExtendedUpdateStatus.UpToDate, result.Status);
     }
@@ -84,7 +82,7 @@ public sealed class UpdateCheckServiceTests
             OnGetLatestReleaseVersionAsync = (_, _) => ("invalid-version-string", "https://link"),
         };
 
-        var result = await CreateService(githubClient).CheckAsync(SptVersion);
+        var result = await CreateService(githubClient).CheckAsync();
 
         Assert.Equal(CheckModsExtendedUpdateStatus.Unavailable, result.Status);
     }

@@ -23,9 +23,8 @@ public interface IUpdateOrchestrationService
     /// <summary>
     /// Checks whether a newer version of Check Mods is available on GitHub Releases and displays the result.
     /// </summary>
-    /// <param name="sptVersion">The current SPT version.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task CheckForCheckModsExtendedUpdateAsync(Version sptVersion, CancellationToken cancellationToken = default);
+    Task CheckForCheckModsExtendedUpdateAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Flags any mod whose available update matches a stored suppression so it renders as ignored.

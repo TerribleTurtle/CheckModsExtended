@@ -18,6 +18,6 @@ public sealed class CheckModsExtendedUpdateCheckStep(
     public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
     {
         logger.LogDebug("Checking for Check Mods updates");
-        await updateOrchestrationService.CheckForCheckModsExtendedUpdateAsync(context.SptVersion!, cancellationToken);
+        await updateOrchestrationService.CheckForCheckModsExtendedUpdateAsync(cancellationToken);
     }
 }

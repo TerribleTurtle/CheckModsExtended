@@ -29,9 +29,8 @@ public sealed class ScanAndReconcileModsStep(
     {
         logger.LogDebug("Scanning and reconciling mods");
 
-        var (serverMods, clientMods) = await ScanAndExcludeMisplacedAsync(
+        var (serverMods, clientMods) = await misplacedModAnalyzer.ScanAndExcludeMisplacedAsync(
             modScannerService,
-            misplacedModAnalyzer,
             context.SptPath!,
             context.MisplacedReport,
             cancellationToken
@@ -76,7 +75,7 @@ public sealed class ScanAndReconcileModsStep(
         reporter.Blank();
         reporter.Rule();
         reporter.Blank();
-        reporter.Heading("Reconciling mod components...");
+        reporter.Heading("Reconciling mod components...", WebScanPhase.Reconciling);
 
         var result = modReconciliationService.ReconcileMods(serverMods, clientMods);
 
@@ -144,23 +143,5 @@ public sealed class ScanAndReconcileModsStep(
         }
 
         logger.LogInformation("Found {ModCount} mods after reconciliation", context.Mods.Count);
-    }
-
-    internal static async Task<(List<Mod> ServerMods, List<Mod> ClientMods)> ScanAndExcludeMisplacedAsync(
-        IModScannerService modScannerService,
-        IMisplacedModAnalyzerService misplacedModAnalyzer,
-        string sptPath,
-        MisplacedModReport? misplacedReport,
-        CancellationToken cancellationToken
-    )
-    {
-        var (serverMods, clientMods) = await modScannerService.ScanAllModsAsync(sptPath, cancellationToken);
-        if (misplacedReport is not null && misplacedReport.Any)
-        {
-            serverMods = misplacedModAnalyzer.ExcludeMisplacedMods(serverMods, misplacedReport);
-            clientMods = misplacedModAnalyzer.ExcludeMisplacedMods(clientMods, misplacedReport);
-        }
-
-        return (serverMods, clientMods);
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
+using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -55,7 +56,7 @@ public sealed class MaybeFetchRemoteIgnoresStep(
         }
 
         reporter.Blank();
-        reporter.Heading("Community ignore list...");
+        reporter.Heading("Community ignore list...", WebScanPhase.CommunityIgnores);
 
         if (reporter.PromptFetchRemoteIgnores())
         {

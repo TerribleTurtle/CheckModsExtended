@@ -2,18 +2,46 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Pipeline.Steps;
 using CheckModsExtended.Tests.Fakes;
+using CheckModsExtended.Tests.Fixtures;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using SemanticVersioning;
 using Xunit;
 using Version = SemanticVersioning.Version;
 
 namespace CheckModsExtended.Tests.Services.Pipeline.Steps;
 
-public class MatchModsWithApiStepTests
+public sealed class MatchModsWithApiStepTests
 {
+    private static ModSearchResult Match(int id, string name, string slug)
+    {
+        return new ModSearchResult(
+            Id: id,
+            HubId: null,
+            Name: name,
+            Slug: slug,
+            Teaser: null,
+            Thumbnail: null,
+            Downloads: 0,
+            SourceCodeLinks: null,
+            DetailUrl: $"https://sp-mod.com/mod/{id}/{slug}",
+            Owner: null,
+            Versions: null
+        );
+    }
+
+    private static Mod ClientMod(string guid, string name)
+    {
+        var mod = ModFixture.CreateClientMod(guid, name, "1.0.0", "Author");
+        return mod with { Local = mod.Local with { FilePath = $"plugins/{name}.dll" } };
+    }
+
     [Fact]
     public async Task ExecuteAsync_UpdatesContextMods()
     {
@@ -21,7 +49,13 @@ public class MatchModsWithApiStepTests
         service.MatchModAction = m => m with { Status = ModStatus.Verified };
         var reporter = new FakeModCheckReporter();
         var logger = new FakeLogger<MatchModsWithApiStep>();
-        var step = new MatchModsWithApiStep(service, reporter, logger);
+        var step = new MatchModsWithApiStep(
+            service,
+            reporter,
+            new RuntimeConfig(),
+            new FakeConfirmedMatchStore(),
+            logger
+        );
 
         var context = new UpdateWorkflowContext
         {
@@ -73,7 +107,13 @@ public class MatchModsWithApiStepTests
         var service = new FakeModMatchingService { PendingConfirmationsToReturn = { pendingConfirmation } };
         var reporter = new FakeModCheckReporter();
         var logger = new FakeLogger<MatchModsWithApiStep>();
-        var step = new MatchModsWithApiStep(service, reporter, logger);
+        var step = new MatchModsWithApiStep(
+            service,
+            reporter,
+            new RuntimeConfig { IsHeadless = true },
+            new FakeConfirmedMatchStore(),
+            logger
+        );
 
         var context = new UpdateWorkflowContext
         {
@@ -85,5 +125,160 @@ public class MatchModsWithApiStepTests
         await step.ExecuteAsync(context, CancellationToken.None);
 
         Assert.Single(context.PendingConfirmations);
+    }
+
+    [Fact]
+    public async Task Resolves_correct_index_when_duplicate_local_names_exist()
+    {
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "API Mod", "zzz") },
+        };
+        var mod1 = ClientMod("com.x.mod1", "package.json");
+        var mod2 = ClientMod("com.x.mod2", "package.json");
+        var store = new FakeConfirmedMatchStore();
+        var matchingService = new ModMatchingService(
+            new ModLookupStrategy(api),
+            Options.Create(new ModMatchingOptions()),
+            NullLogger<ModMatchingService>.Instance,
+            store,
+            api
+        );
+        var reporter = new FakeModCheckReporter { IsInteractive = true, PromptForConfirmationResult = false };
+        var step = new MatchModsWithApiStep(
+            matchingService,
+            reporter,
+            new RuntimeConfig { IsHeadless = false },
+            store,
+            new FakeLogger<MatchModsWithApiStep>()
+        );
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = [mod1, mod2],
+            SptVersion = new Version("3.0.0"),
+        };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Equal(2, context.Mods.Count);
+        Assert.Equal(ModStatus.NoMatch, context.Mods[0].Status);
+        Assert.Equal(ModStatus.NoMatch, context.Mods[1].Status);
+    }
+
+    [Fact]
+    public async Task Interactive_mode_preserves_confirmations_when_reporter_not_interactive()
+    {
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
+        };
+        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
+        var store = new FakeConfirmedMatchStore();
+        var matchingService = new ModMatchingService(
+            new ModLookupStrategy(api),
+            Options.Create(new ModMatchingOptions()),
+            NullLogger<ModMatchingService>.Instance,
+            store,
+            api
+        );
+        var reporter = new FakeModCheckReporter { IsInteractive = false };
+        var step = new MatchModsWithApiStep(
+            matchingService,
+            reporter,
+            new RuntimeConfig { IsHeadless = false },
+            store,
+            new FakeLogger<MatchModsWithApiStep>()
+        );
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = [mod],
+            SptVersion = new Version("3.0.0"),
+        };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Single(context.PendingConfirmations);
+        Assert.Equal(ModStatus.NeedsConfirmation, context.Mods[0].Status);
+    }
+
+    [Fact]
+    public async Task Interactive_mode_accepts_confirmation()
+    {
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
+        };
+        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
+        var store = new FakeConfirmedMatchStore();
+        var matchingService = new ModMatchingService(
+            new ModLookupStrategy(api),
+            Options.Create(new ModMatchingOptions()),
+            NullLogger<ModMatchingService>.Instance,
+            store,
+            api
+        );
+        var reporter = new FakeModCheckReporter { IsInteractive = true, PromptForConfirmationResult = true };
+        var step = new MatchModsWithApiStep(
+            matchingService,
+            reporter,
+            new RuntimeConfig { IsHeadless = false },
+            store,
+            new FakeLogger<MatchModsWithApiStep>()
+        );
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = [mod],
+            SptVersion = new Version("3.0.0"),
+        };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Empty(context.PendingConfirmations);
+        Assert.Equal(ModStatus.Verified, context.Mods[0].Status);
+        Assert.True(store.Matches.ContainsKey("com.x.face"));
+    }
+
+    [Fact]
+    public async Task Interactive_mode_consumes_confirmations_and_returns_empty()
+    {
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
+        };
+        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
+        var store = new FakeConfirmedMatchStore();
+        var matchingService = new ModMatchingService(
+            new ModLookupStrategy(api),
+            Options.Create(new ModMatchingOptions()),
+            NullLogger<ModMatchingService>.Instance,
+            store,
+            api
+        );
+        var reporter = new FakeModCheckReporter { IsInteractive = true, PromptForConfirmationResult = false };
+        var step = new MatchModsWithApiStep(
+            matchingService,
+            reporter,
+            new RuntimeConfig { IsHeadless = false },
+            store,
+            new FakeLogger<MatchModsWithApiStep>()
+        );
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = [mod],
+            SptVersion = new Version("3.0.0"),
+        };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Empty(context.PendingConfirmations);
+        Assert.Equal(ModStatus.NoMatch, context.Mods[0].Status);
     }
 }

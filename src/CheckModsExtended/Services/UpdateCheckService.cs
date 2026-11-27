@@ -4,7 +4,6 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
-using SemanticVersioning;
 
 namespace CheckModsExtended.Services;
 
@@ -18,10 +17,7 @@ public sealed class UpdateCheckService(IGitHubReleaseClient githubClient, ILogge
     private const string GitHubRepo = "CheckModsExtended";
 
     /// <inheritdoc />
-    public async Task<CheckModsExtendedUpdateResult> CheckAsync(
-        SemanticVersioning.Version sptVersion,
-        CancellationToken cancellationToken = default
-    )
+    public async Task<CheckModsExtendedUpdateResult> CheckAsync(CancellationToken cancellationToken = default)
     {
         var currentVersion = VersionInfo.SemVer;
 

@@ -228,7 +228,7 @@ public static class SystemEndpoints
             }
         }
 
-        var archivePath = await diagnosticService.ExportLogsAsync(token);
+        var archivePath = await diagnosticService.ExportLogsAsync(cancellationToken: token);
         if (string.IsNullOrWhiteSpace(archivePath))
         {
             return Results.BadRequest(
@@ -291,7 +291,7 @@ public static class SystemEndpoints
         CancellationToken token
     )
     {
-        var archivePath = await diagnosticService.ExportLogsAsync(token);
+        var archivePath = await diagnosticService.ExportLogsAsync(cancellationToken: token);
         if (string.IsNullOrWhiteSpace(archivePath) || !File.Exists(archivePath))
         {
             return Results.BadRequest(

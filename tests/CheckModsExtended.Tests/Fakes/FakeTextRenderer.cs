@@ -49,7 +49,10 @@ public sealed class FakeTextRenderer : ITextRenderer
 
     public void SptUpdateAvailable(SptVersionResult latest) { }
 
-    public void CheckModsExtendedUpdate(CheckModsExtendedUpdateResult result, SemanticVersioning.Version sptVersion) { }
+    public void CheckModsExtendedUpdate(
+        CheckModsExtendedUpdateResult result,
+        SemanticVersioning.Version? sptVersion = null
+    ) { }
 
     public void NoModsFound() { }
 
