@@ -14,6 +14,7 @@ public sealed class PendingScanState : IPendingScanState
     private List<PendingConfirmation> _pendingConfirmations = [];
     private SemanticVersioning.Version? _sptVersion;
     private MisplacedModReport? _misplacedReport;
+    private string? _activeSptPath;
 
     /// <inheritdoc />
     public IReadOnlyList<Mod> Mods
@@ -60,6 +61,27 @@ public sealed class PendingScanState : IPendingScanState
             {
                 return _misplacedReport;
             }
+        }
+    }
+
+    /// <inheritdoc />
+    public string? ActiveSptPath
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _activeSptPath;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void SetActiveSptPath(string? sptPath)
+    {
+        lock (_lock)
+        {
+            _activeSptPath = string.IsNullOrWhiteSpace(sptPath) ? null : sptPath;
         }
     }
 

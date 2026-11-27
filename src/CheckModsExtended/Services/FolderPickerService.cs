@@ -1,22 +1,16 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
-using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace CheckModsExtended.Services;
 
 /// <summary>
-/// Provides local directory browsing and native OS folder selection dialogs.
+/// Provides native OS folder selection dialogs.
 /// </summary>
 public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPickerService> logger)
     : IFolderPickerService
@@ -25,27 +19,6 @@ public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPi
     public bool IsNativeDialogSupported
     {
         get { return OperatingSystem.IsWindows() && Environment.UserInteractive; }
-    }
-
-    /// <inheritdoc />
-    public DirectoryBrowseResponse BrowseDirectory(string path)
-    {
-        var currentPath = Path.GetFullPath(path);
-        string? parentPath = null;
-        try
-        {
-            parentPath = Directory.GetParent(currentPath)?.FullName;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            logger.LogDebug(ex, "Could not resolve parent directory for {Path}", currentPath);
-        }
-
-        var isCurrentSptRoot = IsSptDirectory(currentPath);
-        var drives = GetAvailableDrives(currentPath);
-        var directories = GetSubdirectories(currentPath);
-
-        return new DirectoryBrowseResponse(currentPath, parentPath, isCurrentSptRoot, drives, directories);
     }
 
     /// <inheritdoc />
@@ -59,108 +32,6 @@ public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPi
         }
 
         return PickFolderWindowsAsync(initialDirectory, cancellationToken);
-    }
-
-    private List<string> GetAvailableDrives(string fallbackPath)
-    {
-        var drives = new List<string>();
-        try
-        {
-            foreach (var drive in DriveInfo.GetDrives())
-            {
-                if (drive.IsReady && drive.DriveType != DriveType.Network)
-                {
-                    drives.Add(drive.RootDirectory.FullName);
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
-        {
-            logger.LogDebug(ex, "Could not enumerate system drives");
-        }
-
-        if (drives.Count == 0)
-        {
-            var root = Path.GetPathRoot(fallbackPath);
-            if (!string.IsNullOrWhiteSpace(root))
-            {
-                drives.Add(root);
-            }
-        }
-
-        drives.Sort(StringComparer.OrdinalIgnoreCase);
-        return drives;
-    }
-
-    private List<DirectoryEntryDto> GetSubdirectories(string currentPath)
-    {
-        var entries = new List<DirectoryEntryDto>();
-        string[] rawDirs;
-        try
-        {
-            rawDirs = fileSystem.GetDirectories(currentPath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
-        {
-            logger.LogDebug(ex, "Could not enumerate directories in {Path}", currentPath);
-            return entries;
-        }
-
-        foreach (var rawDir in rawDirs)
-        {
-            var name = Path.GetFileName(rawDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            if (
-                string.IsNullOrWhiteSpace(name)
-                || name.StartsWith('.')
-                || name.StartsWith('$')
-                || string.Equals(name, "System Volume Information", StringComparison.OrdinalIgnoreCase)
-            )
-            {
-                continue;
-            }
-
-            string fullDir;
-            try
-            {
-                fullDir = Path.GetFullPath(rawDir);
-            }
-            catch (Exception ex) when (ex is ArgumentException or PathTooLongException or NotSupportedException)
-            {
-                continue;
-            }
-
-            entries.Add(new DirectoryEntryDto(name, fullDir, IsSptDirectory(fullDir)));
-        }
-
-        return entries
-            .OrderByDescending(d => d.IsSptRoot)
-            .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    private bool IsSptDirectory(string dirPath)
-    {
-        try
-        {
-            if (ModPathUtils.ContainsSptServerExecutable(dirPath, fileSystem))
-            {
-                return true;
-            }
-
-            foreach (var nested in ModPathUtils.SptServerSubfolderNames)
-            {
-                if (ModPathUtils.ContainsSptServerExecutable(Path.Combine(dirPath, nested), fileSystem))
-                {
-                    return true;
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
-        {
-            return false;
-        }
-
-        return false;
     }
 
     private static readonly SemaphoreSlim _dialogLock = new(1, 1);
@@ -221,7 +92,7 @@ public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPi
     }
 
     [SupportedOSPlatform("windows")]
-    private static string? ShowWindowsFolderDialog(string? initialDirectory)
+    private string? ShowWindowsFolderDialog(string? initialDirectory)
     {
         const uint COINIT_APARTMENTTHREADED = 0x2;
         const uint CLSCTX_INPROC_SERVER = 0x1;
@@ -274,7 +145,7 @@ public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPi
             if (!string.IsNullOrWhiteSpace(initialDirectory))
             {
                 var safeInitial = SecurityHelper.GetSafePath(initialDirectory);
-                if (!string.IsNullOrWhiteSpace(safeInitial) && Directory.Exists(safeInitial))
+                if (!string.IsNullOrWhiteSpace(safeInitial) && fileSystem.DirectoryExists(safeInitial))
                 {
                     if (
                         NativeMethods.SHCreateItemFromParsingName(

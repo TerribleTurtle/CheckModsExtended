@@ -96,7 +96,7 @@ public static class UpdateEndpoints
         await WebEndpoints.WorkspaceLock.WaitAsync(cancellationToken);
         try
         {
-            var sptPath = initService.ResolveSptPath(cmdArgs.Args);
+            var sptPath = initService.ResolveSptPath(WebEndpoints.ResolveActiveArgs(cmdArgs, pendingScanState));
             if (string.IsNullOrWhiteSpace(sptPath))
             {
                 return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));
@@ -133,6 +133,11 @@ public static class UpdateEndpoints
                 CreateBackup: req.CreateBackup
             );
 
+            progressTracker.StartNewRun(
+                WebScanPhase.Updating,
+                dryRun ? "Planning mod updates..." : "Installing mod updates..."
+            );
+
             var results = new List<ModInstallResult>();
             for (var i = 0; i < targetMods.Count; i++)
             {
@@ -143,7 +148,7 @@ public static class UpdateEndpoints
                 var actionVerb = dryRun ? "Planning update for" : "Updating";
 
                 progressTracker.ReportStep(
-                    phase: "Update",
+                    phase: WebScanPhase.Updating,
                     text: $"{actionVerb} {mod.DisplayName} ({currentStep}/{totalSteps})",
                     current: currentStep,
                     total: totalSteps,
@@ -174,6 +179,9 @@ public static class UpdateEndpoints
                             UpdateStatus = UpdateStatus.UpToDate,
                             IsLocalSptIncompatible = false,
                             IncompatibilityReason = null,
+                            UpdateDependencyChanges = null,
+                            UpdateSuppressed = false,
+                            UpdateSuppressedSource = null,
                         },
                     };
                     pendingScanState.UpdateMod(updatedMod);
@@ -192,7 +200,7 @@ public static class UpdateEndpoints
             }
 
             progressTracker.ReportStep(
-                phase: "Update",
+                phase: WebScanPhase.Updating,
                 text: dryRun ? "Update planning complete." : "Updates complete.",
                 current: targetMods.Count,
                 total: targetMods.Count,

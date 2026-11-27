@@ -375,9 +375,6 @@ export const exporterMethods = {
             this.misplacedMods = [];
             this.selectedMod = null;
             this.selectedModIds = [];
-            if (this.ui.selectedIds) {
-                this.ui.selectedIds.clear();
-            }
             this.updater.planResults = [];
             this.updater.installResults = [];
             this.backups.items = [];

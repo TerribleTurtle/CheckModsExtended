@@ -49,6 +49,7 @@ public sealed class SystemEndpointsTests
         try
         {
             var fakeSptInstall = new FakeSptInstallationService { ValidatedVersion = new Version(3, 9, 0) };
+            var fakeUpdateCheck = new FakeUpdateCheckService();
             var fakeCacheManager = new FakeCacheManager();
             var fakePluginCache = new FakePluginScanCache();
             var pendingState = new PendingScanState();
@@ -59,12 +60,13 @@ public sealed class SystemEndpointsTests
             pendingState.UpdateState([CreateTestMod()], []);
 
             var runTask = WebManagerHost.RunAsync(
-                cmdArgs.Args,
+                ["C:/initial/spt/path"],
                 cts.Token,
                 services =>
                 {
                     services.AddSingleton(cmdArgs);
                     services.AddSingleton<ISptInstallationService>(fakeSptInstall);
+                    services.AddSingleton<IUpdateCheckService>(fakeUpdateCheck);
                     services.AddSingleton<ICacheManager>(fakeCacheManager);
                     services.AddSingleton<IPluginScanCache>(fakePluginCache);
                     services.AddSingleton<IPendingScanState>(pendingState);
@@ -93,10 +95,19 @@ public sealed class SystemEndpointsTests
             Assert.Equal("3.9.0", result.SptVersion);
             Assert.True(result.Valid);
 
-            Assert.Equal([Path.GetFullPath(tempDir.FullName)], cmdArgs.Args);
+            Assert.Equal(["C:/initial/spt/path"], cmdArgs.Args);
+            Assert.Equal(Path.GetFullPath(tempDir.FullName), pendingState.ActiveSptPath);
             Assert.True(fakePluginCache.ClearCallCount > 0);
             Assert.True(fakeCacheManager.ClearCallCount > 0);
             Assert.Empty(pendingState.Mods);
+
+            var statusResponse = await client.GetAsync($"{url}/api/status");
+            Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
+            var status = await statusResponse.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.StatusResponse
+            );
+            Assert.NotNull(status);
+            Assert.Equal(Path.GetFullPath(tempDir.FullName), status.SptPath);
 
             cts.Cancel();
             try
@@ -511,6 +522,7 @@ public sealed class SystemEndpointsTests
         try
         {
             var fakeSptInstall = new FakeSptInstallationService { ValidatedVersion = new Version(3, 9, 0) };
+            var fakeUpdateCheck = new FakeUpdateCheckService();
             var launcher = new TestBrowserLauncher();
             using var cts = new CancellationTokenSource();
 
@@ -520,6 +532,7 @@ public sealed class SystemEndpointsTests
                 services =>
                 {
                     services.AddSingleton<ISptInstallationService>(fakeSptInstall);
+                    services.AddSingleton<IUpdateCheckService>(fakeUpdateCheck);
                     services.AddSingleton<IBrowserLauncher>(launcher);
                 }
             );
@@ -556,66 +569,7 @@ public sealed class SystemEndpointsTests
     }
 
     [Fact]
-    public async Task Browse_directory_endpoint_with_valid_path_returns_subdirectories_and_spt_flags()
-    {
-        var tempDir = Directory.CreateTempSubdirectory("spt-browse-endpoint-");
-        try
-        {
-            var sptSub = Path.Combine(tempDir.FullName, "MySptInstall");
-            var otherSub = Path.Combine(tempDir.FullName, "OtherFolder");
-            Directory.CreateDirectory(sptSub);
-            Directory.CreateDirectory(otherSub);
-            await File.WriteAllTextAsync(Path.Combine(sptSub, "SPT.Server.exe"), string.Empty);
-
-            var launcher = new TestBrowserLauncher();
-            using var cts = new CancellationTokenSource();
-
-            var runTask = WebManagerHost.RunAsync(
-                [tempDir.FullName],
-                cts.Token,
-                services =>
-                {
-                    services.AddSingleton<IBrowserLauncher>(launcher);
-                }
-            );
-
-            var url = await launcher.WaitForUrlAsync();
-            using var client = new HttpClient();
-
-            var encoded = Uri.EscapeDataString(tempDir.FullName);
-            var response = await client.GetAsync($"{url}/api/system/browse?path={encoded}");
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-            var result = await response.Content.ReadFromJsonAsync(
-                CheckModsExtendedJsonSerializerContext.Default.DirectoryBrowseResponse
-            );
-
-            Assert.NotNull(result);
-            Assert.Equal(Path.GetFullPath(tempDir.FullName), result.CurrentPath);
-            Assert.Equal(2, result.Directories.Count);
-            Assert.Equal("MySptInstall", result.Directories[0].Name);
-            Assert.True(result.Directories[0].IsSptRoot);
-            Assert.Equal("OtherFolder", result.Directories[1].Name);
-            Assert.False(result.Directories[1].IsSptRoot);
-
-            cts.Cancel();
-            try
-            {
-                await runTask;
-            }
-            catch (OperationCanceledException) { }
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir.FullName))
-            {
-                Directory.Delete(tempDir.FullName, recursive: true);
-            }
-        }
-    }
-
-    [Fact]
-    public async Task Browse_directory_endpoint_with_traversal_path_returns_bad_request()
+    public async Task Browse_directory_endpoint_is_not_mapped()
     {
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
@@ -632,9 +586,8 @@ public sealed class SystemEndpointsTests
         var url = await launcher.WaitForUrlAsync();
         using var client = new HttpClient();
 
-        var encoded = Uri.EscapeDataString(@"C:\games\..\secret");
-        var response = await client.GetAsync($"{url}/api/system/browse?path={encoded}");
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var response = await client.GetAsync($"{url}/api/system/browse");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         cts.Cancel();
         try
@@ -762,6 +715,7 @@ public sealed class SystemEndpointsTests
             var bytes = await response.Content.ReadAsByteArrayAsync();
             Assert.Equal(22, bytes.Length);
             Assert.False(File.Exists(tempZip));
+            Assert.Equal(Path.GetTempPath(), fakeDiag.LastDestinationPath);
         }
         finally
         {
@@ -782,13 +736,65 @@ public sealed class SystemEndpointsTests
     public async Task Export_diagnostics_when_move_fails_cleans_up_orphaned_source_zip()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "cme_diag_fail_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
-        var sourceZip = Path.Combine(tempDir, "diag.zip");
-        await File.WriteAllTextAsync(sourceZip, "zip");
-        var destDir = Path.Combine(tempDir, "dest");
-        Directory.CreateDirectory(Path.Combine(destDir, "diag.zip")); // Directory colliding with target file name
+        var appDataDir = Path.Combine(tempDir, "AppData");
+        var logsDir = Path.Combine(appDataDir, "logs");
+        Directory.CreateDirectory(logsDir);
+        await File.WriteAllTextAsync(Path.Combine(logsDir, "app.log"), "diagnostic log entry");
 
-        var fakeDiag = new FakeDiagnosticService { ArchivePath = sourceZip };
+        var destZipCollision = Path.Combine(tempDir, "dest", "diag.zip");
+        Directory.CreateDirectory(destZipCollision); // Directory colliding with target .zip file path
+
+        var realDiag = new DiagnosticService(
+            Microsoft.Extensions.Options.Options.Create(new AppPaths { AppDataDirectory = appDataDir }),
+            Microsoft.Extensions.Options.Options.Create(new LoggingOptions()),
+            new CheckModsExtended.Utils.FileSystem()
+        );
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IDiagnosticService>(realDiag);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/system/diag",
+                new DiagExportRequest(destZipCollision),
+                CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest
+            );
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.True(Directory.Exists(destZipCollision));
+            Assert.Empty(Directory.GetFiles(tempDir, "*.zip", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Export_diagnostics_delegates_custom_destination_and_handles_malformed_json()
+    {
+        var fakeDiag = new FakeDiagnosticService { ArchivePath = "C:/custom/diag-export.zip" };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -807,13 +813,21 @@ public sealed class SystemEndpointsTests
             var url = await launcher.WaitForUrlAsync();
             using var client = new HttpClient();
 
+            var customDest = Path.Combine(Path.GetTempPath(), "cme-custom-diag");
             var response = await client.PostAsJsonAsync(
                 $"{url}/api/system/diag",
-                new DiagExportRequest(destDir),
+                new DiagExportRequest(customDest),
                 CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest
             );
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            Assert.False(File.Exists(sourceZip));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(Path.GetFullPath(customDest), fakeDiag.LastDestinationPath);
+
+            var malformedResp = await client.PostAsync(
+                $"{url}/api/system/diag",
+                new StringContent("{not-valid-json", System.Text.Encoding.UTF8, "application/json")
+            );
+            Assert.Equal(HttpStatusCode.OK, malformedResp.StatusCode);
+            Assert.Null(fakeDiag.LastDestinationPath);
         }
         finally
         {
@@ -823,10 +837,6 @@ public sealed class SystemEndpointsTests
                 await runTask;
             }
             catch (OperationCanceledException) { }
-            if (Directory.Exists(tempDir))
-            {
-                Directory.Delete(tempDir, true);
-            }
         }
     }
 
@@ -899,11 +909,6 @@ public sealed class SystemEndpointsTests
             get { return Supported; }
         }
 
-        public DirectoryBrowseResponse BrowseDirectory(string path)
-        {
-            return new DirectoryBrowseResponse(path, null, false, [], []);
-        }
-
         public Task<string?> PickFolderAsync(
             string? initialDirectory = null,
             CancellationToken cancellationToken = default
@@ -918,6 +923,7 @@ public sealed class SystemEndpointsTests
     {
         public string? ArchivePath { get; set; }
         public bool WasExportCalled { get; private set; }
+        public string? LastDestinationPath { get; private set; }
 
         public Task<string?> ExportLogsAsync(
             string? destinationPath = null,
@@ -925,6 +931,7 @@ public sealed class SystemEndpointsTests
         )
         {
             WasExportCalled = true;
+            LastDestinationPath = destinationPath;
             return Task.FromResult(ArchivePath);
         }
     }

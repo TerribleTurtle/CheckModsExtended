@@ -352,7 +352,8 @@ public sealed class UpdateEndpointsTests
 
         Assert.Equal(2, fakeInstaller.Calls.Count);
         Assert.True(progressTracker.ReportStepCallCount >= 2);
-        Assert.Equal("Update", progressTracker.LastReportedPhase);
+        Assert.Equal(1, progressTracker.StartNewRunCallCount);
+        Assert.Equal(WebScanPhase.Updating, progressTracker.LastReportedPhase);
 
         cts.Cancel();
         try
@@ -576,6 +577,87 @@ public sealed class UpdateEndpointsTests
             Assert.NotNull(cacheService.SavedRecord);
             var cachedCompat = cacheService.SavedRecord!.Response.Mods.Single(m => m.Id == 101);
             Assert.Equal("2.1.0", cachedCompat.LocalVersion);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Install_updates_clears_dependency_changes_and_suppression_metadata()
+    {
+        var mod = CreateTestMod("DepMod", apiModId: 303, guid: "com.author.dep", localVersion: "1.0.0") with
+        {
+            Update = new ModUpdateState
+            {
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://example.com/dep.zip",
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                UpdateSuppressed = false,
+                UpdateSuppressedSource = IgnoreSource.User,
+                UpdateDependencyChanges = new UpdateDependencyDelta(
+                    [
+                        new DependencyChange
+                        {
+                            ModId = 999,
+                            Slug = "lib",
+                            Guid = "com.test.lib",
+                            Name = "LibMod",
+                            RecommendedVersion = "1.0.0",
+                            InstallState = DependencyInstallState.NotInstalled,
+                        },
+                    ],
+                    []
+                ),
+            },
+        };
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod], [], new SemanticVersioning.Version("4.0.0"));
+        var cacheService = new FakeScanCacheService();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var fakeInstaller = new FakeModInstallerService();
+        var progressTracker = new FakeWebProgressTracker();
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [@"C:\Games\SPT"],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IModInstallerService>(fakeInstaller);
+                services.AddSingleton<IWebProgressTracker>(progressTracker);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/updates/install",
+                new UpdateModsRequest(ModIds: [303]),
+                CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            );
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var updated = Assert.Single(pendingState.Mods);
+            Assert.Null(updated.Update.UpdateDependencyChanges);
+            Assert.False(updated.Update.UpdateSuppressed);
+            Assert.Null(updated.Update.UpdateSuppressedSource);
+            Assert.Equal(1, progressTracker.StartNewRunCallCount);
+            Assert.Equal(WebScanPhase.Updating, progressTracker.LastReportedPhase);
         }
         finally
         {

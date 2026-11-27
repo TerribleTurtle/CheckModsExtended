@@ -192,6 +192,7 @@ public sealed class GuiApiEndToEndTests
                 cts.Token,
                 services =>
                 {
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
                     services.AddSingleton<IBrowserLauncher>(launcher);
                 }
             );
@@ -220,6 +221,22 @@ public sealed class GuiApiEndToEndTests
             // Assert
             Assert.Contains("FakeMod", scanContent);
             Assert.Contains("1.0.1", scanContent);
+
+            // Verify SSE stream exposes structured phase + monotonic runId >= 1 after scan
+            using var progressReq = new HttpRequestMessage(HttpMethod.Get, $"{url}/api/scan/progress");
+            using var progressRes = await client.SendAsync(progressReq, HttpCompletionOption.ResponseHeadersRead);
+            progressRes.EnsureSuccessStatusCode();
+            await using var progressStream = await progressRes.Content.ReadAsStreamAsync();
+            using var progressReader = new StreamReader(progressStream);
+            var sseLine = await progressReader.ReadLineAsync();
+            Assert.NotNull(sseLine);
+            Assert.StartsWith("data: ", sseLine);
+            Assert.Contains("\"runId\":1", sseLine);
+            Assert.Contains("\"phase\":", sseLine);
+
+            // Verify retired browse endpoint is no longer mapped
+            var browseRes = await client.GetAsync($"{url}/api/system/browse");
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, browseRes.StatusCode);
 
             // Cleanup
             cts.Cancel();

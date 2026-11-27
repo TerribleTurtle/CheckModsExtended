@@ -46,6 +46,7 @@ public sealed class ModInstallerService(
         sptPath = CheckModsExtended.Services.Utils.ModPathUtils.TrimTrailingSeparators(sptPath);
         cancellationToken.ThrowIfCancellationRequested();
 
+        var resolvedTargetVersion = mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion ?? string.Empty;
         var downloadUrl = mod.Update.DownloadLink;
         if (string.IsNullOrWhiteSpace(downloadUrl))
         {
@@ -53,7 +54,7 @@ public sealed class ModInstallerService(
                 mod.DisplayName,
                 mod.Api.ApiModId,
                 mod.Local.LocalVersion,
-                mod.Update.LatestVersion ?? string.Empty,
+                resolvedTargetVersion,
                 Success: false,
                 RolledBack: false,
                 AuthorUnbumpedVersionWarning: false,
@@ -96,7 +97,7 @@ public sealed class ModInstallerService(
                     mod.DisplayName,
                     mod.Api.ApiModId,
                     mod.Local.LocalVersion,
-                    mod.Update.LatestVersion ?? string.Empty,
+                    resolvedTargetVersion,
                     Success: false,
                     RolledBack: false,
                     AuthorUnbumpedVersionWarning: false,
@@ -116,7 +117,7 @@ public sealed class ModInstallerService(
                     mod.DisplayName,
                     mod.Api.ApiModId,
                     mod.Local.LocalVersion,
-                    mod.Update.LatestVersion ?? string.Empty,
+                    resolvedTargetVersion,
                     Success: false,
                     RolledBack: false,
                     AuthorUnbumpedVersionWarning: false,
@@ -145,7 +146,7 @@ public sealed class ModInstallerService(
                     mod.DisplayName,
                     mod.Api.ApiModId,
                     mod.Local.LocalVersion,
-                    mod.Update.LatestVersion ?? string.Empty,
+                    resolvedTargetVersion,
                     Success: false,
                     RolledBack: false,
                     AuthorUnbumpedVersionWarning: false,
@@ -165,7 +166,7 @@ public sealed class ModInstallerService(
                         mod.DisplayName,
                         mod.Api.ApiModId,
                         mod.Local.LocalVersion,
-                        mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion ?? string.Empty,
+                        resolvedTargetVersion,
                         Success: true,
                         RolledBack: false,
                         AuthorUnbumpedVersionWarning: false,
@@ -181,7 +182,7 @@ public sealed class ModInstallerService(
                     mod.DisplayName,
                     mod.Api.ApiModId,
                     mod.Local.LocalVersion,
-                    mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion ?? string.Empty,
+                    resolvedTargetVersion,
                     Success: false,
                     RolledBack: false,
                     AuthorUnbumpedVersionWarning: false,
@@ -199,7 +200,7 @@ public sealed class ModInstallerService(
                     mod.DisplayName,
                     mod.Api.ApiModId,
                     mod.Local.LocalVersion,
-                    mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion ?? string.Empty,
+                    resolvedTargetVersion,
                     Success: true,
                     RolledBack: false,
                     AuthorUnbumpedVersionWarning: false,
@@ -228,7 +229,7 @@ public sealed class ModInstallerService(
                         mod.DisplayName,
                         mod.Api.ApiModId,
                         mod.Local.LocalVersion,
-                        mod.Update.LatestVersion ?? string.Empty,
+                        resolvedTargetVersion,
                         Success: false,
                         RolledBack: false,
                         AuthorUnbumpedVersionWarning: false,
@@ -314,7 +315,7 @@ public sealed class ModInstallerService(
                         mod.DisplayName,
                         mod.Api.ApiModId,
                         mod.Local.LocalVersion,
-                        mod.Update.LatestVersion ?? string.Empty,
+                        resolvedTargetVersion,
                         Success: false,
                         RolledBack: restoreResult.IsT0,
                         AuthorUnbumpedVersionWarning: false,
@@ -330,7 +331,7 @@ public sealed class ModInstallerService(
                     mod.DisplayName,
                     mod.Api.ApiModId,
                     mod.Local.LocalVersion,
-                    mod.Update.LatestVersion ?? string.Empty,
+                    resolvedTargetVersion,
                     Success: false,
                     RolledBack: false,
                     AuthorUnbumpedVersionWarning: false,
@@ -342,7 +343,7 @@ public sealed class ModInstallerService(
                 );
             }
 
-            var targetVersion = (mod.Update.CompatibleVersionString ?? mod.Update.LatestVersion)?.Trim();
+            var targetVersion = resolvedTargetVersion.Trim();
             bool authorUnbumpedVersionWarning = false;
             if (!string.IsNullOrWhiteSpace(targetVersion))
             {
@@ -360,7 +361,7 @@ public sealed class ModInstallerService(
                 mod.DisplayName,
                 mod.Api.ApiModId,
                 mod.Local.LocalVersion,
-                targetVersion ?? string.Empty,
+                targetVersion,
                 Success: true,
                 RolledBack: false,
                 AuthorUnbumpedVersionWarning: authorUnbumpedVersionWarning,
@@ -404,7 +405,7 @@ public sealed class ModInstallerService(
                         mod.DisplayName,
                         mod.Api.ApiModId,
                         mod.Local.LocalVersion,
-                        mod.Update.LatestVersion ?? string.Empty,
+                        resolvedTargetVersion,
                         Success: false,
                         RolledBack: restoreResult.IsT0,
                         AuthorUnbumpedVersionWarning: false,
@@ -420,7 +421,7 @@ public sealed class ModInstallerService(
                         mod.DisplayName,
                         mod.Api.ApiModId,
                         mod.Local.LocalVersion,
-                        mod.Update.LatestVersion ?? string.Empty,
+                        resolvedTargetVersion,
                         Success: false,
                         RolledBack: false,
                         AuthorUnbumpedVersionWarning: false,
@@ -435,7 +436,7 @@ public sealed class ModInstallerService(
                 mod.DisplayName,
                 mod.Api.ApiModId,
                 mod.Local.LocalVersion,
-                mod.Update.LatestVersion ?? string.Empty,
+                resolvedTargetVersion,
                 Success: false,
                 RolledBack: false,
                 AuthorUnbumpedVersionWarning: false,

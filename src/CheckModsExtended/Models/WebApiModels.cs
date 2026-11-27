@@ -121,11 +121,13 @@ public sealed record RestoreBackupRequest(string? BackupZipPath = null, string? 
 /// <param name="RestoredVersion">The version of the mod restored from backup.</param>
 /// <param name="BackupZipPath">The path to the backup zip archive that was restored.</param>
 /// <param name="Message">User-friendly status message describing the restoration.</param>
+/// <param name="UpdatedMod">The updated mod DTO synchronized after restoration, if matched in state.</param>
 public sealed record RestoreBackupResponse(
     string ModName,
     string RestoredVersion,
     string BackupZipPath,
-    string Message
+    string Message,
+    ModDto? UpdatedMod = null
 );
 
 /// <summary>

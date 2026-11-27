@@ -11,6 +11,7 @@ namespace CheckModsExtended.Models;
 /// <param name="ActiveItem">The name or identifier of the active item being processed.</param>
 /// <param name="IsRateLimited">Whether the scan is currently paused due to an API rate limit.</param>
 /// <param name="RateLimitRetrySeconds">The cooldown duration in seconds before retrying.</param>
+/// <param name="RunId">The monotonically increasing run identifier for the active operation.</param>
 public sealed record ScanProgress(
     string Text,
     double? Progress,
@@ -19,5 +20,6 @@ public sealed record ScanProgress(
     int? Total = null,
     string? ActiveItem = null,
     bool IsRateLimited = false,
-    int? RateLimitRetrySeconds = null
+    int? RateLimitRetrySeconds = null,
+    long RunId = 0
 );

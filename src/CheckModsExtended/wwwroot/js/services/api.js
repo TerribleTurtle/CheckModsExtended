@@ -1,13 +1,43 @@
 import { logToConsole } from '../utils.js';
 
 /**
+ * Extracts a human-readable error message from a failed HTTP response body.
+ * @param {Response} response - Fetch response object.
+ * @param {string} fallbackMessage - Default error message when response body has no error payload.
+ * @returns {Promise<string>}
+ */
+async function parseErrorMessage(response, fallbackMessage) {
+    const fallback = fallbackMessage || `HTTP error! Status: ${response.status}`;
+    try {
+        const text = await response.text();
+        if (!text) return fallback;
+        try {
+            const parsed = JSON.parse(text);
+            if (parsed && typeof parsed === 'object') {
+                const msg = parsed.error || parsed.Error || parsed.message || parsed.Message;
+                if (typeof msg === 'string' && msg.trim()) {
+                    return msg;
+                }
+            }
+        } catch {
+            if (text.trim()) {
+                return `${fallback}: ${text.trim()}`;
+            }
+        }
+    } catch {
+        // Ignore response body read error
+    }
+    return fallback;
+}
+
+/**
  * Performs a lightweight local file scan.
  * @param {AbortSignal} [signal]
  * @returns {Promise<Object>} Local mods found on disk.
  */
 export async function fetchLocalScan(signal) {
     const response = await fetch('/api/local', { signal });
-    if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
+    if (!response.ok) throw new Error(await parseErrorMessage(response, `HTTP error! Status: ${response.status}`));
     return await response.json();
 }
 
@@ -18,7 +48,7 @@ export async function fetchLocalScan(signal) {
 export async function fetchStatus() {
     try {
         const response = await fetch('/api/status');
-        if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
+        if (!response.ok) throw new Error(await parseErrorMessage(response, `HTTP error! Status: ${response.status}`));
         return await response.json();
     } catch (err) {
         logToConsole(`Error connecting to core: ${err}`, 'error');
@@ -32,7 +62,7 @@ export async function fetchStatus() {
  */
 export async function fetchScan() {
     const response = await fetch('/api/scan', { method: 'POST' });
-    if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
+    if (!response.ok) throw new Error(await parseErrorMessage(response, `HTTP error! Status: ${response.status}`));
     return await response.json();
 }
 
@@ -42,7 +72,7 @@ export async function fetchScan() {
  */
 export async function fetchIgnores() {
     const response = await fetch('/api/ignores');
-    if (!response.ok) throw new Error('Failed to fetch ignore list');
+    if (!response.ok) throw new Error(await parseErrorMessage(response, 'Failed to fetch ignore list'));
     return await response.json();
 }
 
@@ -64,7 +94,7 @@ export async function ignoreMod(id, localVersion, latestVersion, name = null, lo
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
     });
-    if (!response.ok) throw new Error('Failed to update ignore list');
+    if (!response.ok) throw new Error(await parseErrorMessage(response, 'Failed to update ignore list'));
 }
 
 /**
@@ -76,7 +106,7 @@ export async function unignoreMod(id) {
     const response = await fetch(`/api/ignore/${id}`, {
         method: 'DELETE'
     });
-    if (!response.ok) throw new Error('Failed to update ignore list');
+    if (!response.ok) throw new Error(await parseErrorMessage(response, 'Failed to update ignore list'));
 }
 
 /**
@@ -90,7 +120,7 @@ export async function systemOpen(target) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target: target })
     });
-    if (!response.ok) throw new Error(`Failed to open target`);
+    if (!response.ok) throw new Error(await parseErrorMessage(response, 'Failed to open target'));
 }
 
 /**
@@ -102,7 +132,7 @@ export async function fetchCache() {
         const response = await fetch('/api/cache');
         if (!response.ok) {
             if (response.status === 404) return null;
-            throw new Error(`HTTP error! Status: ${response.status}`);
+            throw new Error(await parseErrorMessage(response, `HTTP error! Status: ${response.status}`));
         }
         return await response.json();
     } catch (err) {
@@ -117,7 +147,7 @@ export async function fetchCache() {
  */
 export async function fetchSettings() {
     const response = await fetch('/api/settings');
-    if (!response.ok) throw new Error('Failed to fetch settings');
+    if (!response.ok) throw new Error(await parseErrorMessage(response, 'Failed to fetch settings'));
     return await response.json();
 }
 
@@ -132,7 +162,7 @@ export async function saveSettings(settings) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings, null, 2)
     });
-    if (!response.ok) throw new Error('Failed to save settings');
+    if (!response.ok) throw new Error(await parseErrorMessage(response, 'Failed to save settings'));
 }
 
 /**
@@ -153,8 +183,7 @@ export async function confirmModMatch(localGuid, accept, apiModId = null) {
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`Confirm failed (${res.status}): ${text}`);
+        throw new Error(await parseErrorMessage(res, `Confirm failed (${res.status})`));
     }
     return res.json();
 }
@@ -165,7 +194,7 @@ export async function confirmModMatch(localGuid, accept, apiModId = null) {
  */
 export async function fetchConfirmedMatches() {
     const res = await fetch('/api/confirmed-matches');
-    if (!res.ok) throw new Error(`Failed to fetch confirmed matches (${res.status})`);
+    if (!res.ok) throw new Error(await parseErrorMessage(res, `Failed to fetch confirmed matches (${res.status})`));
     return res.json();
 }
 
@@ -181,8 +210,7 @@ export async function unlinkConfirmedMatch(localGuid) {
         body: JSON.stringify({ localGuid })
     });
     if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`Unlink failed (${res.status}): ${text}`);
+        throw new Error(await parseErrorMessage(res, `Unlink failed (${res.status})`));
     }
     return res.json();
 }
@@ -199,8 +227,7 @@ export async function planUpdates(payload = {}) {
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to plan updates (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to plan updates (${res.status})`));
     }
     return res.json();
 }
@@ -217,8 +244,7 @@ export async function installUpdates(payload = {}) {
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to install updates (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to install updates (${res.status})`));
     }
     return res.json();
 }
@@ -232,8 +258,7 @@ export async function getBackups(mod = null) {
     const url = mod ? `/api/backups?mod=${encodeURIComponent(mod)}` : '/api/backups';
     const res = await fetch(url);
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to fetch backups (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to fetch backups (${res.status})`));
     }
     return res.json();
 }
@@ -250,8 +275,7 @@ export async function restoreBackup(payload = {}) {
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to restore backup (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to restore backup (${res.status})`));
     }
     return res.json();
 }
@@ -268,8 +292,7 @@ export async function createBackup(payload = {}) {
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to create backup (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to create backup (${res.status})`));
     }
     return res.json();
 }
@@ -286,8 +309,7 @@ export async function setSptPath(path) {
         body: JSON.stringify({ path })
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to set SPT path (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to set SPT path (${res.status})`));
     }
     return res.json();
 }
@@ -307,8 +329,7 @@ export async function pickFolder(initialPath = null) {
         body
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to open folder picker (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to open folder picker (${res.status})`));
     }
     return res.json();
 }
@@ -326,8 +347,7 @@ export async function exportDiagnostics(outputDirectory = null) {
         body
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to export diagnostics (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to export diagnostics (${res.status})`));
     }
     return res.json();
 }
@@ -342,8 +362,7 @@ export async function cleanAppData() {
         headers: { 'Content-Type': 'application/json' }
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || err.Error || `Failed to clean app data (${res.status})`);
+        throw new Error(await parseErrorMessage(res, `Failed to clean app data (${res.status})`));
     }
     return res.json();
 }

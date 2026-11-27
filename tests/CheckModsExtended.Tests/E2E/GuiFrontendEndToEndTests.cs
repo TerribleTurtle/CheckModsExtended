@@ -389,6 +389,7 @@ public sealed class GuiFrontendEndToEndTests
                 services =>
                 {
                     services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
                     services.AddSingleton<IScanCacheService>(fakeCacheService);
                     services.AddSingleton<IModInstallerService>(new E2EFakeModInstallerService());
                     services.AddSingleton<IModBackupService>(new E2EFakeModBackupService());
@@ -1061,6 +1062,7 @@ public sealed class GuiFrontendEndToEndTests
                 services =>
                 {
                     services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
                     services.AddSingleton<IModInstallerService>(fakeInstaller);
                 }
             );
@@ -1216,6 +1218,375 @@ public sealed class GuiFrontendEndToEndTests
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+        }
+    }
+
+    [Fact]
+    public async Task WebManager_wave3_ui_gating_sse_run_id_settings_casing_and_rollback_sync()
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_ui_wave3_" + Guid.NewGuid().ToString("N"));
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        Directory.CreateDirectory(sptRoot);
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, "SPT.Server.exe"), "dummy");
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, ".spt_version_test"), "4.0.0");
+
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+            fakeFs.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+                """{"ignoredUpdateOptions":{"useCommunityList":true,"filePath":"custom-ignores.json","remoteUrl":"https://example.invalid/ignores.json"}}"""
+            );
+            var settingsService = new CheckModsExtended.Services.SettingsService(fakeFs);
+
+            var fakeCache = new FakeScanCacheService();
+            await fakeCache.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
+                    sptRoot,
+                    new ScanResponse(
+                        [
+                            new ModDto(
+                                Id: 101,
+                                Name: "SafeMod",
+                                LocalName: "SafeMod",
+                                Author: "AuthorA",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "1.2.0",
+                                Status: "UpdateAvailable",
+                                IsServerMod: true,
+                                ModUrl: "https://forge.sp-tarkov.com/mod/101",
+                                DownloadUrl: "https://forge.sp-tarkov.com/dl/101.zip",
+                                AddedDependencies:
+                                [
+                                    new DependencyChangeDto(
+                                        901,
+                                        "stale-dep",
+                                        "StaleDep",
+                                        "1.0.0",
+                                        null,
+                                        "NotInstalled",
+                                        false,
+                                        null
+                                    ),
+                                ],
+                                LocalGuid: "com.test.safemod"
+                            ),
+                            new ModDto(
+                                Id: 102,
+                                Name: "WarnMod",
+                                LocalName: "WarnMod",
+                                Author: "AuthorB",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "1.1.0",
+                                Status: "UpdateAvailable",
+                                IsServerMod: true,
+                                ModUrl: "https://forge.sp-tarkov.com/mod/102",
+                                DownloadUrl: "https://forge.sp-tarkov.com/dl/102.zip",
+                                HasWarnings: true,
+                                LoadWarnings: ["Manifest warning"],
+                                LocalGuid: "com.test.warnmod"
+                            ),
+                            new ModDto(
+                                Id: 103,
+                                Name: "LinklessMod",
+                                LocalName: "LinklessMod",
+                                Author: "AuthorC",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "2.0.0",
+                                Status: "UpdateAvailable",
+                                IsServerMod: true,
+                                ModUrl: "https://forge.sp-tarkov.com/mod/103",
+                                DownloadUrl: null,
+                                LocalGuid: "com.test.linklessmod"
+                            ),
+                        ],
+                        null,
+                        "4.0.0"
+                    )
+                )
+            );
+
+            var backupService = new Wave3FakeBackupService(sptRoot);
+            var launcher = new TestBrowserLauncher();
+            using var cts = new CancellationTokenSource();
+
+            var runTask = WebManagerHost.RunAsync(
+                [sptRoot],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
+                    services.AddSingleton<IScanCacheService>(fakeCache);
+                    services.AddSingleton<ISettingsService>(settingsService);
+                    services.AddSingleton<IModBackupService>(backupService);
+                    services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                    services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                    services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
+                    services.AddSingleton<ISptInstallationService>(
+                        new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) }
+                    );
+                }
+            );
+
+            var url = await launcher.WaitForUrlAsync();
+
+            try
+            {
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
+                var page = await browser.NewPageAsync(
+                    new BrowserNewPageOptions
+                    {
+                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
+                    }
+                );
+
+                var externalRequests = new List<string>();
+                var pageErrors = new List<string>();
+                page.Request += (_, req) =>
+                {
+                    if (
+                        Uri.TryCreate(req.Url, UriKind.Absolute, out var reqUri)
+                        && (reqUri.Scheme == "http" || reqUri.Scheme == "https")
+                        && !reqUri.IsLoopback
+                    )
+                    {
+                        externalRequests.Add(req.Url);
+                    }
+                };
+                page.PageError += (_, err) => pageErrors.Add(err);
+                page.Console += (_, msg) =>
+                {
+                    if (msg.Type == "error")
+                    {
+                        pageErrors.Add(msg.Text);
+                    }
+                };
+
+                await page.GotoAsync(url);
+
+                var safeRow = page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "SafeMod" });
+                var linklessRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "LinklessMod" }
+                );
+                await safeRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await linklessRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // 1. UPDATE SAFE MODS badge shows 1 (SafeMod only; excludes WarnMod and LinklessMod)
+                var safeUpdatesBtn = page.Locator(
+                    ".header-controls button",
+                    new PageLocatorOptions { HasText = "UPDATE SAFE MODS" }
+                );
+                var safeBadgeText = await safeUpdatesBtn.Locator(".tab-badge").InnerTextAsync();
+                Assert.Equal("1", safeBadgeText.Trim());
+
+                // Updates Ready chip shows 2 (SafeMod + WarnMod; excludes LinklessMod without downloadUrl)
+                var updatesReadyChip = page.Locator(
+                    ".filter-chips .chip",
+                    new PageLocatorOptions { HasText = "Updates Ready" }
+                );
+                var updatesReadyCount = await updatesReadyChip.Locator(".chip-count").InnerTextAsync();
+                Assert.Equal("2", updatesReadyCount.Trim());
+
+                // 2. Inspector Updater tab enabled on SafeMod -> disabled & resets to Overview on LinklessMod
+                await safeRow.ClickAsync();
+                var inspectorDock = page.Locator("aside.inspector-dock");
+                await inspectorDock.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var updaterTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Updater" }
+                );
+                var overviewTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Overview" }
+                );
+                Assert.False(await updaterTab.IsDisabledAsync());
+                await updaterTab.ClickAsync();
+                Assert.Contains("active", await updaterTab.GetAttributeAsync("class") ?? string.Empty);
+
+                await linklessRow.ClickAsync();
+                Assert.True(await updaterTab.IsDisabledAsync());
+                Assert.Contains("active", await overviewTab.GetAttributeAsync("class") ?? string.Empty);
+
+                // Keyboard navigation (j/k) onto non-updatable LinklessMod also resets Updater tab to Overview
+                await safeRow.ClickAsync();
+                await updaterTab.ClickAsync();
+                Assert.Contains("active", await updaterTab.GetAttributeAsync("class") ?? string.Empty);
+                // Table default sort (status asc, name asc): LinklessMod, SafeMod, WarnMod -> press 'k' to move from SafeMod to LinklessMod
+                await page.Keyboard.PressAsync("k");
+                Assert.True(await updaterTab.IsDisabledAsync());
+                Assert.Contains("active", await overviewTab.GetAttributeAsync("class") ?? string.Empty);
+
+                // 3. Legacy camelCase ignoredUpdateOptions normalized into checked UseCommunityList checkbox and preserves FilePath on save
+                await page.Locator(".header-controls button", new PageLocatorOptions { HasText = "SETTINGS" })
+                    .ClickAsync();
+                var communityCheckbox = page.Locator("#setting-communitylist");
+                await communityCheckbox.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                Assert.True(await communityCheckbox.IsCheckedAsync());
+                await page.Locator("button:visible", new PageLocatorOptions { HasText = "Save Settings" }).ClickAsync();
+                await page.Locator("#toast-container")
+                    .Filter(new LocatorFilterOptions { HasText = "Settings saved!" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var savedSettingsJson = System.Text.Encoding.UTF8.GetString(fakeFs.Files["appsettings.json"]);
+                using (var savedDoc = System.Text.Json.JsonDocument.Parse(savedSettingsJson))
+                {
+                    var savedIgnored = savedDoc.RootElement.GetProperty("IgnoredUpdateOptions");
+                    Assert.Equal("custom-ignores.json", savedIgnored.GetProperty("FilePath").GetString());
+                    Assert.True(savedIgnored.GetProperty("UseCommunityList").GetBoolean());
+                }
+
+                // 4. SSE runId reset & structured phase ('updating') + idle runId===0 ignore
+                var sseCheck = await page.EvaluateAsync<string>(
+                    """
+                    async () => {
+                        const { mapScanProgress } = await import('./js/services/sse.js');
+                        const comp = { loaderProgress: 2, loaderPhase: 0, loaderRunId: 0, loaderText: '', ui: {} };
+                        mapScanProgress(comp, { runId: 0, phase: 'dependencies', progress: 100, text: 'Idle' });
+                        const afterIdle = `${comp.loaderRunId}:${comp.loaderProgress}`;
+                        mapScanProgress(comp, { runId: 1, phase: 'dependencies', progress: 100, text: 'Run 1 done' });
+                        const afterRun1 = `${comp.loaderRunId}:${comp.loaderProgress}`;
+                        mapScanProgress(comp, { runId: 2, phase: 'updating', progress: 10, text: 'Updating...' });
+                        const afterRun2 = `${comp.loaderRunId}:${comp.loaderProgress}:${comp.ui.scanPhase}`;
+                        mapScanProgress(comp, { runId: 1, phase: 'dependencies', progress: 100, text: 'Stale replay' });
+                        const afterStale = `${comp.loaderRunId}:${comp.loaderProgress}`;
+                        return [afterIdle, afterRun1, afterRun2, afterStale].join('|');
+                    }
+                    """
+                );
+                Assert.Equal("0:2|1:99|2:10:updating|2:10", sseCheck);
+
+                // 5. Rollback syncs from RestoreBackupResponse.updatedMod (clears StaleDep and updates version/status)
+                await safeRow.ClickAsync();
+                var depsTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Dependencies" }
+                );
+                Assert.Equal("1", (await depsTab.Locator(".tab-badge").InnerTextAsync()).Trim());
+
+                var backupsTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Backups" }
+                );
+                await backupsTab.ClickAsync();
+                var rollbackBtn = inspectorDock
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Rollback" })
+                    .First;
+                await rollbackBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await rollbackBtn.ClickAsync();
+
+                await page.Locator("#toast-container")
+                    .Filter(new LocatorFilterOptions { HasText = "Restored SafeMod to v1.2.0." })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                await depsTab.ClickAsync();
+                await inspectorDock
+                    .Locator("text='No new dependencies introduced by pending updates.'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.True(await updaterTab.IsDisabledAsync());
+
+                Assert.Empty(externalRequests);
+                Assert.Empty(pageErrors);
+                await browser.CloseAsync();
+            }
+            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
+            {
+                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
+                return;
+            }
+            finally
+            {
+                cts.Cancel();
+                try
+                {
+                    await runTask;
+                }
+                catch (TaskCanceledException) { }
+                catch (OperationCanceledException) { }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    private sealed class Wave3FakeBackupService(string sptRoot) : IModBackupService
+    {
+        private readonly List<ModBackupEntry> _entries =
+        [
+            new ModBackupEntry(
+                Path.Combine(sptRoot, "backups", "SafeMod-1.2.0.zip"),
+                101,
+                "SafeMod",
+                "1.2.0",
+                DateTimeOffset.UtcNow,
+                ["user/mods/SafeMod/package.json"],
+                SptPath: sptRoot
+            ),
+        ];
+
+        public Task<OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
+            Mod mod,
+            string sptPath,
+            IReadOnlyList<string> relativePaths,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<OneOf<ModBackupEntry, BackupRestoreError>>(_entries[0]);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<IReadOnlyList<ModBackupEntry>>(_entries);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName,
+            string? sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<IReadOnlyList<ModBackupEntry>>(_entries);
+        }
+
+        public Task<OneOf<Success, BackupRestoreError>> RestoreBackupAsync(
+            ModBackupEntry backup,
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<OneOf<Success, BackupRestoreError>>(new Success());
+        }
+
+        public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
+        {
+            return ["user/mods/SafeMod/package.json"];
         }
     }
 }

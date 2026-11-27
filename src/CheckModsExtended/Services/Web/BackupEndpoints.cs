@@ -36,10 +36,14 @@ public static class BackupEndpoints
         [FromServices] IModBackupService backupService,
         [FromServices] IInitializationService? initService = null,
         [FromServices] CommandLineArgs? cmdArgs = null,
+        [FromServices] IPendingScanState? pendingScanState = null,
         CancellationToken token = default
     )
     {
-        var sptPath = initService != null && cmdArgs != null ? initService.ResolveSptPath(cmdArgs.Args) : null;
+        var sptPath =
+            initService != null
+                ? initService.ResolveSptPath(WebEndpoints.ResolveActiveArgs(cmdArgs, pendingScanState))
+                : null;
         var backups = await backupService.GetBackupsAsync(mod, sptPath, token);
         return Results.Ok(new BackupsResponse(backups));
     }
@@ -53,6 +57,8 @@ public static class BackupEndpoints
         [FromServices] IScanCacheService? cacheService = null,
         [FromServices] ISptInstallationService? sptInstall = null,
         [FromServices] ICompatibilityValidationService? compatibilityService = null,
+        [FromServices] IUpdateOrchestrationService? updateOrchestrationService = null,
+        [FromServices] IModDependencyService? dependencyService = null,
         CancellationToken token = default
     )
     {
@@ -67,7 +73,7 @@ public static class BackupEndpoints
         await WebEndpoints.WorkspaceLock.WaitAsync(token);
         try
         {
-            var sptPath = initService.ResolveSptPath(cmdArgs.Args);
+            var sptPath = initService.ResolveSptPath(WebEndpoints.ResolveActiveArgs(cmdArgs, pendingScanState));
             if (string.IsNullOrWhiteSpace(sptPath))
             {
                 return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));
@@ -113,6 +119,7 @@ public static class BackupEndpoints
                 return Results.BadRequest(new ErrorResponse(err.Message));
             }
 
+            Mod? restoredMod = null;
             if (pendingScanState != null)
             {
                 await WebEndpoints.EnsurePendingStateHydratedAsync(
@@ -141,11 +148,7 @@ public static class BackupEndpoints
                 if (match != null)
                 {
                     UpdateStatus nextStatus;
-                    if (!string.IsNullOrWhiteSpace(match.Update.BlockReason))
-                    {
-                        nextStatus = UpdateStatus.UpdateBlocked;
-                    }
-                    else if (string.IsNullOrWhiteSpace(match.Update.LatestVersion))
+                    if (string.IsNullOrWhiteSpace(match.Update.LatestVersion))
                     {
                         nextStatus = UpdateStatus.Unknown;
                     }
@@ -156,6 +159,10 @@ public static class BackupEndpoints
                     else if (SemVer.CompareVersions(targetBackup.Version, match.Update.LatestVersion) > 0)
                     {
                         nextStatus = UpdateStatus.NewerInstalled;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(match.Update.BlockReason))
+                    {
+                        nextStatus = UpdateStatus.UpdateBlocked;
                     }
                     else
                     {
@@ -170,10 +177,18 @@ public static class BackupEndpoints
                             UpdateStatus = nextStatus,
                             IsLocalSptIncompatible = false,
                             IncompatibilityReason = null,
+                            UpdateSuppressed = false,
+                            UpdateSuppressedSource = null,
+                            UpdateDependencyChanges = null,
                         },
                     };
 
                     var sptVer = pendingScanState.SptVersion;
+                    if (sptVer == null && sptInstall != null)
+                    {
+                        sptVer = await sptInstall.GetAndValidateSptVersionAsync(sptPath, token);
+                    }
+
                     if (compatibilityService != null && sptVer != null)
                     {
                         var (checkedMods, _) = compatibilityService.CheckModVersionCompatibility([updatedMod], sptVer);
@@ -183,18 +198,70 @@ public static class BackupEndpoints
                         }
                     }
 
+                    if (updateOrchestrationService != null)
+                    {
+                        var afterIgnores = await updateOrchestrationService.ApplyIgnoredUpdatesAsync(
+                            [updatedMod],
+                            token
+                        );
+                        if (afterIgnores.Count > 0)
+                        {
+                            updatedMod = afterIgnores[0];
+                        }
+                    }
+
                     pendingScanState.UpdateMod(updatedMod);
+
+                    if (dependencyService != null && sptVer != null)
+                    {
+                        var installedGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var existing in pendingScanState.Mods)
+                        {
+                            if (!string.IsNullOrWhiteSpace(existing.Local.Guid))
+                            {
+                                installedGuids.Add(existing.Local.Guid);
+                            }
+
+                            foreach (var alt in existing.Local.AlternateGuids)
+                            {
+                                if (!string.IsNullOrWhiteSpace(alt))
+                                {
+                                    installedGuids.Add(alt);
+                                }
+                            }
+                        }
+
+                        var (analyzedMods, _) = await dependencyService.AnalyzeDependenciesAsync(
+                            pendingScanState.Mods,
+                            installedGuids,
+                            progress: null,
+                            sptVersion: sptVer,
+                            cancellationToken: token
+                        );
+
+                        foreach (var analyzed in analyzedMods)
+                        {
+                            pendingScanState.UpdateMod(analyzed);
+                        }
+
+                        updatedMod = FindMatchingMod(pendingScanState.Mods, updatedMod) ?? updatedMod;
+                    }
+
+                    restoredMod = updatedMod;
                 }
             }
 
             await WebEndpoints.SavePendingStateToCacheAsync(pendingScanState, cacheService, cmdArgs, sptPath, token);
+
+            var updatedModDto = restoredMod?.ToDto(pendingScanState?.PendingConfirmations);
 
             return Results.Ok(
                 new RestoreBackupResponse(
                     targetBackup.ModName,
                     targetBackup.Version,
                     targetBackup.BackupZipPath,
-                    $"Restored {targetBackup.ModName} to v{targetBackup.Version}."
+                    $"Restored {targetBackup.ModName} to v{targetBackup.Version}.",
+                    updatedModDto
                 )
             );
         }
@@ -202,6 +269,35 @@ public static class BackupEndpoints
         {
             WebEndpoints.WorkspaceLock.Release();
         }
+    }
+
+    private static Mod? FindMatchingMod(IReadOnlyList<Mod> mods, Mod target)
+    {
+        if (!string.IsNullOrWhiteSpace(target.Local.FilePath))
+        {
+            var byPath = mods.FirstOrDefault(m =>
+                string.Equals(m.Local.Guid, target.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(m.Local.FilePath, target.Local.FilePath, StringComparison.OrdinalIgnoreCase)
+            );
+            if (byPath != null)
+            {
+                return byPath;
+            }
+        }
+
+        var byIdentity = mods.FirstOrDefault(m =>
+            string.Equals(m.Local.Guid, target.Local.Guid, StringComparison.OrdinalIgnoreCase)
+            && m.Local.IsServerMod == target.Local.IsServerMod
+            && string.Equals(m.Local.LocalName, target.Local.LocalName, StringComparison.OrdinalIgnoreCase)
+        );
+        if (byIdentity != null)
+        {
+            return byIdentity;
+        }
+
+        return mods.FirstOrDefault(m =>
+            string.Equals(m.Local.Guid, target.Local.Guid, StringComparison.OrdinalIgnoreCase)
+        );
     }
 
     private static async Task<IResult> CreateBackupsAsync(
@@ -218,7 +314,7 @@ public static class BackupEndpoints
         await WebEndpoints.WorkspaceLock.WaitAsync(token);
         try
         {
-            var sptPath = initService.ResolveSptPath(cmdArgs.Args);
+            var sptPath = initService.ResolveSptPath(WebEndpoints.ResolveActiveArgs(cmdArgs, pendingScanState));
             if (string.IsNullOrWhiteSpace(sptPath))
             {
                 return Results.BadRequest(new ErrorResponse("SPT installation path could not be resolved."));

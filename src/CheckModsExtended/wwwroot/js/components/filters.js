@@ -3,6 +3,8 @@
  * Manages search, status/type/scope filtering, multi-column sorting, batch selection, and count summaries.
  */
 
+import { compareSemVer } from '../utils.js';
+
 export const filterMethods = {
     updateFilteredMods() {
         if (this.filters.status === 'unknown' && this.mods.length > 0 && this.unknownMods.length === 0) {
@@ -33,8 +35,8 @@ export const filterMethods = {
                 const hasSptUpdate = mod.status === 'Incompatible' && !isBlocked && Boolean(mod.compatibleVersion && mod.downloadUrl);
                 if (this.filters.status === 'ok') return mod.status === 'UpToDate' || mod.status === 'NewerInstalled';
                 if (this.filters.status === 'attention') return mod.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
-                if (this.filters.status === 'unknown') return !mod.needsConfirmation && ['Unknown', 'NoVersionsFound', 'Error'].includes(mod.status);
-                if (this.filters.status === 'updates' || this.filters.status === 'update') return mod.status === 'UpdateAvailable' || hasSptUpdate;
+                if (this.filters.status === 'unknown') return !mod.needsConfirmation && ['Unknown', 'NoVersionsFound'].includes(mod.status);
+                if (this.filters.status === 'updates' || this.filters.status === 'update') return this.canUpdateMod(mod);
                 if (this.filters.status === 'blocked') return mod.status === 'UpdateBlocked';
                 if (this.filters.status === 'incompatible') return mod.status === 'Incompatible' && !hasSptUpdate;
                 if (this.filters.status === 'confirm' || this.filters.status === 'needs-confirmation') return Boolean(mod.needsConfirmation);
@@ -54,8 +56,8 @@ export const filterMethods = {
         res.sort((a, b) => {
             let valA, valB;
             if (this.sort.column === 'name') {
-                valA = (a.name || '').toLowerCase();
-                valB = (b.name || '').toLowerCase();
+                valA = (a.name || a.localName || '').toLowerCase();
+                valB = (b.name || b.localName || '').toLowerCase();
             } else if (this.sort.column === 'status') {
                 if (a.isIgnored && !b.isIgnored) return this.sort.direction === 'asc' ? 1 : -1;
                 if (!a.isIgnored && b.isIgnored) return this.sort.direction === 'asc' ? -1 : 1;
@@ -65,35 +67,28 @@ export const filterMethods = {
                     'NeedsConfirmation': 2,
                     'UpdateBlocked': 3,
                     'Incompatible': 4,
-                    'Error': 5,
-                    'NoVersionsFound': 6,
-                    'NewerInstalled': 7,
-                    'UpToDate': 8,
-                    'Unknown': 9
+                    'NoVersionsFound': 5,
+                    'NewerInstalled': 6,
+                    'UpToDate': 7,
+                    'Unknown': 8
                 };
                 const getOrder = (m) => {
                     if (m.needsConfirmation) return order['NeedsConfirmation'];
                     const isBlocked = Boolean(m.blockReason || (m.blockingMods && m.blockingMods.length > 0));
                     if (m.status === 'Incompatible' && !isBlocked && m.compatibleVersion && m.downloadUrl) return order['SptUpdate'];
-                    return order[m.status] !== undefined ? order[m.status] : 10;
+                    return order[m.status] !== undefined ? order[m.status] : 9;
                 };
                 valA = getOrder(a);
                 valB = getOrder(b);
             } else if (this.sort.column === 'version') {
-                const parseVer = v => (v || '').split('-')[0].split('+')[0].split('.').map(n => parseInt(n, 10) || 0);
                 const verA = a.latestVersion && a.latestVersion !== 'Unknown' ? a.latestVersion : a.localVersion;
                 const verB = b.latestVersion && b.latestVersion !== 'Unknown' ? b.latestVersion : b.localVersion;
-                const pA = parseVer(verA);
-                const pB = parseVer(verB);
-                const len = Math.max(pA.length, pB.length);
-                let cmp = 0;
-                for (let i = 0; i < len; i++) {
-                    const nA = pA[i] || 0;
-                    const nB = pB[i] || 0;
-                    if (nA > nB) { cmp = 1; break; }
-                    if (nA < nB) { cmp = -1; break; }
+                const cmp = compareSemVer(verA, verB);
+                if (cmp !== 0) {
+                    return this.sort.direction === 'asc' ? cmp : -cmp;
                 }
-                return this.sort.direction === 'asc' ? cmp : -cmp;
+                valA = 0;
+                valB = 0;
             } else if (this.sort.column === 'type') {
                 if (this.sort.direction === 'asc' || this.sort.direction === 'paired') {
                     valA = a.isPaired ? 2 : (a.isServerMod ? 1 : 0);
@@ -110,8 +105,8 @@ export const filterMethods = {
             if (valA < valB) return this.sort.direction === 'asc' ? -1 : 1;
             if (valA > valB) return this.sort.direction === 'asc' ? 1 : -1;
 
-            const nameA = (a.name || '').toLowerCase();
-            const nameB = (b.name || '').toLowerCase();
+            const nameA = (a.name || a.localName || '').toLowerCase();
+            const nameB = (b.name || b.localName || '').toLowerCase();
             if (nameA < nameB) return -1;
             if (nameA > nameB) return 1;
             return 0;
@@ -130,7 +125,6 @@ export const filterMethods = {
     setFilter(status) {
         this.filters.status = status;
         localStorage.setItem('cme-filter-status', status);
-        this.ui.selectedIds.clear();
         this.selectedModIds = [];
     },
 
@@ -176,7 +170,6 @@ export const filterMethods = {
     },
 
     clearSelection() {
-        this.ui.selectedIds.clear();
         this.selectedModIds = [];
     },
 
@@ -190,10 +183,8 @@ export const filterMethods = {
         }
 
         if (this.selectedModIds.includes(key)) {
-            this.ui.selectedIds.delete(key);
             this.selectedModIds = this.selectedModIds.filter(id => id !== key);
         } else {
-            this.ui.selectedIds.add(key);
             this.selectedModIds = [...this.selectedModIds, key];
         }
     },
@@ -201,14 +192,11 @@ export const filterMethods = {
     toggleSelectAll() {
         if (this.isAllSelected) {
             const filteredKeys = new Set(this.filteredMods.map(m => this.getModKey(m)));
-            filteredKeys.forEach(k => this.ui.selectedIds.delete(k));
             this.selectedModIds = this.selectedModIds.filter(id => !filteredKeys.has(id));
         } else {
             const next = new Set(this.selectedModIds);
             this.filteredMods.forEach(m => {
-                const key = this.getModKey(m);
-                this.ui.selectedIds.add(key);
-                next.add(key);
+                next.add(this.getModKey(m));
             });
             this.selectedModIds = Array.from(next);
         }
@@ -243,10 +231,11 @@ export const filterMethods = {
     },
 
     get updatesAvailable() {
-        return this.activeMods.filter(m => {
-            const isBlocked = Boolean(m.blockReason || (m.blockingMods && m.blockingMods.length > 0));
-            return m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && !isBlocked && Boolean(m.compatibleVersion && m.downloadUrl));
-        });
+        return this.activeMods.filter(m => this.canUpdateMod(m));
+    },
+
+    get safeUpdates() {
+        return this.activeMods.filter(m => this.canUpdateMod(m) && !m.hasWarnings && !m.needsConfirmation);
     },
 
     get updatesBlocked() {
@@ -265,7 +254,7 @@ export const filterMethods = {
     },
 
     get unknownMods() {
-        return this.activeMods.filter(m => !m.needsConfirmation && ['Unknown', 'NoVersionsFound', 'Error'].includes(m.status));
+        return this.activeMods.filter(m => !m.needsConfirmation && ['Unknown', 'NoVersionsFound'].includes(m.status));
     },
 
     get attentionMods() {
@@ -310,6 +299,7 @@ export const filterMethods = {
             upToDate: this.upToDateMods.length,
             attention: this.attentionMods.length,
             updatesAvailable: this.updatesAvailable.length,
+            safeUpdates: this.safeUpdates.length,
             updatesBlocked: this.updatesBlocked.length,
             incompatible: this.incompatibleMods.length,
             unknown: this.unknownMods.length,

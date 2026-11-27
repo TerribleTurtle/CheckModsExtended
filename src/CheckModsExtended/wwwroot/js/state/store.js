@@ -27,7 +27,6 @@ export function createInitialState() {
             showMisplacedDetails: false,
             keyboardFocusedKey: null,
             localScanController: null,
-            selectedIds: new Set(),
             lastFocus: null,
             showIgnoreModal: false,
             showSettingsModal: false,
@@ -94,6 +93,8 @@ export function createInitialState() {
         selectedMod: null,
         confirmTarget: null,
         loaderProgress: 0,
+        loaderPhase: 0,
+        loaderRunId: 0,
         loaderText: '> Initiating workspace scan…',
         loaderEventSource: null,
         filteredMods: []

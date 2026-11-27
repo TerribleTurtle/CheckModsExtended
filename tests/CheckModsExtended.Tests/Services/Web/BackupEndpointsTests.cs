@@ -867,6 +867,9 @@ public sealed class BackupEndpointsTests
             null
         );
         var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [semverBackup, unmatchedBackup] };
+        var fakeIgnoredStore = new FakeIgnoredUpdateStore();
+        var fakeDepService = new FakeModDependencyService();
+        var fakeUpdateClient = new FakeModUpdateClient();
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -879,6 +882,9 @@ public sealed class BackupEndpointsTests
                 services.AddSingleton<IScanCacheService>(cacheService);
                 services.AddSingleton<IInitializationService>(initService);
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IIgnoredUpdateStore>(fakeIgnoredStore);
+                services.AddSingleton<IModDependencyService>(fakeDepService);
+                services.AddSingleton<IModUpdateClient>(fakeUpdateClient);
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -1050,6 +1056,9 @@ public sealed class BackupEndpointsTests
         );
         var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
         var sptInstall = new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 1, 0) };
+        var fakeIgnoredStore = new FakeIgnoredUpdateStore();
+        var fakeDepService = new FakeModDependencyService();
+        var fakeUpdateClient = new FakeModUpdateClient();
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -1063,6 +1072,9 @@ public sealed class BackupEndpointsTests
                 services.AddSingleton<IScanCacheService>(cacheService);
                 services.AddSingleton<IInitializationService>(initService);
                 services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IIgnoredUpdateStore>(fakeIgnoredStore);
+                services.AddSingleton<IModDependencyService>(fakeDepService);
+                services.AddSingleton<IModUpdateClient>(fakeUpdateClient);
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -1079,6 +1091,14 @@ public sealed class BackupEndpointsTests
             );
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
+            var payload = await response.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupResponse
+            );
+            Assert.NotNull(payload);
+            Assert.NotNull(payload.UpdatedMod);
+            Assert.Equal("1.0.0", payload.UpdatedMod!.LocalVersion);
+            Assert.Equal("UpdateAvailable", payload.UpdatedMod.Status);
+
             var mod = Assert.Single(pendingState.Mods);
             Assert.Equal("1.0.0", mod.Local.LocalVersion);
             Assert.False(mod.Update.IsLocalSptIncompatible);
@@ -1094,6 +1114,158 @@ public sealed class BackupEndpointsTests
                 await runTask;
             }
             catch (OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Restore_backup_resets_stale_ignore_and_dependencies_reevaluates_and_returns_updated_mod()
+    {
+        var sptPath = @"C:\SPT_RollbackSync";
+        var backupToV1 = CreateBackupEntry("RollbackMod", "1.0.0", @"C:\backups\RollbackMod-1.0.0.zip", 777);
+        var backupToV15 = CreateBackupEntry("RollbackMod", "1.5.0", @"C:\backups\RollbackMod-1.5.0.zip", 777);
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backupToV1, backupToV15] };
+
+        var mod = CreateTestMod("RollbackMod", apiModId: 777, guid: "com.test.rollback", localVersion: "2.0.0") with
+        {
+            Status = ModStatus.Verified,
+            Update = new ModUpdateState
+            {
+                LatestVersion = "2.0.0",
+                UpdateStatus = UpdateStatus.UpToDate,
+                UpdateSuppressed = true,
+                UpdateSuppressedSource = IgnoreSource.User,
+                UpdateDependencyChanges = new UpdateDependencyDelta(
+                    [
+                        new DependencyChange
+                        {
+                            ModId = 888,
+                            Slug = "stale-dep",
+                            Guid = "com.test.stale",
+                            Name = "StaleDep",
+                            RecommendedVersion = "1.0.0",
+                            InstallState = DependencyInstallState.NotInstalled,
+                        },
+                    ],
+                    []
+                ),
+            },
+        };
+
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod], [], new SemanticVersioning.Version(4, 0, 0));
+        var cacheService = new FakeScanCacheService();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var fakeIgnoredStore = new FakeIgnoredUpdateStore
+        {
+            Store = [new IgnoredUpdate(777, "1.0.0", "2.0.0", Source: IgnoreSource.Remote)],
+        };
+        var freshDelta = new UpdateDependencyDelta(
+            [
+                new DependencyChange
+                {
+                    ModId = 999,
+                    Slug = "fresh-dep",
+                    Guid = "com.test.fresh",
+                    Name = "FreshDep",
+                    RecommendedVersion = "2.0.0",
+                    InstallState = DependencyInstallState.NotInstalled,
+                },
+            ],
+            []
+        );
+        var customDepService = new DeltaInjectingDependencyService(
+            targetModId: 777,
+            deltaWhenNotSuppressed: freshDelta
+        );
+        var fakeUpdateClient = new FakeModUpdateClient();
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [sptPath],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IIgnoredUpdateStore>(fakeIgnoredStore);
+                services.AddSingleton<IModDependencyService>(customDepService);
+                services.AddSingleton<IModUpdateClient>(fakeUpdateClient);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            // 1. Restore to 1.0.0 (matches Community ignore -> re-suppressed as Community, stale dependency cleared)
+            var resp1 = await client.PostAsJsonAsync(
+                $"{url}/api/backups/restore",
+                new RestoreBackupRequest(BackupZipPath: backupToV1.BackupZipPath),
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, resp1.StatusCode);
+            var body1 = await resp1.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupResponse
+            );
+            Assert.NotNull(body1?.UpdatedMod);
+            Assert.Equal("1.0.0", body1!.UpdatedMod!.LocalVersion);
+            Assert.True(body1.UpdatedMod.IsIgnored);
+            Assert.Equal("Remote", body1.UpdatedMod.IgnoreSource);
+            Assert.Null(body1.UpdatedMod.AddedDependencies);
+
+            // 2. Restore to 1.5.0 (no matching ignore -> unsuppressed, fresh dependency delta populated)
+            var resp2 = await client.PostAsJsonAsync(
+                $"{url}/api/backups/restore",
+                new RestoreBackupRequest(BackupZipPath: backupToV15.BackupZipPath),
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, resp2.StatusCode);
+            var body2 = await resp2.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupResponse
+            );
+            Assert.NotNull(body2?.UpdatedMod);
+            Assert.Equal("1.5.0", body2!.UpdatedMod!.LocalVersion);
+            Assert.False(body2.UpdatedMod.IsIgnored);
+            Assert.Null(body2.UpdatedMod.IgnoreSource);
+            var addedDep = Assert.Single(body2.UpdatedMod.AddedDependencies!);
+            Assert.Equal("FreshDep", addedDep.Name);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    private sealed class DeltaInjectingDependencyService(int targetModId, UpdateDependencyDelta deltaWhenNotSuppressed)
+        : IModDependencyService
+    {
+        public Task<(IReadOnlyList<Mod> UpdatedMods, DependencyAnalysisResult Result)> AnalyzeDependenciesAsync(
+            IEnumerable<Mod> mods,
+            ISet<string> installedModGuids,
+            IProgress<int>? progress = null,
+            SemanticVersioning.Version? sptVersion = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var updated = mods.Select(m =>
+                    m.Api.ApiModId == targetModId && !m.Update.UpdateSuppressed
+                        ? m.WithUpdateDependencyChanges(deltaWhenNotSuppressed)
+                        : m
+                )
+                .ToList();
+            return Task.FromResult<(IReadOnlyList<Mod>, DependencyAnalysisResult)>(
+                (updated, new DependencyAnalysisResult())
+            );
         }
     }
 

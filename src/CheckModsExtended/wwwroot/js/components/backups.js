@@ -45,7 +45,7 @@ export const backupsMethods = {
         return this.backups.items.filter(item => {
             const modId = String(item.apiModId || item.ApiModId || item.modId || item.ModId || '').toLowerCase();
             const modName = (item.modName || item.ModName || '').toLowerCase();
-            const archive = (item.archivePath || item.ArchivePath || item.backupZipPath || '').toLowerCase();
+            const archive = (item.backupZipPath || item.BackupZipPath || '').toLowerCase();
             return (modId && modId === term) || (modName && modName.includes(term)) || (archive && archive.includes(term));
         });
     },
@@ -56,7 +56,7 @@ export const backupsMethods = {
             req = { backupZipPath: payload };
         } else if (payload && typeof payload === 'object') {
             req = {
-                backupZipPath: payload.backupZipPath || payload.archivePath || payload.ArchivePath || null,
+                backupZipPath: payload.backupZipPath || payload.BackupZipPath || null,
                 modIdOrName: payload.modIdOrName || payload.modName || payload.ModName || (payload.modId ? String(payload.modId) : null)
             };
         } else {
@@ -67,27 +67,71 @@ export const backupsMethods = {
         this.backups.restoring = true;
         try {
             const res = await ApiService.restoreBackup(req);
+            const updatedDto = res.updatedMod || res.UpdatedMod || null;
             const restoredVer = res.restoredVersion || res.RestoredVersion;
             const restoredModName = res.modName || res.ModName || req.modIdOrName;
-            if (restoredVer && restoredModName) {
+
+            if (updatedDto) {
+                const matchIdx = this.mods.findIndex(m =>
+                    (updatedDto.localGuid && m.localGuid && m.localGuid.toLowerCase() === updatedDto.localGuid.toLowerCase()) ||
+                    (updatedDto.id && m.id === updatedDto.id) ||
+                    m.name === updatedDto.name ||
+                    m.localName === updatedDto.localName
+                );
+                if (matchIdx >= 0) {
+                    const prevMod = this.mods[matchIdx];
+                    this.mods.splice(matchIdx, 1, updatedDto);
+                    if (
+                        this.selectedMod &&
+                        (this.selectedMod === prevMod ||
+                            this.getModKey(this.selectedMod) === this.getModKey(prevMod) ||
+                            this.getModKey(this.selectedMod) === this.getModKey(updatedDto))
+                    ) {
+                        this.selectedMod = updatedDto;
+                        if (typeof this.ensureValidInspectorTab === 'function') {
+                            this.ensureValidInspectorTab();
+                        }
+                    }
+                }
+                if (typeof this.updateFilteredMods === 'function') {
+                    this.updateFilteredMods();
+                }
+            } else if (restoredVer && restoredModName) {
                 const mod = this.mods.find(m =>
                     m.name === restoredModName || m.localName === restoredModName
                 );
                 if (mod) {
                     mod.localVersion = restoredVer;
                     mod.incompatibilityReason = null;
-                    if (mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0)) {
-                        mod.status = 'UpdateBlocked';
-                    } else if (!mod.latestVersion || mod.latestVersion === 'Unknown') {
+                    mod.isIgnored = false;
+                    mod.ignoreSource = null;
+                    mod.addedDependencies = null;
+                    mod.removedDependencies = null;
+                    if (!mod.latestVersion || mod.latestVersion === 'Unknown') {
                         mod.status = 'Unknown';
                     } else {
                         const cmp = compareSemVer(mod.localVersion, mod.latestVersion);
-                        mod.status = cmp === 0 ? 'UpToDate' : (cmp > 0 ? 'NewerInstalled' : 'UpdateAvailable');
+                        if (cmp === 0) {
+                            mod.status = 'UpToDate';
+                        } else if (cmp > 0) {
+                            mod.status = 'NewerInstalled';
+                        } else {
+                            mod.status = (mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0))
+                                ? 'UpdateBlocked'
+                                : 'UpdateAvailable';
+                        }
                     }
                     if (this.selectedMod && this.selectedMod !== mod && this.getModKey(this.selectedMod) === this.getModKey(mod)) {
                         this.selectedMod.localVersion = mod.localVersion;
                         this.selectedMod.status = mod.status;
                         this.selectedMod.incompatibilityReason = null;
+                        this.selectedMod.isIgnored = false;
+                        this.selectedMod.ignoreSource = null;
+                        this.selectedMod.addedDependencies = null;
+                        this.selectedMod.removedDependencies = null;
+                    }
+                    if (typeof this.ensureValidInspectorTab === 'function') {
+                        this.ensureValidInspectorTab();
                     }
                 }
                 if (typeof this.updateFilteredMods === 'function') {

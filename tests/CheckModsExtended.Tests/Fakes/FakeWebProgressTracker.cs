@@ -70,6 +70,32 @@ public sealed class FakeWebProgressTracker : IWebProgressTracker
     /// </summary>
     public int ReportRateLimitCallCount { get; private set; }
 
+    /// <summary>
+    /// Gets the current run identifier.
+    /// </summary>
+    public long CurrentRunId { get; private set; }
+
+    /// <summary>
+    /// Gets the number of times a new run was started.
+    /// </summary>
+    public int StartNewRunCallCount { get; private set; }
+
+    /// <inheritdoc />
+    public long StartNewRun(string phase, string text)
+    {
+        CurrentRunId++;
+        StartNewRunCallCount++;
+        LastReportedPhase = phase;
+        LastReportedStatus = text;
+        LastReportedProgress = 0;
+        LastReportedCurrent = null;
+        LastReportedTotal = null;
+        LastReportedActiveItem = null;
+        LastReportedIsRateLimited = false;
+        LastReportedRateLimitRetrySeconds = null;
+        return CurrentRunId;
+    }
+
     /// <inheritdoc />
     public void ReportStatus(string text)
     {

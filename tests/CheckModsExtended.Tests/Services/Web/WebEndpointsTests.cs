@@ -635,6 +635,7 @@ public class WebEndpointsTests
     [Fact]
     public async Task Request_WithLoopbackOrigin_ReturnsOk()
     {
+        var updateCheck = new FakeUpdateCheckService();
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
         var runTask = WebManagerHost.RunAsync(
@@ -642,6 +643,7 @@ public class WebEndpointsTests
             cts.Token,
             services =>
             {
+                services.AddSingleton<IUpdateCheckService>(updateCheck);
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -1489,6 +1491,213 @@ public class WebEndpointsTests
 
         Assert.Equal("1.0.0", state.Mods[0].Local.LocalVersion);
         Assert.Equal("2.0.0", state.Mods[1].Local.LocalVersion);
+    }
+
+    [Fact]
+    public async Task Get_status_checks_for_app_update_even_when_spt_version_is_null()
+    {
+        var sptInstall = new FakeSptInstallationService { ValidatedVersion = null };
+        var updateCheck = new FakeUpdateCheckService
+        {
+            ResultToReturn = new CheckModsExtendedUpdateResult(
+                CheckModsExtendedUpdateStatus.UpdateAvailable,
+                "1.0.0",
+                "9.9.9",
+                "https://github.com/example/release"
+            ),
+        };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IUpdateCheckService>(updateCheck);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+            var response = await client.GetAsync($"{url}/api/status");
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var status = await response.Content.ReadFromJsonAsync(
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.StatusResponse
+            );
+            Assert.NotNull(status);
+            Assert.Null(status.SptVersion);
+            Assert.True(status.AppUpdateAvailable);
+            Assert.Equal("9.9.9", status.LatestAppVersion);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Get_cache_and_get_confirmed_matches_serialize_under_workspace_lock()
+    {
+        var scanStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseScan = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockingOrchestrator = new BlockingUpdateWorkflowOrchestrator(scanStarted, releaseScan);
+        var cacheService = new FakeScanCacheService();
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(
+                System.DateTimeOffset.UtcNow,
+                null,
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 101,
+                            Name: "ModA",
+                            LocalName: "ModA",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "1.0.0",
+                            Status: "UpToDate",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            LocalGuid: "guid.a"
+                        ),
+                    ],
+                    null,
+                    "4.0.0"
+                )
+            )
+        );
+        var confirmedStore = new FakeConfirmedMatchStore();
+        confirmedStore.Matches["guid.a"] = 101;
+        var pendingState = new PendingScanState();
+        var progressTracker = new FakeWebProgressTracker();
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IUpdateWorkflowOrchestrator>(blockingOrchestrator);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IWebProgressTracker>(progressTracker);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var scanTask = client.PostAsync($"{url}/api/scan", new StringContent(""));
+            await scanStarted.Task.WaitAsync(System.TimeSpan.FromSeconds(5));
+
+            var cacheTask = client.GetAsync($"{url}/api/cache");
+            var confirmedTask = client.GetAsync($"{url}/api/confirmed-matches");
+
+            await Task.Delay(80);
+            Assert.False(cacheTask.IsCompleted);
+            Assert.False(confirmedTask.IsCompleted);
+
+            releaseScan.SetResult(true);
+
+            var scanResp = await scanTask;
+            var cacheResp = await cacheTask;
+            var confirmedResp = await confirmedTask;
+            Assert.Equal(HttpStatusCode.OK, scanResp.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, cacheResp.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, confirmedResp.StatusCode);
+            Assert.Equal(1, progressTracker.StartNewRunCallCount);
+            Assert.Equal(WebScanPhase.Validating, progressTracker.LastReportedPhase);
+        }
+        finally
+        {
+            releaseScan.TrySetResult(true);
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Post_system_open_allows_custom_named_split_client_bepinex_root()
+    {
+        var gameRoot = Path.Combine(Path.GetTempPath(), "cme_open_split_" + System.Guid.NewGuid().ToString("N"));
+        var customServerRoot = Path.Combine(gameRoot, "CustomServer");
+        var clientPluginsModDir = Path.Combine(gameRoot, "BepInEx", "plugins", "ClientMod");
+        Directory.CreateDirectory(customServerRoot);
+        Directory.CreateDirectory(clientPluginsModDir);
+
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = customServerRoot };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/system/open",
+                new OpenSystemRequest(clientPluginsModDir)
+            );
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (System.OperationCanceledException) { }
+            if (Directory.Exists(gameRoot))
+            {
+                Directory.Delete(gameRoot, true);
+            }
+        }
+    }
+
+    private sealed class BlockingUpdateWorkflowOrchestrator(
+        TaskCompletionSource<bool> started,
+        TaskCompletionSource<bool> release
+    ) : IUpdateWorkflowOrchestrator
+    {
+        public async Task<UpdateWorkflowContext> RunPipelineAsync(
+            string[] args,
+            CancellationToken cancellationToken = default
+        )
+        {
+            started.TrySetResult(true);
+            await release.Task.WaitAsync(cancellationToken);
+            return new UpdateWorkflowContext { Args = args, Mods = [] };
+        }
     }
 
     private sealed class LocalRichScannerFake(List<Mod> serverMods, MisplacedModReport misplacedReport)

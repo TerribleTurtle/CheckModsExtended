@@ -1,21 +1,13 @@
 using System.Threading;
 using System.Threading.Tasks;
-using CheckModsExtended.Models;
 
 namespace CheckModsExtended.Services.Interfaces;
 
 /// <summary>
-/// Provides local directory browsing and native OS folder selection dialogs.
+/// Provides native OS folder selection dialogs.
 /// </summary>
 public interface IFolderPickerService
 {
-    /// <summary>
-    /// Lists drives and immediate subdirectories for the specified local directory path.
-    /// </summary>
-    /// <param name="path">The directory path to inspect.</param>
-    /// <returns>A <see cref="DirectoryBrowseResponse"/> containing drives, parent path, and child directories.</returns>
-    DirectoryBrowseResponse BrowseDirectory(string path);
-
     /// <summary>
     /// Whether the current host environment supports opening a native OS folder selection dialog.
     /// </summary>

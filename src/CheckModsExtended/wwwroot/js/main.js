@@ -5,11 +5,79 @@
 import { createInitialState } from './state/store.js';
 import { ApiService } from './services/api.js';
 import { subscribeScanProgress, stopScanProgress } from './services/sse.js';
+import { compareSemVer } from './utils.js';
 import { filterMethods } from './components/filters.js';
 import { inspectorMethods } from './components/inspector.js';
 import { updaterMethods } from './components/updater.js';
 import { backupsMethods } from './components/backups.js';
 import { exporterMethods } from './components/exporter.js';
+
+/**
+ * Normalizes persisted settings JSON, unifying PascalCase and legacy camelCase IgnoredUpdateOptions keys.
+ * @param {Object|null|undefined} loadedSettings
+ * @returns {Object}
+ */
+function normalizeSettings(loadedSettings) {
+    const settings = loadedSettings && typeof loadedSettings === 'object' ? { ...loadedSettings } : {};
+    if (!settings.AppPaths) settings.AppPaths = { AppDataDirectory: '' };
+    if (!settings.LoggingOptions) {
+        settings.LoggingOptions = {
+            EnableFileLogging: true,
+            MinimumLogLevel: 'Information',
+            LogFilePath: 'checkmod.log',
+            MaxFileSizeBytes: 10485760
+        };
+    }
+
+    const legacySectionKeys = Object.keys(settings).filter(
+        k => k.toLowerCase() === 'ignoredupdateoptions' && k !== 'IgnoredUpdateOptions'
+    );
+    const mergedLegacy = {};
+    for (const key of legacySectionKeys) {
+        if (settings[key] && typeof settings[key] === 'object') {
+            Object.assign(mergedLegacy, settings[key]);
+        }
+        delete settings[key];
+    }
+
+    const canonicalRaw = settings.IgnoredUpdateOptions && typeof settings.IgnoredUpdateOptions === 'object'
+        ? settings.IgnoredUpdateOptions
+        : {};
+
+    const canonicalKeyMap = {
+        usecommunitylist: 'UseCommunityList',
+        remoteurl: 'RemoteUrl',
+        remotetimeoutseconds: 'RemoteTimeoutSeconds',
+        filepath: 'FilePath'
+    };
+
+    const mergeOptionsCaseInsensitive = (target, source) => {
+        if (!source || typeof source !== 'object') return;
+        const keys = Object.keys(source);
+        // Apply non-canonical casings first, then exact canonical PascalCase keys so PascalCase wins on duplicates
+        for (const key of keys) {
+            const mapped = canonicalKeyMap[key.toLowerCase()];
+            if (mapped && key !== mapped) {
+                target[mapped] = source[key];
+            } else if (!mapped) {
+                target[key] = source[key];
+            }
+        }
+        for (const key of keys) {
+            const mapped = canonicalKeyMap[key.toLowerCase()];
+            if (mapped && key === mapped) {
+                target[mapped] = source[key];
+            }
+        }
+    };
+
+    const normalizedIgnored = { UseCommunityList: null };
+    mergeOptionsCaseInsensitive(normalizedIgnored, mergedLegacy);
+    mergeOptionsCaseInsensitive(normalizedIgnored, canonicalRaw);
+
+    settings.IgnoredUpdateOptions = normalizedIgnored;
+    return settings;
+}
 
 /**
  * Factory function creating the composed modManager Alpine component.
@@ -54,10 +122,7 @@ export function createModManager() {
             }).finally(async () => {
                 try {
                     const loadedSettings = await ApiService.fetchSettings();
-                    if (!loadedSettings.AppPaths) loadedSettings.AppPaths = { AppDataDirectory: '' };
-                    if (!loadedSettings.LoggingOptions) loadedSettings.LoggingOptions = { EnableFileLogging: true, MinimumLogLevel: 'Information', LogFilePath: 'checkmod.log', MaxFileSizeBytes: 10485760 };
-                    if (!loadedSettings.IgnoredUpdateOptions) loadedSettings.IgnoredUpdateOptions = { UseCommunityList: null };
-                    this.settings = loadedSettings;
+                    this.settings = normalizeSettings(loadedSettings);
                     if (this.settings.IgnoredUpdateOptions.RemoteUrl && this.settings.IgnoredUpdateOptions.UseCommunityList == null) {
                         this.ui.showCommunityListModal = true;
                     }
@@ -147,9 +212,6 @@ export function createModManager() {
             
             this.selectedMod = null;
             this.selectedModIds = [];
-            if (this.ui.selectedIds) {
-                this.ui.selectedIds.clear();
-            }
             this.showToast('Scan started...', 'info');
             this.startLoader();
             try {
@@ -188,16 +250,36 @@ export function createModManager() {
                     if (!prev || (!prev.id && (!prev.status || prev.status === 'Unknown'))) {
                         return diskMod;
                     }
-                    const normVer = v => String(v || '').trim().replace(/^[vV]/, '').replace(/(\.0)+$/, '');
-                    const nextStatus = (diskMod.status === 'Incompatible')
-                        ? 'Incompatible'
-                        : (prev.status === 'UpdateAvailable' && diskMod.localVersion && prev.latestVersion && normVer(diskMod.localVersion) === normVer(prev.latestVersion))
-                            ? 'UpToDate'
-                            : prev.status;
+                    const localVersion = diskMod.localVersion || prev.localVersion;
+                    const versionChanged = Boolean(
+                        diskMod.localVersion &&
+                        prev.localVersion &&
+                        compareSemVer(diskMod.localVersion, prev.localVersion) !== 0
+                    );
+                    let nextStatus = prev.status;
+                    if (diskMod.status === 'Incompatible') {
+                        nextStatus = 'Incompatible';
+                    } else if (
+                        versionChanged &&
+                        prev.latestVersion &&
+                        prev.latestVersion !== 'Unknown' &&
+                        !prev.needsConfirmation
+                    ) {
+                        const cmp = compareSemVer(localVersion, prev.latestVersion);
+                        if (cmp === 0) {
+                            nextStatus = 'UpToDate';
+                        } else if (cmp > 0) {
+                            nextStatus = 'NewerInstalled';
+                        } else {
+                            nextStatus = (prev.blockReason || (prev.blockingMods && prev.blockingMods.length > 0))
+                                ? 'UpdateBlocked'
+                                : 'UpdateAvailable';
+                        }
+                    }
                     return {
                         ...prev,
                         localName: diskMod.localName || prev.localName,
-                        localVersion: diskMod.localVersion || prev.localVersion,
+                        localVersion,
                         localGuid: diskMod.localGuid || prev.localGuid,
                         localDirectory: diskMod.localDirectory || prev.localDirectory,
                         localSptVersion: diskMod.localSptVersion || prev.localSptVersion,
@@ -209,9 +291,13 @@ export function createModManager() {
                         isDuplicate: diskMod.isDuplicate,
                         sourceCodeUrl: diskMod.sourceCodeUrl || prev.sourceCodeUrl,
                         status: nextStatus,
+                        isIgnored: versionChanged ? false : prev.isIgnored,
+                        ignoreSource: versionChanged ? null : prev.ignoreSource,
+                        addedDependencies: versionChanged ? null : prev.addedDependencies,
+                        removedDependencies: versionChanged ? null : prev.removedDependencies,
                         incompatibilityReason: diskMod.status === 'Incompatible'
                             ? (diskMod.incompatibilityReason || prev.incompatibilityReason)
-                            : prev.incompatibilityReason,
+                            : (versionChanged ? null : prev.incompatibilityReason),
                         compatibleVersion: diskMod.status === 'Incompatible'
                             ? (diskMod.compatibleVersion || prev.compatibleVersion)
                             : prev.compatibleVersion
@@ -228,6 +314,9 @@ export function createModManager() {
                             (selName && ((m.localName || m.name || '').toLowerCase() === selName))
                         )
                         || null;
+                    if (typeof this.ensureValidInspectorTab === 'function') {
+                        this.ensureValidInspectorTab();
+                    }
                 }
                 this.meta.lastScan = Date.now();
                 this.showToast(`Local offline scan complete. ${this.mods.length} mods reconciled on disk.`, 'success');
@@ -318,10 +407,7 @@ export function createModManager() {
             this.ui.showSettingsModal = true;
             this.ui.loadingSettings = true;
             try {
-                this.settings = await ApiService.fetchSettings();
-                if (!this.settings.AppPaths) this.settings.AppPaths = { AppDataDirectory: '' };
-                if (!this.settings.LoggingOptions) this.settings.LoggingOptions = { EnableFileLogging: true, MinimumLogLevel: 'Information', LogFilePath: 'checkmod.log', MaxFileSizeBytes: 10485760 };
-                if (!this.settings.IgnoredUpdateOptions) this.settings.IgnoredUpdateOptions = { UseCommunityList: null };
+                this.settings = normalizeSettings(await ApiService.fetchSettings());
                 await this.loadConfirmedMatches();
             } catch (e) {
                 this.showToast(`Error loading settings: ${e.message}`, 'error');
@@ -347,7 +433,7 @@ export function createModManager() {
         async setupCommunityList(useCommunityList, btnEvent) {
             if (btnEvent) btnEvent.target.classList.add('is-loading');
             try {
-                if (!this.settings) this.settings = await ApiService.fetchSettings();
+                if (!this.settings) this.settings = normalizeSettings(await ApiService.fetchSettings());
                 if (!this.settings.IgnoredUpdateOptions) this.settings.IgnoredUpdateOptions = {};
                 this.settings.IgnoredUpdateOptions.UseCommunityList = useCommunityList;
                 await ApiService.saveSettings(this.settings);

@@ -1008,6 +1008,7 @@ public sealed class ModInstallerServiceTests : IDisposable
     {
         public int CreateBackupCallCount { get; private set; }
         public int RestoreBackupCallCount { get; private set; }
+        public bool ShouldFailCreate { get; set; }
 
         public Task<OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
             Mod mod,
@@ -1017,6 +1018,12 @@ public sealed class ModInstallerServiceTests : IDisposable
         )
         {
             CreateBackupCallCount++;
+            if (ShouldFailCreate)
+            {
+                return Task.FromResult<OneOf<ModBackupEntry, BackupRestoreError>>(
+                    new BackupRestoreError(mod.DisplayName, "Simulated backup failure")
+                );
+            }
             var entry = new ModBackupEntry(
                 BackupZipPath: Path.Combine(Path.GetTempPath(), "fake_backup.zip"),
                 ApiModId: mod.Api.ApiModId,
@@ -1405,6 +1412,106 @@ public sealed class ModInstallerServiceTests : IDisposable
         }
 
         Directory.CreateSymbolicLink(linkPath, targetPath);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_FailureReturns_UseCompatibleVersionStringOverLatestVersion()
+    {
+        var baseMod = CreateTestMod("CompatFailMod", localVersion: "1.0.0", latestVersion: "3.0.0") with
+        {
+            Update = new ModUpdateState
+            {
+                LatestVersion = "3.0.0",
+                CompatibleVersionString = "2.1.0",
+                DownloadLink = null,
+                UpdateStatus = UpdateStatus.Incompatible,
+                IsLocalSptIncompatible = true,
+            },
+        };
+
+        var downloader = new FakeModArchiveDownloader();
+        var backupService = new FakeModBackupService(_fileSystem);
+        var scanner = new FakeModScannerService();
+
+        var service = new ModInstallerService(
+            downloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        // 1. Missing download link failure
+        var noLinkResult = await service.InstallModUpdateAsync(baseMod, _sptDir, new ModInstallOptions());
+        Assert.False(noLinkResult.Success);
+        Assert.Equal("2.1.0", noLinkResult.NewVersion);
+
+        // 2. Download failure
+        var modWithLink = baseMod with
+        {
+            Update = baseMod.Update with { DownloadLink = "https://hub.sp-tarkov.com/dl/compat.zip" },
+        };
+        var failingDownloader = new FakeModArchiveDownloader(sourceArchiveToCopy: null);
+        var downloadFailService = new ModInstallerService(
+            failingDownloader,
+            _layoutAnalyzer,
+            backupService,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+        var downloadFailResult = await downloadFailService.InstallModUpdateAsync(
+            modWithLink,
+            _sptDir,
+            new ModInstallOptions()
+        );
+        Assert.False(downloadFailResult.Success);
+        Assert.Equal("2.1.0", downloadFailResult.NewVersion);
+
+        // 3. Backup failure
+        var zipSource = Path.Combine(_testRoot, "compat_fail.zip");
+        CreateZipArchive(
+            zipSource,
+            new Dictionary<string, string> { ["package.json"] = "{\"name\":\"CompatFailMod\",\"version\":\"2.1.0\"}" }
+        );
+        var failingBackup = new FakeModBackupService(_fileSystem) { ShouldFailCreate = true };
+        var backupFailService = new ModInstallerService(
+            new FakeModArchiveDownloader(zipSource),
+            _layoutAnalyzer,
+            failingBackup,
+            scanner,
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+        var backupFailResult = await backupFailService.InstallModUpdateAsync(
+            modWithLink,
+            _sptDir,
+            new ModInstallOptions(CreateBackup: true)
+        );
+        Assert.False(backupFailResult.Success);
+        Assert.Equal("2.1.0", backupFailResult.NewVersion);
+
+        // 4. Verification failure (scanner finds nothing)
+        var verifyFailService = new ModInstallerService(
+            new FakeModArchiveDownloader(zipSource),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+        var verifyFailResult = await verifyFailService.InstallModUpdateAsync(
+            modWithLink,
+            _sptDir,
+            new ModInstallOptions(CreateBackup: false)
+        );
+        Assert.False(verifyFailResult.Success);
+        Assert.Equal("2.1.0", verifyFailResult.NewVersion);
     }
 
     private sealed class SimulatingExtractorProcessRunner(Action<string> populateDestination) : IProcessRunner

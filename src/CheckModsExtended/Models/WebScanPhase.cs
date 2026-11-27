@@ -34,4 +34,7 @@ public static class WebScanPhase
 
     /// <summary>Checking for CheckModsExtended application updates.</summary>
     public const string CheckingAppUpdate = "checking_app_update";
+
+    /// <summary>Planning or installing mod updates.</summary>
+    public const string Updating = "updating";
 }

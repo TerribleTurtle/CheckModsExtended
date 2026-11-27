@@ -452,6 +452,7 @@ public sealed class ConfirmEndpointTests
 
         Assert.NotNull(cacheService.SavedRecord);
         Assert.Equal("3.8.3", cacheService.SavedRecord.Response.SptVersion);
+        Assert.Equal(fallbackVersion, pendingState.SptVersion);
 
         cts.Cancel();
         try

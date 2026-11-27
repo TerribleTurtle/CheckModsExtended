@@ -3,14 +3,25 @@
  * Handles mod inspection, tab navigation, match confirmation, ignore lists, and opening paths/URLs.
  */
 import { ApiService } from '../services/api.js';
+import { compareSemVer } from '../utils.js';
 
 export const inspectorMethods = {
+    ensureValidInspectorTab() {
+        if (this.ui.inspectorTab === 'updater' && (!this.selectedMod || !this.canUpdateMod(this.selectedMod))) {
+            this.ui.inspectorTab = 'overview';
+        }
+    },
+
     selectMod(mod) {
         this.selectedMod = mod;
         this.ui.keyboardFocusedKey = null;
+        this.ensureValidInspectorTab();
     },
 
     setInspectorTab(tab) {
+        if (tab === 'updater' && (!this.selectedMod || !this.canUpdateMod(this.selectedMod))) {
+            return;
+        }
         this.ui.inspectorTab = tab;
         if (tab === 'backups' && typeof this.loadBackups === 'function') {
             this.loadBackups(this.selectedMod);
@@ -58,6 +69,7 @@ export const inspectorMethods = {
                 this.mods.splice(idx, 1, updatedDto);
             }
             this.selectedMod = updatedDto;
+            this.ensureValidInspectorTab();
             this.closeModals();
             this.updateFilteredMods();
             await this.loadConfirmedMatches();
@@ -133,6 +145,7 @@ export const inspectorMethods = {
                 }
                 if (this.selectedMod && this.selectedMod.localGuid && this.selectedMod.localGuid.toLowerCase() === localGuid.toLowerCase()) {
                     this.selectedMod = result;
+                    this.ensureValidInspectorTab();
                 }
                 this.updateFilteredMods();
             }
@@ -194,6 +207,7 @@ export const inspectorMethods = {
             if (this.selectedMod && this.selectedMod.id === id) {
                 this.selectedMod.isIgnored = true;
                 this.selectedMod.ignoreSource = 'User';
+                this.ensureValidInspectorTab();
             }
             this.updateFilteredMods();
             this.showToast(`Successfully ignored ${target ? (target.name || target.localName) : id}.`, 'success');
@@ -208,14 +222,35 @@ export const inspectorMethods = {
         if (btnEvent) btnEvent.target.classList.add('is-loading');
         try {
             await ApiService.unignoreMod(id);
-            const target = this.mods.find(m => m.id === id);
-            if (target) {
-                target.isIgnored = false;
-                target.ignoreSource = null;
+            const recomputeStatus = (mod) => {
+                mod.isIgnored = false;
+                mod.ignoreSource = null;
+                if (
+                    mod.status !== 'Incompatible' &&
+                    !mod.needsConfirmation &&
+                    mod.localVersion &&
+                    mod.latestVersion &&
+                    mod.latestVersion !== 'Unknown'
+                ) {
+                    const cmp = compareSemVer(mod.localVersion, mod.latestVersion);
+                    if (cmp === 0) {
+                        mod.status = 'UpToDate';
+                    } else if (cmp > 0) {
+                        mod.status = 'NewerInstalled';
+                    } else {
+                        mod.status = (mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0))
+                            ? 'UpdateBlocked'
+                            : 'UpdateAvailable';
+                    }
+                }
+            };
+            const matchingMods = this.mods.filter(m => m.id === id);
+            const target = matchingMods[0] || null;
+            for (const m of matchingMods) {
+                recomputeStatus(m);
             }
-            if (this.selectedMod && this.selectedMod.id === id) {
-                this.selectedMod.isIgnored = false;
-                this.selectedMod.ignoreSource = null;
+            if (this.selectedMod && this.selectedMod.id === id && !matchingMods.includes(this.selectedMod)) {
+                recomputeStatus(this.selectedMod);
             }
             this.updateFilteredMods();
             this.showToast(`Successfully un-ignored ${target ? (target.name || target.localName) : id}.`, 'success');
@@ -254,7 +289,6 @@ export const inspectorMethods = {
         } finally {
             if (btnEvent) btnEvent.target.classList.remove('is-loading');
         }
-        this.ui.selectedIds.clear();
         this.selectedModIds = [];
         this.updateFilteredMods();
     },
@@ -307,7 +341,7 @@ export const inspectorMethods = {
 
     canUpdateMod(mod) {
         if (!mod || mod.isIgnored || mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0)) return false;
-        if (mod.status === 'UpdateAvailable') return true;
+        if (mod.status === 'UpdateAvailable' && Boolean(mod.downloadUrl)) return true;
         if (mod.status === 'Incompatible' && Boolean(mod.compatibleVersion && mod.downloadUrl)) return true;
         return false;
     },
@@ -318,8 +352,8 @@ export const inspectorMethods = {
         if (mod.isIgnored) return 'status-unknown';
         if (mod.status === 'UpToDate') return 'status-ok';
         if (mod.status === 'NewerInstalled') return 'status-newer';
-        if (this.canUpdateMod(mod)) return 'status-update';
-        if (['UpdateBlocked', 'Incompatible', 'Error', 'NoVersionsFound'].includes(mod.status)) return 'status-blocked';
+        if (mod.status === 'UpdateAvailable' || this.canUpdateMod(mod)) return 'status-update';
+        if (['UpdateBlocked', 'Incompatible', 'NoVersionsFound'].includes(mod.status)) return 'status-blocked';
         return 'status-unknown';
     },
 
@@ -329,8 +363,8 @@ export const inspectorMethods = {
         if (mod.isIgnored) return 'status-pill-unknown';
         if (mod.status === 'UpToDate') return 'status-pill-ok';
         if (mod.status === 'NewerInstalled') return 'status-pill-newer';
-        if (this.canUpdateMod(mod)) return 'status-pill-update';
-        if (['UpdateBlocked', 'Incompatible', 'Error', 'NoVersionsFound'].includes(mod.status)) return 'status-pill-blocked';
+        if (mod.status === 'UpdateAvailable' || this.canUpdateMod(mod)) return 'status-pill-update';
+        if (['UpdateBlocked', 'Incompatible', 'NoVersionsFound'].includes(mod.status)) return 'status-pill-blocked';
         return 'status-pill-unknown';
     },
 
@@ -384,6 +418,7 @@ export const inspectorMethods = {
                 if (e.key === 'k' || e.key === 'ArrowUp') idx = Math.max(idx - 1, 0);
             }
             this.selectedMod = this.filteredMods[idx];
+            this.ensureValidInspectorTab();
             if (this.selectedMod) {
                 const modKey = this.getModKey(this.selectedMod);
                 this.ui.keyboardFocusedKey = modKey;

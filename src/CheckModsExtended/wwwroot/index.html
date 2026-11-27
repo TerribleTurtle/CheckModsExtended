@@ -107,9 +107,9 @@
                 <button class="btn-secondary" @click="handleLocalScan()" :disabled="ui.scanning" title="Scan local mods offline without querying SPT Forge">
                     <span>LOCAL SCAN</span>
                 </button>
-                <button class="btn-secondary" @click="previewAllSafeUpdates()" :disabled="ui.scanning || updatesAvailable.length === 0" title="Preview and update verified safe mods">
+                <button class="btn-secondary" @click="previewAllSafeUpdates()" :disabled="ui.scanning || safeUpdates.length === 0" title="Preview and update verified safe mods">
                     <span>UPDATE SAFE MODS</span>
-                    <span class="tab-badge ml-1" x-show="updatesAvailable.length > 0" x-text="updatesAvailable.length"></span>
+                    <span class="tab-badge ml-1" x-show="safeUpdates.length > 0" x-text="safeUpdates.length"></span>
                 </button>
                 <button class="btn-secondary" @click="openBackupsModal()" title="View and restore mod archives">
                     <span>BACKUPS</span>
@@ -404,7 +404,7 @@
                                 Dependencies
                                 <span class="tab-badge" x-show="selectedMod && ((selectedMod.addedDependencies && selectedMod.addedDependencies.length) || (selectedMod.blockingMods && selectedMod.blockingMods.length) || (selectedMod.removedDependencies && selectedMod.removedDependencies.length))" x-text="((selectedMod?.addedDependencies?.length || 0) + (selectedMod?.blockingMods?.length || 0) + (selectedMod?.removedDependencies?.length || 0))"></span>
                             </button>
-                            <button type="button" role="tab" class="inspector-tab" :class="{'active': ui.inspectorTab === 'updater'}" @click="setInspectorTab('updater')">
+                            <button type="button" role="tab" class="inspector-tab" :class="{'active': ui.inspectorTab === 'updater'}" :disabled="!selectedMod || !canUpdateMod(selectedMod)" @click="setInspectorTab('updater')">
                                 Updater
                                 <span class="tab-dot" x-show="selectedMod && canUpdateMod(selectedMod)"></span>
                             </button>
@@ -775,14 +775,14 @@
                             </template>
                             <template x-if="getBackupsForMod(selectedMod).length > 0">
                                 <div class="flex flex-col gap-xs">
-                                    <template x-for="(b, index) in getBackupsForMod(selectedMod)" :key="(b.backupZipPath || b.archivePath || '') + '_' + index">
+                                    <template x-for="(b, index) in getBackupsForMod(selectedMod)" :key="(b.backupZipPath || '') + '_' + index">
                                         <div class="backup-item-card">
                                             <div class="flex flex-col">
                                                 <div class="font-semibold text-xs text-primary" x-text="`v${b.version || b.Version}`"></div>
                                                 <div class="text-2xs text-muted" x-text="new Date(b.createdAtUtc || b.CreatedAtUtc).toLocaleString()"></div>
                                                 <div class="text-2xs text-secondary mt-1" x-text="`${(b.backedUpRelativePaths || b.BackedUpRelativePaths)?.length || 0} files preserved`"></div>
                                             </div>
-                                            <button class="btn-secondary text-xs" @click="restoreBackup({ backupZipPath: b.backupZipPath || b.archivePath, modIdOrName: b.modName || (selectedMod?.name || selectedMod?.localName) })" :disabled="backups.restoring">Rollback</button>
+                                            <button class="btn-secondary text-xs" @click="restoreBackup({ backupZipPath: b.backupZipPath, modIdOrName: b.modName || (selectedMod?.name || selectedMod?.localName) })" :disabled="backups.restoring">Rollback</button>
                                         </div>
                                     </template>
                                 </div>
@@ -962,15 +962,15 @@
                 </template>
                 <template x-if="!backups.loading && backups.items && backups.items.length > 0">
                     <div class="flex flex-col gap-xs">
-                        <template x-for="(item, index) in backups.items" :key="(item.backupZipPath || item.archivePath || '') + '_' + index">
+                        <template x-for="(item, index) in backups.items" :key="(item.backupZipPath || '') + '_' + index">
                             <div class="backup-item-card">
                                 <div>
                                     <div class="font-semibold text-xs text-primary" x-text="item.modName || 'Mod Backup'"></div>
                                     <div class="text-2xs text-muted" x-text="`v${item.version} · ${new Date(item.createdAtUtc || item.CreatedAtUtc).toLocaleString()}`"></div>
                                     <div class="text-2xs text-secondary mt-1" x-text="`${(item.backedUpRelativePaths || item.BackedUpRelativePaths)?.length || 0} files preserved in archive`"></div>
-                                    <div class="text-2xs font-mono text-muted mt-1" x-text="item.backupZipPath || item.archivePath"></div>
+                                    <div class="text-2xs font-mono text-muted mt-1" x-text="item.backupZipPath"></div>
                                 </div>
-                                <button class="btn-secondary text-xs" @click="restoreBackup({ backupZipPath: item.backupZipPath || item.archivePath, modIdOrName: item.modName })" :disabled="backups.restoring">Rollback</button>
+                                <button class="btn-secondary text-xs" @click="restoreBackup({ backupZipPath: item.backupZipPath, modIdOrName: item.modName })" :disabled="backups.restoring">Rollback</button>
                             </div>
                         </template>
                     </div>

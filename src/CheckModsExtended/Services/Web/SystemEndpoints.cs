@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
@@ -33,48 +34,10 @@ public static class SystemEndpoints
     public static void MapSystemEndpoints(RouteGroupBuilder api)
     {
         api.MapPost("/system/path", SetSptPathAsync);
-        api.MapGet("/system/browse", BrowseDirectory);
         api.MapPost("/system/pick-folder", PickFolderAsync);
         api.MapPost("/system/diag", ExportDiagnosticsAsync);
         api.MapGet("/system/diag/download", DownloadDiagnosticsAsync);
         api.MapPost("/system/clean", CleanAppDataAsync);
-    }
-
-    private static IResult BrowseDirectory(
-        [FromQuery] string? path,
-        [FromServices] IFolderPickerService folderPicker,
-        [FromServices] IInitializationService initService,
-        [FromServices] CommandLineArgs cmdArgs,
-        [FromServices] IFileSystem fileSystem
-    )
-    {
-        string? targetPath;
-        if (!string.IsNullOrWhiteSpace(path))
-        {
-            if (SecurityHelper.ContainsTraversalSegment(path))
-            {
-                return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
-            }
-
-            targetPath = SecurityHelper.GetSafePath(path);
-            if (targetPath == null || !fileSystem.DirectoryExists(targetPath))
-            {
-                return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
-            }
-        }
-        else
-        {
-            targetPath =
-                initService.ResolveSptPath(cmdArgs.Args)
-                ?? (cmdArgs.Args.Length > 0 ? SecurityHelper.GetSafePath(cmdArgs.Args[0]) : null);
-
-            if (string.IsNullOrWhiteSpace(targetPath) || !fileSystem.DirectoryExists(targetPath))
-            {
-                targetPath = fileSystem.GetCurrentDirectory();
-            }
-        }
-
-        return Results.Ok(folderPicker.BrowseDirectory(targetPath));
     }
 
     private static async Task<IResult> PickFolderAsync(
@@ -82,7 +45,8 @@ public static class SystemEndpoints
         [FromServices] IFolderPickerService folderPicker,
         [FromServices] IInitializationService initService,
         [FromServices] CommandLineArgs cmdArgs,
-        CancellationToken token
+        [FromServices] IPendingScanState? pendingScanState = null,
+        CancellationToken token = default
     )
     {
         PickFolderRequest? req = null;
@@ -99,7 +63,7 @@ public static class SystemEndpoints
             {
                 throw;
             }
-            catch (Exception)
+            catch (JsonException)
             {
                 // Ignore empty/malformed optional body
             }
@@ -113,9 +77,10 @@ public static class SystemEndpoints
         var initialPath = req?.InitialPath?.Trim();
         if (string.IsNullOrWhiteSpace(initialPath))
         {
+            var activeArgs = WebEndpoints.ResolveActiveArgs(cmdArgs, pendingScanState);
             initialPath =
-                initService.ResolveSptPath(cmdArgs.Args)
-                ?? (cmdArgs.Args.Length > 0 ? SecurityHelper.GetSafePath(cmdArgs.Args[0]) : null);
+                initService.ResolveSptPath(activeArgs)
+                ?? (activeArgs.Length > 0 ? SecurityHelper.GetSafePath(activeArgs[0]) : null);
         }
 
         var selected = await folderPicker.PickFolderAsync(initialPath, token);
@@ -130,9 +95,9 @@ public static class SystemEndpoints
     private static async Task<IResult> SetSptPathAsync(
         [FromBody] SetSptPathRequest? request,
         [FromServices] ISptInstallationService sptInstall,
-        [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IPendingScanState pendingScanState,
         [FromServices] IPluginScanCache pluginScanCache,
+        [FromServices] IFileSystem fileSystem,
         [FromServices] IInitializationService? initService = null,
         [FromServices] ICacheManager? cacheManager = null,
         CancellationToken token = default
@@ -148,7 +113,7 @@ public static class SystemEndpoints
         }
 
         var safePath = SecurityHelper.GetSafePath(request.Path);
-        if (safePath == null || !Directory.Exists(safePath))
+        if (safePath == null || !fileSystem.DirectoryExists(safePath))
         {
             return Results.BadRequest(new ErrorResponse("The specified path does not exist or is invalid."));
         }
@@ -165,7 +130,7 @@ public static class SystemEndpoints
                 );
             }
 
-            cmdArgs.SetSptPath(resolvedPath);
+            pendingScanState.SetActiveSptPath(resolvedPath);
             cacheManager?.Clear();
             pluginScanCache.Clear();
             pendingScanState.UpdateState([], []);
@@ -198,7 +163,7 @@ public static class SystemEndpoints
             {
                 throw;
             }
-            catch (Exception)
+            catch (JsonException)
             {
                 // Ignore empty/malformed optional body and fall back to default output path
             }
@@ -228,53 +193,23 @@ public static class SystemEndpoints
             }
         }
 
-        var archivePath = await diagnosticService.ExportLogsAsync(cancellationToken: token);
+        string? archivePath;
+        try
+        {
+            archivePath = await diagnosticService.ExportLogsAsync(safeDest, token);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return Results.BadRequest(
+                new ErrorResponse($"Could not write diagnostic bundle to the specified path: {ex.Message}")
+            );
+        }
+
         if (string.IsNullOrWhiteSpace(archivePath))
         {
             return Results.BadRequest(
                 new ErrorResponse("Failed to export diagnostic bundle: no logs found or export failed.")
             );
-        }
-
-        if (!string.IsNullOrWhiteSpace(safeDest) && File.Exists(archivePath))
-        {
-            try
-            {
-                var fullDest = Path.GetFullPath(safeDest);
-                var targetZipPath = fullDest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
-                    ? fullDest
-                    : Path.Combine(fullDest, Path.GetFileName(archivePath));
-                var parentDir = Path.GetDirectoryName(targetZipPath);
-                if (!string.IsNullOrWhiteSpace(parentDir))
-                {
-                    Directory.CreateDirectory(parentDir);
-                }
-
-                if (!string.Equals(Path.GetFullPath(archivePath), targetZipPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    File.Move(archivePath, targetZipPath, overwrite: true);
-                }
-
-                archivePath = targetZipPath;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                if (File.Exists(archivePath))
-                {
-                    try
-                    {
-                        File.Delete(archivePath);
-                    }
-                    catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
-                    {
-                        // Best-effort cleanup of orphaned diagnostic zip
-                    }
-                }
-
-                return Results.BadRequest(
-                    new ErrorResponse($"Could not write diagnostic bundle to the specified path: {ex.Message}")
-                );
-            }
         }
 
         var exportedDir = Path.GetDirectoryName(Path.GetFullPath(archivePath));
@@ -288,11 +223,12 @@ public static class SystemEndpoints
 
     private static async Task<IResult> DownloadDiagnosticsAsync(
         [FromServices] IDiagnosticService diagnosticService,
+        [FromServices] IFileSystem fileSystem,
         CancellationToken token
     )
     {
-        var archivePath = await diagnosticService.ExportLogsAsync(cancellationToken: token);
-        if (string.IsNullOrWhiteSpace(archivePath) || !File.Exists(archivePath))
+        var archivePath = await diagnosticService.ExportLogsAsync(Path.GetTempPath(), token);
+        if (string.IsNullOrWhiteSpace(archivePath) || !fileSystem.FileExists(archivePath))
         {
             return Results.BadRequest(
                 new ErrorResponse("Failed to export diagnostic bundle: no logs found or export failed.")
@@ -300,14 +236,27 @@ public static class SystemEndpoints
         }
 
         var fileName = Path.GetFileName(archivePath);
-        var bytes = await File.ReadAllBytesAsync(archivePath, token);
+        byte[] bytes;
         try
         {
-            File.Delete(archivePath);
+            await using var sourceStream = fileSystem.OpenRead(archivePath);
+            using var memoryStream = new MemoryStream();
+            await sourceStream.CopyToAsync(memoryStream, token);
+            bytes = memoryStream.ToArray();
         }
-        catch (IOException)
+        finally
         {
-            // Ignore cleanup failure on temporary zip
+            try
+            {
+                if (fileSystem.FileExists(archivePath))
+                {
+                    fileSystem.DeleteFile(archivePath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Ignore cleanup failure on temporary zip
+            }
         }
 
         return Results.File(bytes, "application/zip", fileName);

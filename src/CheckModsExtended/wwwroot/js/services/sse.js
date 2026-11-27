@@ -11,6 +11,23 @@
 export function mapScanProgress(component, data) {
     if (!component || !data) return;
 
+    const rawRunId = data.runId !== undefined ? data.runId : (data.RunId !== undefined ? data.RunId : null);
+    if (rawRunId !== null && rawRunId !== undefined) {
+        const numericRunId = Number(rawRunId);
+        if (numericRunId === 0) {
+            return;
+        }
+        const currentRunId = Number(component.loaderRunId) || 0;
+        if (currentRunId > 0 && numericRunId < currentRunId) {
+            return;
+        }
+        if (numericRunId !== currentRunId) {
+            component.loaderRunId = numericRunId;
+            component.loaderProgress = 0;
+            component.loaderPhase = 0;
+        }
+    }
+
     const text = data.text !== undefined ? data.text : (data.Text !== undefined ? data.Text : '');
     const rawProgress = data.progress !== undefined ? data.progress : (data.Progress !== undefined ? data.Progress : null);
     const phase = data.phase !== undefined ? data.phase : (data.Phase !== undefined ? data.Phase : null);
@@ -29,32 +46,38 @@ export function mapScanProgress(component, data) {
         component.ui.rateLimitRetrySeconds = rateLimitRetrySeconds;
     }
 
-    let targetProgress = component.loaderProgress;
+    let targetProgress = component.loaderProgress || 0;
 
     if (text !== undefined && text !== '') {
         component.loaderText = text;
-        const lowerText = text.toLowerCase();
-        if (lowerText.includes('rate limit')) {
-            // Keep steady while showing rate-limit cooldown
-        } else if (lowerText.includes('validating spt') || lowerText.includes('checking for spt')) {
+    }
+
+    if (!isRateLimited && typeof phase === 'string' && phase.trim() !== '') {
+        const normalizedPhase = phase.trim().toLowerCase();
+        if (normalizedPhase === 'validating') {
             component.loaderPhase = 0;
             targetProgress = Math.max(targetProgress, 5);
-        } else if (lowerText.includes('loading mods') || lowerText.includes('scanning') || lowerText.includes('reconciling')) {
+        } else if (normalizedPhase === 'checking_app_update' || normalizedPhase === 'community_ignores') {
+            component.loaderPhase = 0;
+            targetProgress = Math.max(targetProgress, 8);
+        } else if (normalizedPhase === 'loading' || normalizedPhase === 'reconciling') {
             component.loaderPhase = 0;
             targetProgress = Math.max(targetProgress, 12);
-        } else if (lowerText.includes('verifying forge')) {
+        } else if (normalizedPhase === 'verifying') {
             component.loaderPhase = 1;
             targetProgress = Math.max(targetProgress, 15);
-        } else if (lowerText.includes('enriching') || lowerText.includes('compatibility')) {
+        } else if (normalizedPhase === 'enriching' || normalizedPhase === 'compatibility') {
             component.loaderPhase = 2;
             targetProgress = Math.max(targetProgress, 60);
-        } else if (lowerText.includes('dependencies') || lowerText.includes('resolving')) {
+        } else if (normalizedPhase === 'dependencies') {
             component.loaderPhase = 3;
             targetProgress = Math.max(targetProgress, 65);
+        } else if (normalizedPhase === 'updating') {
+            component.loaderPhase = 0;
         }
     }
 
-    if (rawProgress !== undefined && rawProgress !== null && rawProgress >= 0) {
+    if (!isRateLimited && rawProgress !== undefined && rawProgress !== null && rawProgress >= 0) {
         const clampedRaw = Math.min(100, Math.max(0, rawProgress));
         if (component.loaderPhase === 1) {
             targetProgress = Math.max(targetProgress, 15 + (clampedRaw * 0.42));
@@ -65,7 +88,6 @@ export function mapScanProgress(component, data) {
         } else {
             targetProgress = Math.max(targetProgress, clampedRaw);
         }
-        component._lastRawProgress = clampedRaw;
     }
 
     component.loaderProgress = Math.min(99, Math.max(component.loaderProgress || 0, targetProgress));
@@ -82,9 +104,10 @@ export function subscribeScanProgress(component) {
         component.loaderEventSource = null;
     }
 
+    const previousRunId = Number(component.loaderRunId) || 0;
+
     component.loaderProgress = 2;
     component.loaderPhase = 0;
-    component._lastRawProgress = 0;
     component.loaderText = '> Initiating workspace scan…';
     if (component.ui) {
         component.ui.scanPhase = 'init';
@@ -101,6 +124,13 @@ export function subscribeScanProgress(component) {
     eventSource.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data);
+            const rawRunId = data?.runId !== undefined ? data.runId : (data?.RunId !== undefined ? data.RunId : null);
+            if (rawRunId !== null && rawRunId !== undefined) {
+                const numericRunId = Number(rawRunId);
+                if (numericRunId === 0 || (previousRunId > 0 && numericRunId <= previousRunId)) {
+                    return;
+                }
+            }
             mapScanProgress(component, data);
         } catch (e) {
             console.error('Error parsing progress data', e);

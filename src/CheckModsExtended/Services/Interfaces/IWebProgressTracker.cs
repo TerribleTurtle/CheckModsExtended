@@ -10,6 +10,15 @@ namespace CheckModsExtended.Services.Interfaces;
 public interface IWebProgressTracker
 {
     /// <summary>
+    /// Begins a new tracked operation run with a monotonically increasing run identifier,
+    /// resetting progress to 0 and clearing previous step and rate-limit state.
+    /// </summary>
+    /// <param name="phase">The initial structured workflow phase.</param>
+    /// <param name="text">The initial human-readable status message.</param>
+    /// <returns>The newly assigned monotonically increasing run identifier.</returns>
+    long StartNewRun(string phase, string text);
+
+    /// <summary>
     /// Reports a textual status update.
     /// </summary>
     /// <param name="text">The status message.</param>

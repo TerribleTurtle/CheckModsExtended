@@ -93,18 +93,39 @@ export const updaterMethods = {
                         (m.name === result.modName || m.localName === result.modName)
                     );
                     if (mod) {
+                        const installedCompat = Boolean(
+                            mod.status === 'Incompatible' &&
+                            mod.compatibleVersion &&
+                            result.newVersion &&
+                            compareSemVer(result.newVersion, mod.compatibleVersion) === 0
+                        );
                         mod.localVersion = result.newVersion || mod.compatibleVersion || mod.latestVersion || mod.localVersion;
+                        if (installedCompat) {
+                            mod.latestVersion = mod.localVersion;
+                            mod.compatibleVersion = null;
+                        }
                         if (
-                            (mod.latestVersion && mod.latestVersion !== 'Unknown' && compareSemVer(mod.localVersion, mod.latestVersion) === 0)
+                            installedCompat
+                            || (mod.latestVersion && mod.latestVersion !== 'Unknown' && compareSemVer(mod.localVersion, mod.latestVersion) === 0)
                             || (mod.compatibleVersion && compareSemVer(mod.localVersion, mod.compatibleVersion) === 0)
                         ) {
                             mod.status = 'UpToDate';
                             mod.incompatibilityReason = null;
                         }
+                        mod.addedDependencies = null;
+                        mod.removedDependencies = null;
+                        mod.isIgnored = false;
+                        mod.ignoreSource = null;
                         if (this.selectedMod && this.selectedMod !== mod && this.getModKey(this.selectedMod) === this.getModKey(mod)) {
                             this.selectedMod.localVersion = mod.localVersion;
+                            this.selectedMod.latestVersion = mod.latestVersion;
+                            this.selectedMod.compatibleVersion = mod.compatibleVersion;
                             this.selectedMod.status = mod.status;
                             this.selectedMod.incompatibilityReason = mod.incompatibilityReason;
+                            this.selectedMod.addedDependencies = null;
+                            this.selectedMod.removedDependencies = null;
+                            this.selectedMod.isIgnored = false;
+                            this.selectedMod.ignoreSource = null;
                         }
                     }
                 }
@@ -180,7 +201,9 @@ export const updaterMethods = {
 
     async previewSelectedUpdates() {
         const mods = (this.selectedMods || []).filter(m =>
-            this.canUpdateMod ? this.canUpdateMod(m) : (!m.isIgnored && !m.blockReason && !(m.blockingMods && m.blockingMods.length > 0) && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl)))
+            this.canUpdateMod
+                ? this.canUpdateMod(m)
+                : (!m.isIgnored && !m.blockReason && !(m.blockingMods && m.blockingMods.length > 0) && Boolean(m.downloadUrl) && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && Boolean(m.compatibleVersion))))
         );
         if (mods.length === 0) {
             this.showToast('No selected mods have available updates.', 'warning');
@@ -198,7 +221,9 @@ export const updaterMethods = {
 
     async applySelectedUpdates() {
         const mods = (this.selectedMods || []).filter(m =>
-            this.canUpdateMod ? this.canUpdateMod(m) : (!m.isIgnored && !m.blockReason && !(m.blockingMods && m.blockingMods.length > 0) && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && m.compatibleVersion && m.downloadUrl)))
+            this.canUpdateMod
+                ? this.canUpdateMod(m)
+                : (!m.isIgnored && !m.blockReason && !(m.blockingMods && m.blockingMods.length > 0) && Boolean(m.downloadUrl) && (m.status === 'UpdateAvailable' || (m.status === 'Incompatible' && Boolean(m.compatibleVersion))))
         );
         if (mods.length === 0) {
             this.showToast('No selected mods have available updates.', 'warning');
@@ -213,7 +238,7 @@ export const updaterMethods = {
     },
 
     async previewAllSafeUpdates() {
-        const safeMods = this.updatesAvailable.filter(m => !m.hasWarnings && !m.needsConfirmation);
+        const safeMods = this.safeUpdates;
         if (safeMods.length === 0) {
             this.showToast('No safe updates available to preview.', 'info');
             return null;

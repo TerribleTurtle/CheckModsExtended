@@ -30,6 +30,17 @@ public interface IPendingScanState
     MisplacedModReport? MisplacedReport { get; }
 
     /// <summary>
+    /// Gets the active Web SPT installation path override set via runtime path switching, if any.
+    /// </summary>
+    string? ActiveSptPath { get; }
+
+    /// <summary>
+    /// Updates the active Web SPT installation path override.
+    /// </summary>
+    /// <param name="sptPath">The normalized SPT installation path, or null to clear the override.</param>
+    void SetActiveSptPath(string? sptPath);
+
+    /// <summary>
     /// Updates the state with new mods and pending confirmations.
     /// </summary>
     /// <param name="mods">The list of mods.</param>

@@ -240,4 +240,52 @@ public sealed class WebProgressTrackerTests
 
         cts.Cancel();
     }
+
+    [Fact]
+    public async Task Start_new_run_increments_monotonic_run_id_and_resets_progress_state()
+    {
+        var tracker = new WebProgressTracker();
+        using var cts = new CancellationTokenSource();
+        var iterator = tracker.SubscribeAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+
+        await iterator.MoveNextAsync();
+        Assert.Equal(0, iterator.Current.RunId);
+
+        tracker.ReportStep(
+            "dependencies",
+            "Finishing previous run",
+            current: 10,
+            total: 10,
+            activeItem: "ModA",
+            progress: 100.0
+        );
+        await iterator.MoveNextAsync();
+        Assert.Equal(100.0, iterator.Current.Progress);
+
+        var run1 = tracker.StartNewRun("validating", "Validating SPT installation...");
+        await iterator.MoveNextAsync();
+        Assert.Equal(1, run1);
+        Assert.Equal(1, iterator.Current.RunId);
+        Assert.Equal("validating", iterator.Current.Phase);
+        Assert.Equal("Validating SPT installation...", iterator.Current.Text);
+        Assert.Equal(0, iterator.Current.Progress);
+        Assert.Null(iterator.Current.Current);
+        Assert.Null(iterator.Current.Total);
+        Assert.Null(iterator.Current.ActiveItem);
+        Assert.False(iterator.Current.IsRateLimited);
+
+        tracker.ReportProgress(55.0);
+        await iterator.MoveNextAsync();
+        Assert.Equal(1, iterator.Current.RunId);
+        Assert.Equal(55.0, iterator.Current.Progress);
+
+        var run2 = tracker.StartNewRun("updating", "Installing mod updates...");
+        await iterator.MoveNextAsync();
+        Assert.Equal(2, run2);
+        Assert.Equal(2, iterator.Current.RunId);
+        Assert.Equal("updating", iterator.Current.Phase);
+        Assert.Equal(0, iterator.Current.Progress);
+
+        cts.Cancel();
+    }
 }

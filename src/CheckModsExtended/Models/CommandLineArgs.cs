@@ -1,39 +1,25 @@
-using System.Threading;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace CheckModsExtended.Models;
 
 /// <summary>
-/// A wrapper for command-line arguments to be injected via dependency injection.
+/// An immutable wrapper for startup command-line arguments injected via dependency injection.
 /// </summary>
-/// <param name="Args">The initial command-line arguments.</param>
-public sealed record CommandLineArgs(string[] Args)
+public sealed record CommandLineArgs
 {
-    private readonly Lock _lock = new();
-    private string[] _args = Args;
-
     /// <summary>
-    /// Gets the command-line arguments.
+    /// Initializes a new instance of the <see cref="CommandLineArgs"/> class.
     /// </summary>
-    public string[] Args
+    /// <param name="args">The initial command-line arguments.</param>
+    public CommandLineArgs(IEnumerable<string> args)
     {
-        get
-        {
-            lock (_lock)
-            {
-                return _args;
-            }
-        }
+        Args = Array.AsReadOnly(args?.ToArray() ?? []);
     }
 
     /// <summary>
-    /// Updates the command-line arguments with a new SPT installation path.
+    /// Gets the immutable startup command-line arguments.
     /// </summary>
-    /// <param name="sptPath">The new SPT installation path.</param>
-    public void SetSptPath(string sptPath)
-    {
-        lock (_lock)
-        {
-            _args = [sptPath];
-        }
-    }
+    public IReadOnlyList<string> Args { get; }
 }
