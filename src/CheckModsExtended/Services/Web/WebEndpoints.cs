@@ -502,8 +502,10 @@ public static class WebEndpoints
     )
     {
         IgnoreRequest? req =
-            await request.ReadFromJsonAsync(WebJsonSerializerContext.Default.IgnoreRequest, cancellationToken: token)
-            as IgnoreRequest;
+            await request.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest,
+                cancellationToken: token
+            ) as IgnoreRequest;
         if (
             req != null
             && req.Id > 0
@@ -648,7 +650,7 @@ public static class WebEndpoints
     {
         var req =
             await request.ReadFromJsonAsync(
-                WebJsonSerializerContext.Default.ConfirmMatchRequest,
+                CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest,
                 cancellationToken: token
             ) as ConfirmMatchRequest;
 
@@ -828,7 +830,7 @@ public static class WebEndpoints
     {
         var req =
             await request.ReadFromJsonAsync(
-                WebJsonSerializerContext.Default.UnlinkMatchRequest,
+                CheckModsExtendedJsonSerializerContext.Default.UnlinkMatchRequest,
                 cancellationToken: token
             ) as UnlinkMatchRequest;
 

@@ -277,7 +277,7 @@ public sealed class ModInstallerService(
                     }
 
                     var dotNewFile = destFile + ".new";
-                    File.Copy(sourceFile, dotNewFile, overwrite: true);
+                    await CopyFileAsync(sourceFile, dotNewFile, cancellationToken);
 
                     var addedKeys = ExtractAddedConfigKeys(destFile, sourceFile);
                     var relConfig = Path.GetRelativePath(sptPath, destFile);
@@ -287,7 +287,7 @@ public sealed class ModInstallerService(
                 }
                 else
                 {
-                    File.Copy(sourceFile, destFile, overwrite: true);
+                    await CopyFileAsync(sourceFile, destFile, cancellationToken);
                 }
             }
 
@@ -489,10 +489,7 @@ public sealed class ModInstallerService(
         return (false, "Unrecognized or unsupported archive container format.");
     }
 
-    private static (bool Success, string? ErrorMessage) ExtractZipSafely(
-        string archivePath,
-        string destinationDirectory
-    )
+    private (bool Success, string? ErrorMessage) ExtractZipSafely(string archivePath, string destinationDirectory)
     {
         const int UnixFileTypeMask = 0xF000;
         const int UnixSymlinkType = 0xA000;
@@ -506,7 +503,8 @@ public sealed class ModInstallerService(
 
         try
         {
-            using (var zip = ZipFile.OpenRead(archivePath))
+            using (var zipStream = _fileSystem.OpenRead(archivePath))
+            using (var zip = new ZipArchive(zipStream, ZipArchiveMode.Read))
             {
                 var plannedEntries = new List<(ZipArchiveEntry Entry, string TargetPath, bool IsDirectory)>(
                     zip.Entries.Count
@@ -543,17 +541,24 @@ public sealed class ModInstallerService(
                 {
                     if (isDirectory)
                     {
-                        Directory.CreateDirectory(targetPath);
+                        _fileSystem.CreateDirectory(targetPath);
                         continue;
                     }
 
                     var parentDir = Path.GetDirectoryName(targetPath);
                     if (!string.IsNullOrEmpty(parentDir))
                     {
-                        Directory.CreateDirectory(parentDir);
+                        _fileSystem.CreateDirectory(parentDir);
                     }
 
-                    entry.ExtractToFile(targetPath, overwrite: true);
+                    using var entryStream = entry.Open();
+                    using var destStream = _fileSystem.Open(
+                        targetPath,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None
+                    );
+                    entryStream.CopyTo(destStream);
                 }
             }
 
@@ -717,6 +722,11 @@ public sealed class ModInstallerService(
 
     private static (bool Success, string? ErrorMessage) ValidateNoReparsePoints(string destinationDirectory)
     {
+        if (!Directory.Exists(destinationDirectory))
+        {
+            return (true, null);
+        }
+
         foreach (var dir in Directory.GetDirectories(destinationDirectory, "*", SearchOption.AllDirectories))
         {
             var info = new DirectoryInfo(dir);
@@ -964,6 +974,20 @@ public sealed class ModInstallerService(
         return [];
     }
 
+    private async Task CopyFileAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken)
+    {
+        using var src = _fileSystem.OpenRead(sourcePath);
+        using var dst = _fileSystem.Open(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        await src.CopyToAsync(dst, cancellationToken);
+    }
+
+    private string ReadAllText(string path)
+    {
+        using var stream = _fileSystem.OpenRead(path);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
     private IReadOnlyList<string> ExtractAddedJsonKeys(string existingPath, string newPath)
     {
         try
@@ -974,8 +998,8 @@ public sealed class ModInstallerService(
                 AllowTrailingCommas = true,
             };
 
-            var oldText = File.ReadAllText(existingPath);
-            var newText = File.ReadAllText(newPath);
+            var oldText = ReadAllText(existingPath);
+            var newText = ReadAllText(newPath);
 
             using var oldDoc = JsonDocument.Parse(oldText, options);
             using var newDoc = JsonDocument.Parse(newText, options);
@@ -1024,8 +1048,8 @@ public sealed class ModInstallerService(
     {
         try
         {
-            var oldLines = File.ReadAllLines(existingPath);
-            var newLines = File.ReadAllLines(newPath);
+            var oldLines = ReadAllText(existingPath).Split(["\r\n", "\n"], StringSplitOptions.None);
+            var newLines = ReadAllText(newPath).Split(["\r\n", "\n"], StringSplitOptions.None);
 
             var existingKeys = ParseIniEntries(oldLines);
             var newKeyList = ParseIniEntriesOrdered(newLines);

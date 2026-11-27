@@ -159,7 +159,11 @@ public sealed class GuiFrontendEndToEndTests
 
         public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
         {
-            return [];
+            return CheckModsExtended.Services.ModBackupService.CollectModRelativePathsCore(
+                mod,
+                sptPath,
+                new CheckModsExtended.Utils.FileSystem()
+            );
         }
     }
 

@@ -102,7 +102,7 @@ public sealed class LicenseCommand : AsyncCommand<LicenseCommand.Settings>
         {
             CliOutputFormatter.WriteLineRaw("Success,LicenseText,ErrorMessage");
             CliOutputFormatter.WriteLineRaw(
-                $"{result.Success.ToString().ToLowerInvariant()},{CliOutputFormatter.EscapeCsv(result.LicenseText)},{CliOutputFormatter.EscapeCsv(result.ErrorMessage)}"
+                $"{result.Success.ToString().ToLowerInvariant()},{CsvFormatter.Escape(result.LicenseText)},{CsvFormatter.Escape(result.ErrorMessage)}"
             );
             return;
         }

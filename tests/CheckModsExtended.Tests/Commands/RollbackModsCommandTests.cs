@@ -590,7 +590,6 @@ public sealed class RollbackModsCommandTests
             scannerService,
             reconciliationService,
             null,
-            null,
             scanCache,
             misplacedAnalyzer
         );

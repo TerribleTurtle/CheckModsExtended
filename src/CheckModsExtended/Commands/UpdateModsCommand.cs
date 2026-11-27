@@ -227,7 +227,7 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
             foreach (var r in results)
             {
                 CliOutputFormatter.WriteLineRaw(
-                    $"{CliOutputFormatter.EscapeCsv(r.ModName)},{r.ApiModId?.ToString() ?? ""},{CliOutputFormatter.EscapeCsv(r.OldVersion)},{CliOutputFormatter.EscapeCsv(r.NewVersion)},{r.Success},{r.RolledBack},{CliOutputFormatter.EscapeCsv(r.ErrorMessage ?? "")}"
+                    $"{CsvFormatter.Escape(r.ModName)},{r.ApiModId?.ToString() ?? ""},{CsvFormatter.Escape(r.OldVersion)},{CsvFormatter.Escape(r.NewVersion)},{r.Success},{r.RolledBack},{CsvFormatter.Escape(r.ErrorMessage ?? "")}"
                 );
             }
             return;

@@ -84,37 +84,45 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 {
                     isServerComponent = true;
                     var canonicalUserRel = CanonicalizeUserRelativePath(normalizedRel);
-                    var serverSubPath = ResolveServerModsSubPath(sptPath, _fileSystem);
-                    string targetRel;
-                    if (serverSubPath.StartsWith("SPT_Runtime", StringComparison.OrdinalIgnoreCase))
+                    var serverModsDir = ModPathUtils.ResolveServerModsDirectory(sptPath, _fileSystem);
+                    var isRuntimeServer = ModPathUtils.ArePathsEquivalent(
+                        serverModsDir,
+                        Path.Combine(sptPath, "SPT_Runtime", "user", "mods")
+                    );
+                    if (isRuntimeServer)
                     {
                         if (canonicalUserRel.StartsWith("user/mods/", StringComparison.OrdinalIgnoreCase))
                         {
-                            targetRel = Path.Combine(
-                                serverSubPath,
-                                canonicalUserRel
-                                    .Substring("user/mods/".Length)
-                                    .Replace('/', Path.DirectorySeparatorChar)
+                            targetAbsolutePath = Path.GetFullPath(
+                                Path.Combine(
+                                    serverModsDir,
+                                    canonicalUserRel
+                                        .Substring("user/mods/".Length)
+                                        .Replace('/', Path.DirectorySeparatorChar)
+                                )
                             );
                         }
                         else if (canonicalUserRel.Equals("user/mods", StringComparison.OrdinalIgnoreCase))
                         {
-                            targetRel = serverSubPath;
+                            targetAbsolutePath = Path.GetFullPath(serverModsDir);
                         }
                         else
                         {
-                            targetRel = Path.Combine(
-                                "SPT_Runtime",
-                                canonicalUserRel.Replace('/', Path.DirectorySeparatorChar)
+                            targetAbsolutePath = Path.GetFullPath(
+                                Path.Combine(
+                                    sptPath,
+                                    "SPT_Runtime",
+                                    canonicalUserRel.Replace('/', Path.DirectorySeparatorChar)
+                                )
                             );
                         }
                     }
                     else
                     {
-                        targetRel = canonicalUserRel.Replace('/', Path.DirectorySeparatorChar);
+                        targetAbsolutePath = Path.GetFullPath(
+                            Path.Combine(sptPath, canonicalUserRel.Replace('/', Path.DirectorySeparatorChar))
+                        );
                     }
-
-                    targetAbsolutePath = Path.GetFullPath(Path.Combine(sptPath, targetRel));
                 }
                 else if (normalizedRel.StartsWith("SPT/user/", StringComparison.OrdinalIgnoreCase))
                 {
@@ -319,14 +327,6 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
     }
 
     /// <summary>
-    /// Determines whether the specified directory name represents an SPT server subfolder (e.g. "SPT" or "SPT_Runtime").
-    /// </summary>
-    public static bool IsSptServerSubfolderName(string name)
-    {
-        return ModPathUtils.IsSptServerSubfolderName(name);
-    }
-
-    /// <summary>
     /// Determines whether a file is a non-mod root noise file (e.g. README, LICENSE, CHANGELOG, .DS_Store, Thumbs.db, *.md, *.txt).
     /// </summary>
     public static bool IsNoiseFile(string pathOrName)
@@ -441,26 +441,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
             folderName = SanitizeFolderName(Path.GetFileName(effectiveDir));
         }
 
-        return Path.Combine(sptPath, ResolveServerModsSubPath(sptPath, _fileSystem), folderName);
-    }
-
-    /// <summary>
-    /// Resolves the relative server mods directory ("SPT_Runtime/user/mods" or "user/mods") for the given SPT installation.
-    /// </summary>
-    public static string ResolveServerModsSubPath(string sptPath, IFileSystem? fileSystem = null)
-    {
-        var runtimeMods = Path.Combine(sptPath, "SPT_Runtime", "user", "mods");
-        var userMods = Path.Combine(sptPath, "user", "mods");
-
-        bool runtimeExists = fileSystem?.DirectoryExists(runtimeMods) ?? Directory.Exists(runtimeMods);
-        bool userExists = fileSystem?.DirectoryExists(userMods) ?? Directory.Exists(userMods);
-
-        if (runtimeExists && !userExists)
-        {
-            return Path.Combine("SPT_Runtime", "user", "mods");
-        }
-
-        return Path.Combine("user", "mods");
+        return Path.Combine(ModPathUtils.ResolveServerModsDirectory(sptPath, _fileSystem), folderName);
     }
 
     private static string ResolveClientPluginDirectory(Mod mod, string clientRoot)

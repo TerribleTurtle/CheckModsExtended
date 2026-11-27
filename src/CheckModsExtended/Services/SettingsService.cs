@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -47,7 +48,6 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
     private static readonly JsonSerializerOptions s_serializeOptions = new JsonSerializerOptions
     {
         WriteIndented = true,
-        TypeInfoResolver = CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default,
     };
 
     /// <inheritdoc />
@@ -262,21 +262,62 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                 jsonObject = new System.Text.Json.Nodes.JsonObject();
             }
 
-            // Extract or create the IgnoredUpdateOptions block, preferring canonical PascalCase over legacy camelCase
+            // Extract or create the IgnoredUpdateOptions block, preferring canonical PascalCase over legacy casing
             var options = new CheckModsExtended.Configuration.IgnoredUpdateOptions();
-            if (
-                TryGetCanonicalOrLegacyProperty(jsonObject, "IgnoredUpdateOptions", out var optionsNode)
-                && optionsNode is System.Text.Json.Nodes.JsonObject optionsObj
-            )
+            if (GetPropertyNode(jsonObject, "IgnoredUpdateOptions") is System.Text.Json.Nodes.JsonObject optionsObj)
             {
-                options = ReadIgnoredUpdateOptions(optionsObj);
+                if (
+                    GetPropertyNode(optionsObj, "FilePath") is { } fp
+                    && fp.GetValueKind() == JsonValueKind.String
+                    && fp.GetValue<string>() is { Length: > 0 } filePath
+                )
+                {
+                    options.FilePath = filePath;
+                }
+
+                if (GetPropertyNode(optionsObj, "UseCommunityList") is { } ucl)
+                {
+                    if (ucl.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+                    {
+                        options.UseCommunityList = ucl.GetValue<bool>();
+                    }
+                }
+
+                if (GetPropertyNode(optionsObj, "RemoteUrl") is { } ru && ru.GetValueKind() == JsonValueKind.String)
+                {
+                    options.RemoteUrl = ru.GetValue<string>();
+                }
+
+                if (GetPropertyNode(optionsObj, "RemoteTimeoutSeconds") is { } rts)
+                {
+                    if (rts.GetValueKind() == JsonValueKind.Number && rts.AsValue().TryGetValue<int>(out var timeout))
+                    {
+                        options.RemoteTimeoutSeconds = timeout;
+                    }
+                    else if (
+                        rts.GetValueKind() == JsonValueKind.String
+                        && int.TryParse(rts.GetValue<string>(), out var parsedTimeout)
+                    )
+                    {
+                        options.RemoteTimeoutSeconds = parsedTimeout;
+                    }
+                }
             }
 
             // Apply the requested updates
             updateAction(options);
 
             // Purge any case-variant IgnoredUpdateOptions keys and write canonical PascalCase properties
-            RemovePropertiesIgnoreCase(jsonObject, "IgnoredUpdateOptions");
+            foreach (
+                var key in jsonObject
+                    .Select(kvp => kvp.Key)
+                    .Where(k => string.Equals(k, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase))
+                    .ToList()
+            )
+            {
+                jsonObject.Remove(key);
+            }
+
             jsonObject["IgnoredUpdateOptions"] = new System.Text.Json.Nodes.JsonObject
             {
                 ["FilePath"] = options.FilePath,
@@ -301,95 +342,13 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         }
     }
 
-    private static CheckModsExtended.Configuration.IgnoredUpdateOptions ReadIgnoredUpdateOptions(
-        System.Text.Json.Nodes.JsonObject optionsObj
-    )
-    {
-        var options = new CheckModsExtended.Configuration.IgnoredUpdateOptions();
-
-        if (
-            TryGetCanonicalOrLegacyProperty(optionsObj, "FilePath", out var filePathNode)
-            && filePathNode?.GetValueKind() == JsonValueKind.String
-            && filePathNode.GetValue<string>() is { } filePath
-        )
-        {
-            options.FilePath = filePath;
-        }
-
-        if (TryGetCanonicalOrLegacyProperty(optionsObj, "UseCommunityList", out var useCommunityNode))
-        {
-            if (useCommunityNode is null || useCommunityNode.GetValueKind() == JsonValueKind.Null)
-            {
-                options.UseCommunityList = null;
-            }
-            else if (useCommunityNode.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
-            {
-                options.UseCommunityList = useCommunityNode.GetValue<bool>();
-            }
-        }
-
-        if (TryGetCanonicalOrLegacyProperty(optionsObj, "RemoteUrl", out var remoteUrlNode))
-        {
-            if (remoteUrlNode is null || remoteUrlNode.GetValueKind() == JsonValueKind.Null)
-            {
-                options.RemoteUrl = null;
-            }
-            else if (remoteUrlNode.GetValueKind() == JsonValueKind.String)
-            {
-                options.RemoteUrl = remoteUrlNode.GetValue<string>();
-            }
-        }
-
-        if (
-            TryGetCanonicalOrLegacyProperty(optionsObj, "RemoteTimeoutSeconds", out var timeoutNode)
-            && timeoutNode?.GetValueKind() == JsonValueKind.Number
-            && timeoutNode.AsValue().TryGetValue<int>(out var timeoutSeconds)
-        )
-        {
-            options.RemoteTimeoutSeconds = timeoutSeconds;
-        }
-
-        return options;
-    }
-
-    private static bool TryGetCanonicalOrLegacyProperty(
+    private static System.Text.Json.Nodes.JsonNode? GetPropertyNode(
         System.Text.Json.Nodes.JsonObject obj,
-        string pascalName,
-        out System.Text.Json.Nodes.JsonNode? value
+        string pascalName
     )
     {
-        if (obj.TryGetPropertyValue(pascalName, out value))
-        {
-            return true;
-        }
-
-        foreach (var kvp in obj)
-        {
-            if (string.Equals(kvp.Key, pascalName, StringComparison.OrdinalIgnoreCase))
-            {
-                value = kvp.Value;
-                return true;
-            }
-        }
-
-        value = null;
-        return false;
-    }
-
-    private static void RemovePropertiesIgnoreCase(System.Text.Json.Nodes.JsonObject obj, string propertyName)
-    {
-        var keysToRemove = new System.Collections.Generic.List<string>();
-        foreach (var kvp in obj)
-        {
-            if (string.Equals(kvp.Key, propertyName, StringComparison.OrdinalIgnoreCase))
-            {
-                keysToRemove.Add(kvp.Key);
-            }
-        }
-
-        foreach (var key in keysToRemove)
-        {
-            obj.Remove(key);
-        }
+        return obj.TryGetPropertyValue(pascalName, out var exact)
+            ? exact
+            : obj.FirstOrDefault(kvp => string.Equals(kvp.Key, pascalName, StringComparison.OrdinalIgnoreCase)).Value;
     }
 }

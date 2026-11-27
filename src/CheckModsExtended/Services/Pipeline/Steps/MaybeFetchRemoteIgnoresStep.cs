@@ -112,41 +112,27 @@ public sealed class MaybeFetchRemoteIgnoresStep(
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
                 if (
-                    string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase)
-                    && prop.Value.ValueKind == JsonValueKind.Object
+                    !string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase)
+                    || prop.Value.ValueKind != JsonValueKind.Object
                 )
                 {
-                    bool? sectionFallback = null;
-                    foreach (var child in prop.Value.EnumerateObject())
+                    continue;
+                }
+
+                foreach (var child in prop.Value.EnumerateObject())
+                {
+                    if (
+                        string.Equals(child.Name, "UseCommunityList", StringComparison.OrdinalIgnoreCase)
+                        && child.Value.ValueKind is JsonValueKind.True or JsonValueKind.False
+                    )
                     {
+                        var value = child.Value.GetBoolean();
                         if (string.Equals(child.Name, "UseCommunityList", StringComparison.Ordinal))
                         {
-                            if (child.Value.ValueKind == JsonValueKind.True)
-                            {
-                                return true;
-                            }
-
-                            if (child.Value.ValueKind == JsonValueKind.False)
-                            {
-                                return false;
-                            }
+                            return value;
                         }
-                        else if (string.Equals(child.Name, "UseCommunityList", StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (child.Value.ValueKind == JsonValueKind.True)
-                            {
-                                sectionFallback = true;
-                            }
-                            else if (child.Value.ValueKind == JsonValueKind.False)
-                            {
-                                sectionFallback = false;
-                            }
-                        }
-                    }
 
-                    if (sectionFallback.HasValue)
-                    {
-                        fallbackValue = sectionFallback;
+                        fallbackValue = value;
                     }
                 }
             }

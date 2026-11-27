@@ -51,11 +51,27 @@ public class FakeFileSystem : IFileSystem
     {
         if (mode == FileMode.Create || mode == FileMode.OpenOrCreate)
         {
-            var ms = new MemoryStream();
+            var ms = new PersistOnDisposeMemoryStream(bytes => Files[path] = bytes);
             OpenedStreams.Add(ms);
             return ms;
         }
         return OpenRead(path);
+    }
+
+    private sealed class PersistOnDisposeMemoryStream(Action<byte[]> onDispose) : MemoryStream
+    {
+        private bool _persisted;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_persisted)
+            {
+                _persisted = true;
+                onDispose(ToArray());
+            }
+
+            base.Dispose(disposing);
+        }
     }
 
     public void DeleteFile(string path)

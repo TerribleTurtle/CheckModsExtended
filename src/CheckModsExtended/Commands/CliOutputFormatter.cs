@@ -1,6 +1,5 @@
 using System;
 using CheckModsExtended.Configuration;
-using CheckModsExtended.Utils;
 
 namespace CheckModsExtended.Commands;
 
@@ -66,16 +65,6 @@ public static class CliOutputFormatter
     public static bool IsStructured(string? format)
     {
         return IsJson(format) || IsCsv(format);
-    }
-
-    /// <summary>
-    /// Escapes a CSV field according to RFC 4180.
-    /// </summary>
-    /// <param name="value">The raw string value.</param>
-    /// <returns>A CSV-safe representation.</returns>
-    public static string EscapeCsv(string? value)
-    {
-        return CsvFormatter.Escape(value);
     }
 
     /// <summary>

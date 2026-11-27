@@ -166,7 +166,7 @@ public sealed class DiagCommand : AsyncCommand<DiagCommand.Settings>
         {
             CliOutputFormatter.WriteLineRaw("Success,ArchivePath,Message");
             CliOutputFormatter.WriteLineRaw(
-                $"{result.Success.ToString().ToLowerInvariant()},{CliOutputFormatter.EscapeCsv(result.ArchivePath)},{CliOutputFormatter.EscapeCsv(result.Message)}"
+                $"{result.Success.ToString().ToLowerInvariant()},{CsvFormatter.Escape(result.ArchivePath)},{CsvFormatter.Escape(result.Message)}"
             );
             return;
         }

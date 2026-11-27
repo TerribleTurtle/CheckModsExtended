@@ -637,7 +637,7 @@ public sealed class ConfirmEndpointTests
         var listResp = await client.GetAsync($"{url}/api/confirmed-matches");
         Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
         var confirmedList = await listResp.Content.ReadFromJsonAsync(
-            WebJsonSerializerContext.Default.ListConfirmedMatchDto
+            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ListConfirmedMatchDto
         );
         Assert.NotNull(confirmedList);
         Assert.Single(confirmedList);

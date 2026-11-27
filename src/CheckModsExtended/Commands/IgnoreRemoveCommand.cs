@@ -97,7 +97,7 @@ public sealed class IgnoreRemoveCommand : AsyncCommand<IgnoreRemoveCommand.Setti
 
         CliOutputFormatter.WriteLineRaw("ApiModId,RemovedCount,Message");
         CliOutputFormatter.WriteLineRaw(
-            $"{result.ApiModId},{result.RemovedCount},{CliOutputFormatter.EscapeCsv(result.Message)}"
+            $"{result.ApiModId},{result.RemovedCount},{CsvFormatter.Escape(result.Message)}"
         );
     }
 }

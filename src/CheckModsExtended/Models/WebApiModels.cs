@@ -1,7 +1,6 @@
 using System.Collections.Generic;
-using CheckModsExtended.Models;
 
-namespace CheckModsExtended.Services.Web;
+namespace CheckModsExtended.Models;
 
 /// <summary>
 /// Response returned from the status API endpoint.
@@ -47,6 +46,9 @@ public sealed record MessageResponse(string Message);
 /// </summary>
 public sealed record ErrorResponse(string Error);
 
+/// <summary>
+/// Request payload to open a local folder or file target on the host system.
+/// </summary>
 public sealed record OpenSystemRequest(string Target);
 
 /// <summary>

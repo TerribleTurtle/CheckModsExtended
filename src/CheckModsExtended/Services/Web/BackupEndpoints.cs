@@ -210,7 +210,6 @@ public static class BackupEndpoints
         [FromServices] IPendingScanState pendingScanState,
         [FromServices] IInitializationService initService,
         [FromServices] CommandLineArgs cmdArgs,
-        [FromServices] IFileSystem? fileSystem = null,
         [FromServices] IScanCacheService? cacheService = null,
         [FromServices] ISptInstallationService? sptInstall = null,
         CancellationToken token = default

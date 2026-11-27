@@ -100,7 +100,7 @@ public sealed class CleanCommand : AsyncCommand<GlobalSettings>
         {
             CliOutputFormatter.WriteLineRaw("Cleaned,Cancelled,Message");
             CliOutputFormatter.WriteLineRaw(
-                $"{result.Cleaned.ToString().ToLowerInvariant()},{result.Cancelled.ToString().ToLowerInvariant()},{CliOutputFormatter.EscapeCsv(result.Message)}"
+                $"{result.Cleaned.ToString().ToLowerInvariant()},{result.Cancelled.ToString().ToLowerInvariant()},{CsvFormatter.Escape(result.Message)}"
             );
             return;
         }

@@ -970,15 +970,18 @@ public sealed class ModInstallerServiceTests : IDisposable
 
     #region Hand-crafted Test Fakes
 
-    private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null) : IModArchiveDownloader
+    private sealed class FakeModArchiveDownloader(string? sourceArchiveToCopy = null, IFileSystem? fileSystem = null)
+        : IModArchiveDownloader
     {
+        private readonly IFileSystem _fs = fileSystem ?? new FileSystem();
+
         public Task<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>> DownloadArchiveAsync(
             string downloadUrl,
             string destinationDirectory,
             CancellationToken cancellationToken = default
         )
         {
-            if (string.IsNullOrEmpty(sourceArchiveToCopy) || !File.Exists(sourceArchiveToCopy))
+            if (string.IsNullOrEmpty(sourceArchiveToCopy) || !_fs.FileExists(sourceArchiveToCopy))
             {
                 return Task.FromResult<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>>(
                     new ApiError("Download archive not found.")
@@ -986,9 +989,13 @@ public sealed class ModInstallerServiceTests : IDisposable
             }
 
             var destFile = Path.Combine(destinationDirectory, Path.GetFileName(sourceArchiveToCopy));
-            File.Copy(sourceArchiveToCopy, destFile, overwrite: true);
+            using (var src = _fs.OpenRead(sourceArchiveToCopy))
+            using (var dst = _fs.Open(destFile, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                src.CopyTo(dst);
+            }
 
-            var archive = new DownloadedArchive(destFile, ArchiveFormat.Zip, new FileInfo(destFile).Length);
+            var archive = new DownloadedArchive(destFile, ArchiveFormat.Zip, _fs.GetFileLength(destFile));
             return Task.FromResult<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>>(
                 archive
             );
@@ -1240,5 +1247,83 @@ public sealed class ModInstallerServiceTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Contains("not detected", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_DryRun_ExtractsJsonAndIniConfigDiffKeys_UsingFakeFileSystem()
+    {
+        var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+        var virtualSpt = Path.Combine(Path.GetTempPath(), "virtual-spt-" + Guid.NewGuid().ToString("N"));
+        var virtualAppData = Path.Combine(Path.GetTempPath(), "virtual-appdata-" + Guid.NewGuid().ToString("N"));
+        var virtualArchive = Path.Combine(virtualAppData, "update.zip");
+
+        fakeFs.CreateDirectory(Path.Combine(virtualSpt, "user", "mods", "MyMod"));
+        fakeFs.CreateDirectory(Path.Combine(virtualSpt, "BepInEx", "config"));
+        await fakeFs.WriteAllTextAsync(
+            Path.Combine(virtualSpt, "user", "mods", "MyMod", "config.json"),
+            """{"existingKey": 1}"""
+        );
+        await fakeFs.WriteAllTextAsync(
+            Path.Combine(virtualSpt, "BepInEx", "config", "com.author.mymod.cfg"),
+            "[General]\nExisting = 1\n"
+        );
+
+        using (var zipMs = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(zipMs, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                var jsonEntry = zip.CreateEntry("user/mods/MyMod/config.json");
+                using (var writer = new StreamWriter(jsonEntry.Open()))
+                {
+                    writer.Write("""{"existingKey": 1, "newJsonKey": true}""");
+                }
+
+                var iniEntry = zip.CreateEntry("BepInEx/config/com.author.mymod.cfg");
+                using (var writer = new StreamWriter(iniEntry.Open()))
+                {
+                    writer.Write("[General]\nExisting = 1\nNewIniKey = 2\n");
+                }
+            }
+
+            fakeFs.Files[virtualArchive] = zipMs.ToArray();
+        }
+
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.author.mymod",
+                FilePath = Path.Combine(virtualSpt, "user", "mods", "MyMod", "package.json"),
+                IsServerMod = true,
+                LocalName = "MyMod",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiModId = 77, ApiName = "MyMod" },
+            Update = new ModUpdateState
+            {
+                LatestVersion = "1.1.0",
+                DownloadLink = "https://sp-mod.com/mod/download/77/mymod/1.1.0",
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+            },
+        };
+
+        var service = new ModInstallerService(
+            new FakeModArchiveDownloader(virtualArchive, fakeFs),
+            new ArchiveLayoutAnalyzer(fileSystem: fakeFs),
+            new FakeModBackupService(),
+            new FakeModScannerService(),
+            new FakeProcessRunner(),
+            Options.Create(new AppPaths { AppDataDirectory = virtualAppData }),
+            NullLogger<ModInstallerService>.Instance,
+            fileSystem: fakeFs
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, virtualSpt, new ModInstallOptions(DryRun: true));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(2, result.ConfigNotices.Count);
+        Assert.Contains(result.ConfigNotices, n => n.AddedKeysOrSections.Contains("newJsonKey"));
+        Assert.Contains(result.ConfigNotices, n => n.AddedKeysOrSections.Contains("[General]/NewIniKey"));
     }
 }

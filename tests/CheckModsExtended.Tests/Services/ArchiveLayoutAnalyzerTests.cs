@@ -342,13 +342,13 @@ public sealed class ArchiveLayoutAnalyzerTests : IDisposable
     [Fact]
     public void IsSptServerSubfolderName_ReturnsTrueForSptAndSptRuntime_CaseInsensitive()
     {
-        Assert.True(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("SPT"));
-        Assert.True(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("spt"));
-        Assert.True(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("SPT_Runtime"));
-        Assert.True(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("spt_runtime"));
-        Assert.False(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("BepInEx"));
-        Assert.False(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("user"));
-        Assert.False(ArchiveLayoutAnalyzer.IsSptServerSubfolderName("Client"));
+        Assert.True(CheckModsExtended.Services.Utils.ModPathUtils.IsSptServerSubfolderName("SPT"));
+        Assert.True(CheckModsExtended.Services.Utils.ModPathUtils.IsSptServerSubfolderName("spt"));
+        Assert.True(CheckModsExtended.Services.Utils.ModPathUtils.IsSptServerSubfolderName("SPT_Runtime"));
+        Assert.True(CheckModsExtended.Services.Utils.ModPathUtils.IsSptServerSubfolderName("spt_runtime"));
+        Assert.False(CheckModsExtended.Services.Utils.ModPathUtils.IsSptServerSubfolderName("BepInEx"));
+        Assert.False(CheckModsExtended.Services.Utils.ModPathUtils.IsSptServerSubfolderName("user"));
+        Assert.False(CheckModsExtended.Services.Utils.ModPathUtils.IsSptServerSubfolderName("Client"));
     }
 
     [Fact]
@@ -614,5 +614,26 @@ public sealed class ArchiveLayoutAnalyzerTests : IDisposable
         );
         Assert.Contains(Path.Combine(gameRoot, "SPT", "user", "mods", "NestedSptMod"), plan.TargetDirectoriesToClean);
         Assert.Contains(Path.Combine(gameRoot, "BepInEx", "plugins", "NestedSptMod"), plan.TargetDirectoriesToClean);
+    }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_WhenSptPathIsSptRuntimeSubfolder_DoesNotDoubleSptRuntimeForNonModsUserFiles()
+    {
+        var gameRoot = Path.Combine(_testRoot, "SplitGame41");
+        var sptRuntimeDir = Path.Combine(gameRoot, "SPT_Runtime");
+        Directory.CreateDirectory(Path.Combine(sptRuntimeDir, "user", "mods"));
+        Directory.CreateDirectory(Path.Combine(gameRoot, "BepInEx", "plugins"));
+
+        var mod = CreateServerMod("SettingsMod");
+        var stagedSettingsDir = Path.Combine(_stagingDirectory, "user", "sptSettings");
+        Directory.CreateDirectory(stagedSettingsDir);
+        File.WriteAllText(Path.Combine(stagedSettingsDir, "custom.json"), "{}");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, sptRuntimeDir, _stagingDirectory);
+
+        Assert.True(result.IsT0);
+        var plan = result.AsT0;
+        var action = Assert.Single(plan.Actions);
+        Assert.Equal(Path.Combine(sptRuntimeDir, "user", "sptSettings", "custom.json"), action.TargetAbsolutePath);
     }
 }

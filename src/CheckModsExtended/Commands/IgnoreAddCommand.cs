@@ -175,7 +175,7 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
 
         CliOutputFormatter.WriteLineRaw("ApiModId,Name,LocalVersion,IgnoredLatestVersion,Added,AlreadyIgnored,Message");
         CliOutputFormatter.WriteLineRaw(
-            $"{result.ApiModId},{CliOutputFormatter.EscapeCsv(result.Name)},{CliOutputFormatter.EscapeCsv(result.LocalVersion)},{CliOutputFormatter.EscapeCsv(result.IgnoredLatestVersion)},{result.Added.ToString().ToLowerInvariant()},{result.AlreadyIgnored.ToString().ToLowerInvariant()},{CliOutputFormatter.EscapeCsv(result.Message)}"
+            $"{result.ApiModId},{CsvFormatter.Escape(result.Name)},{CsvFormatter.Escape(result.LocalVersion)},{CsvFormatter.Escape(result.IgnoredLatestVersion)},{result.Added.ToString().ToLowerInvariant()},{result.AlreadyIgnored.ToString().ToLowerInvariant()},{CsvFormatter.Escape(result.Message)}"
         );
     }
 }

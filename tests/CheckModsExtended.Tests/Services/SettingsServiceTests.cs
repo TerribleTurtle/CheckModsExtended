@@ -376,6 +376,37 @@ public sealed class SettingsServiceTests
         Assert.False(ignored.TryGetProperty("remoteUrl", out _));
     }
 
+    [Fact]
+    public async Task UpdateIgnoredUpdateOptionsAsync_preserves_valid_siblings_when_file_path_or_timeout_is_null()
+    {
+        _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+            """
+            {
+              "IgnoredUpdateOptions": {
+                "FilePath": null,
+                "RemoteUrl": "https://custom.example/ignores.json",
+                "RemoteTimeoutSeconds": null
+              }
+            }
+            """
+        );
+
+        var result = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
+        {
+            o.UseCommunityList = true;
+        });
+
+        Assert.True(result.IsT0);
+
+        var savedJson = await _fileSystem.ReadAllTextAsync("appsettings.json");
+        using var doc = JsonDocument.Parse(savedJson);
+        var ignored = doc.RootElement.GetProperty("IgnoredUpdateOptions");
+        Assert.Equal("ignored-updates.json", ignored.GetProperty("FilePath").GetString());
+        Assert.True(ignored.GetProperty("UseCommunityList").GetBoolean());
+        Assert.Equal("https://custom.example/ignores.json", ignored.GetProperty("RemoteUrl").GetString());
+        Assert.Equal(10, ignored.GetProperty("RemoteTimeoutSeconds").GetInt32());
+    }
+
     private sealed class DelayedReadFileSystem(FakeFileSystem inner, int delayMs) : CheckModsExtended.Utils.IFileSystem
     {
         public bool FileExists(string path)

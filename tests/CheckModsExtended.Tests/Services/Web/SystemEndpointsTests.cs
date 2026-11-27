@@ -79,12 +79,14 @@ public sealed class SystemEndpointsTests
             var response = await client.PostAsJsonAsync(
                 $"{url}/api/system/path",
                 request,
-                WebJsonSerializerContext.Default.SetSptPathRequest
+                CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
             );
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-            var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.SetSptPathResponse);
+            var result = await response.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.SetSptPathResponse
+            );
 
             Assert.NotNull(result);
             Assert.Equal(Path.GetFullPath(tempDir.FullName), result.SptPath);
@@ -136,12 +138,14 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/system/path",
             request,
-            WebJsonSerializerContext.Default.SetSptPathRequest
+            CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
 
         Assert.NotNull(error);
         Assert.NotEmpty(error.Error);
@@ -178,7 +182,7 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/system/path",
             request,
-            WebJsonSerializerContext.Default.SetSptPathRequest
+            CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -215,12 +219,14 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/system/path",
             request,
-            WebJsonSerializerContext.Default.SetSptPathRequest
+            CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
 
         Assert.NotNull(error);
         Assert.NotEmpty(error.Error);
@@ -257,12 +263,14 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/system/path",
             request,
-            WebJsonSerializerContext.Default.SetSptPathRequest
+            CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
 
         Assert.NotNull(error);
         Assert.NotEmpty(error.Error);
@@ -302,12 +310,14 @@ public sealed class SystemEndpointsTests
             var response = await client.PostAsJsonAsync(
                 $"{url}/api/system/path",
                 request,
-                WebJsonSerializerContext.Default.SetSptPathRequest
+                CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
             );
 
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-            var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
+            var error = await response.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+            );
 
             Assert.NotNull(error);
             Assert.Equal("The specified directory is not a valid SPT installation.", error.Error);
@@ -351,7 +361,9 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsync($"{url}/api/system/diag", null);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.DiagExportResponse);
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.DiagExportResponse
+        );
 
         Assert.NotNull(result);
         Assert.Equal("C:/logs/diag-export.zip", result.ArchivePath);
@@ -389,7 +401,9 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsync($"{url}/api/system/diag", null);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
 
         Assert.NotNull(error);
         Assert.NotEmpty(error.Error);
@@ -433,7 +447,9 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsync($"{url}/api/system/clean", null);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.MessageResponse);
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.MessageResponse
+        );
 
         Assert.NotNull(result);
         Assert.Equal("Application cache and state cleared.", result.Message);
@@ -473,7 +489,9 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsync($"{url}/api/system/clean", null);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
+        var error = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
+        );
 
         Assert.NotNull(error);
         Assert.NotEmpty(error.Error);
@@ -512,7 +530,9 @@ public sealed class SystemEndpointsTests
             var response = await client.GetAsync($"{url}/api/status");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-            var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.StatusResponse);
+            var result = await response.Content.ReadFromJsonAsync(
+                CheckModsExtendedJsonSerializerContext.Default.StatusResponse
+            );
 
             Assert.NotNull(result);
             Assert.Equal("running", result.Status);
@@ -647,11 +667,13 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/system/pick-folder",
             new PickFolderRequest(@"C:\Games"),
-            WebJsonSerializerContext.Default.PickFolderRequest
+            CheckModsExtendedJsonSerializerContext.Default.PickFolderRequest
         );
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.PickFolderResponse);
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.PickFolderResponse
+        );
 
         Assert.NotNull(result);
         Assert.False(result.Cancelled);
@@ -690,7 +712,9 @@ public sealed class SystemEndpointsTests
         var response = await client.PostAsync($"{url}/api/system/pick-folder", null);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.PickFolderResponse);
+        var result = await response.Content.ReadFromJsonAsync(
+            CheckModsExtendedJsonSerializerContext.Default.PickFolderResponse
+        );
 
         Assert.NotNull(result);
         Assert.True(result.Cancelled);
@@ -786,7 +810,7 @@ public sealed class SystemEndpointsTests
             var response = await client.PostAsJsonAsync(
                 $"{url}/api/system/diag",
                 new DiagExportRequest(destDir),
-                WebJsonSerializerContext.Default.DiagExportRequest
+                CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest
             );
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             Assert.False(File.Exists(sourceZip));

@@ -130,7 +130,7 @@ public static class ModPathUtils
         }
 
         var localBepInEx = Path.Combine(trimmed, "BepInEx");
-        if (!ArePathsEquivalent(clientRoot, trimmed) && fileSystem.DirectoryExists(localBepInEx))
+        if (fileSystem.DirectoryExists(localBepInEx))
         {
             return localBepInEx;
         }

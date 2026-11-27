@@ -27,7 +27,6 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
     private readonly IModBackupService _backupService;
     private readonly IModScannerService? _scannerService;
     private readonly IModReconciliationService? _reconciliationService;
-    private readonly IFileSystem? _fileSystem;
     private readonly RuntimeConfig? _runtimeConfig;
     private readonly IScanCacheService? _scanCacheService;
     private readonly IMisplacedModAnalyzerService? _misplacedModAnalyzer;
@@ -81,7 +80,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         IModBackupService backupService,
         RuntimeConfig? runtimeConfig = null
     )
-        : this(initializationService, backupService, null, null, null, runtimeConfig, null, null) { }
+        : this(initializationService, backupService, null, null, runtimeConfig, null, null) { }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class with scanner, cache, and analyzer dependencies.
@@ -92,7 +91,6 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         IModBackupService backupService,
         IModScannerService? scannerService,
         IModReconciliationService? reconciliationService,
-        IFileSystem? fileSystem = null,
         RuntimeConfig? runtimeConfig = null,
         IScanCacheService? scanCacheService = null,
         IMisplacedModAnalyzerService? misplacedModAnalyzer = null
@@ -102,7 +100,6 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         _backupService = backupService;
         _scannerService = scannerService;
         _reconciliationService = reconciliationService;
-        _fileSystem = fileSystem;
         _runtimeConfig = runtimeConfig;
         _scanCacheService = scanCacheService;
         _misplacedModAnalyzer = misplacedModAnalyzer;
@@ -378,7 +375,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             foreach (var b in backups)
             {
                 CliOutputFormatter.WriteLineRaw(
-                    $"{CliOutputFormatter.EscapeCsv(b.ModName)},{b.ApiModId?.ToString() ?? ""},{CliOutputFormatter.EscapeCsv(b.Version)},{b.CreatedAtUtc:O},{CliOutputFormatter.EscapeCsv(b.BackupZipPath)}"
+                    $"{CsvFormatter.Escape(b.ModName)},{b.ApiModId?.ToString() ?? ""},{CsvFormatter.Escape(b.Version)},{b.CreatedAtUtc:O},{CsvFormatter.Escape(b.BackupZipPath)}"
                 );
             }
             return;
