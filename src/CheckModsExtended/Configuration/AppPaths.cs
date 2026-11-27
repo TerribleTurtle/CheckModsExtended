@@ -16,7 +16,7 @@ public sealed class AppPaths
 
     private string _appDataDirectory = DefaultAppDataDirectory;
 
-    /// <summary>The directory holding Check Mods' app data (shared with logs and other local state).</summary>
+    /// <summary>The directory holding CheckModsExtended's app data (shared with logs and other local state).</summary>
     public string AppDataDirectory
     {
         get { return _appDataDirectory; }

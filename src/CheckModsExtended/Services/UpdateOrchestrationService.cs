@@ -12,7 +12,7 @@ using Version = SemanticVersioning.Version;
 namespace CheckModsExtended.Services;
 
 /// <summary>
-/// Orchestrates the process of checking for SPT and Check Mods updates,
+/// Orchestrates the process of checking for SPT and CheckModsExtended updates,
 /// and applying user update suppressions.
 /// </summary>
 /// <param name="sptInstallationService">The SPT installation service.</param>

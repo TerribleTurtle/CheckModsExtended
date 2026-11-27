@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.UI;
@@ -89,5 +91,22 @@ public class InteractivePromptServiceTests
         var service = CreateService();
         var result = service.PromptLoadFromCache(DateTimeOffset.Now);
         Assert.False(result);
+    }
+
+    [Fact]
+    public async Task prompt_for_confirmation_throws_when_cancelled()
+    {
+        var service = CreateService();
+        var confirmation = new PendingConfirmation(
+            new Mod { Local = CreateDummyLocal() },
+            new ModSearchResult(1, null, "Api Mod", "api-mod", null, null, 0, null, "url", null, null),
+            50
+        );
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.PromptForConfirmationAsync(confirmation, cts.Token)
+        );
     }
 }

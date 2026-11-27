@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
@@ -128,8 +129,13 @@ public sealed class InteractivePromptService : IUserPromptService
     }
 
     /// <inheritdoc />
-    public async Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
+    public async Task<bool> PromptForConfirmationAsync(
+        PendingConfirmation confirmation,
+        CancellationToken cancellationToken = default
+    )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (IsHeadless())
         {
             return false;
@@ -137,7 +143,8 @@ public sealed class InteractivePromptService : IUserPromptService
 
         var displayMod = confirmation.OriginalMod.Local;
         return await AnsiConsole.ConfirmAsync(
-            $"[yellow]Is '[white]{displayMod.LocalName.EscapeMarkup()}[/]' by '[white]{(displayMod.LocalAuthor ?? "Unknown").EscapeMarkup()}[/]' the same as '[white]{confirmation.ApiMatch.Name.EscapeMarkup()}[/]' by '[white]{(confirmation.ApiMatch.Owner?.Name ?? "N/A").EscapeMarkup()}[/]'? ([grey]Confidence: {confirmation.ConfidenceScore}%[/])[/]"
+            $"[yellow]Is '[white]{displayMod.LocalName.EscapeMarkup()}[/]' by '[white]{(displayMod.LocalAuthor ?? "Unknown").EscapeMarkup()}[/]' the same as '[white]{confirmation.ApiMatch.Name.EscapeMarkup()}[/]' by '[white]{(confirmation.ApiMatch.Owner?.Name ?? "N/A").EscapeMarkup()}[/]'? ([grey]Confidence: {confirmation.ConfidenceScore}%[/])[/]",
+            cancellationToken: cancellationToken
         );
     }
 

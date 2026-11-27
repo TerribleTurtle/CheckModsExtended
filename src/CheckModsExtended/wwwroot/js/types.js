@@ -19,7 +19,7 @@
  * @property {string} name - Display name of the dependency.
  * @property {string} recommendedVersion - Recommended dependency version string.
  * @property {string|null} installedVersion - Currently installed local version, if present.
- * @property {string} installState - Install state descriptor (e.g., `'Satisfied'`, `'Missing'`, `'Outdated'`).
+ * @property {'NotInstalled'|'InstalledOutdated'|'InstalledOk'} installState - Install state descriptor (`'NotInstalled'`, `'InstalledOutdated'`, `'InstalledOk'`).
  * @property {boolean} conflict - Whether this dependency conflicts with the current installation.
  * @property {string|null} downloadLink - Direct download link for the dependency, if available.
  */

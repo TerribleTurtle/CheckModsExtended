@@ -330,4 +330,53 @@ public sealed class MatchModsWithApiStepTests
         Assert.Empty(context.PendingConfirmations);
         Assert.Equal(ModStatus.NoMatch, context.Mods[0].Status);
     }
+
+    [Fact]
+    public async Task Interactive_mode_forwards_cancellation_token_to_confirmation_prompt()
+    {
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
+        };
+        var mod1 = ClientMod("com.x.mod1", "Face the Knight - Mask Fix");
+        var mod2 = ClientMod("com.x.mod2", "Face the Knight - Mask Fix");
+        var store = new FakeConfirmedMatchStore();
+        var matchingService = new ModMatchingService(
+            new ModLookupStrategy(api),
+            Options.Create(new ModMatchingOptions()),
+            NullLogger<ModMatchingService>.Instance,
+            store,
+            api
+        );
+        using var cts = new CancellationTokenSource();
+        var reporter = new FakeModCheckReporter
+        {
+            IsInteractive = true,
+            OnPromptForConfirmation = _ =>
+            {
+                cts.Cancel();
+                return false;
+            },
+        };
+        var step = new MatchModsWithApiStep(
+            matchingService,
+            reporter,
+            new RuntimeConfig { IsHeadless = false },
+            store,
+            new FakeLogger<MatchModsWithApiStep>()
+        );
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = [mod1, mod2],
+            SptVersion = new Version("3.0.0"),
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => step.ExecuteAsync(context, cts.Token));
+
+        Assert.Equal(1, reporter.PromptForConfirmationCallCount);
+        Assert.Equal(cts.Token, reporter.LastPromptForConfirmationToken);
+        Assert.Empty(store.Matches);
+    }
 }

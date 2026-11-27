@@ -73,6 +73,9 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     /// <summary> Gets confirmation prompt invocation count. </summary>
     public int PromptForConfirmationCallCount { get; private set; }
 
+    /// <summary> Gets the last cancellation token passed to confirmation prompts. </summary>
+    public CancellationToken LastPromptForConfirmationToken { get; private set; }
+
     /// <summary> Gets or sets fetch prompt result. </summary>
     public bool PromptFetchRemoteIgnoresResult { get; set; }
 
@@ -277,9 +280,14 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     public void PendingConfirmationsSummary(IReadOnlyList<PendingConfirmation> pendingConfirmations) { }
 
     /// <inheritdoc />
-    public Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
+    public Task<bool> PromptForConfirmationAsync(
+        PendingConfirmation confirmation,
+        CancellationToken cancellationToken = default
+    )
     {
+        cancellationToken.ThrowIfCancellationRequested();
         PromptForConfirmationCallCount++;
+        LastPromptForConfirmationToken = cancellationToken;
         if (OnPromptForConfirmation is not null)
         {
             return Task.FromResult(OnPromptForConfirmation(confirmation));

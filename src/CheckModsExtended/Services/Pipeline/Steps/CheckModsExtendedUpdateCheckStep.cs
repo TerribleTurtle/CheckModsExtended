@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace CheckModsExtended.Services.Pipeline.Steps;
 
 /// <summary>
-/// Workflow step that checks for Check Mods tool updates.
+/// Workflow step that checks for CheckModsExtended tool updates.
 /// </summary>
 public sealed class CheckModsExtendedUpdateCheckStep(
     IUpdateOrchestrationService updateOrchestrationService,

@@ -1,7 +1,7 @@
 namespace CheckModsExtended.Models;
 
 /// <summary>
-/// The outcome of a Check Mods self-update check.
+/// The outcome of a CheckModsExtended self-update check.
 /// </summary>
 public enum CheckModsExtendedUpdateStatus
 {
@@ -17,12 +17,12 @@ public enum CheckModsExtendedUpdateStatus
     /// <summary>The running version wasn't recognized on GitHub Releases (e.g. a self-compiled/dev build).</summary>
     UnrecognizedBuild,
 
-    /// <summary>The check couldn't be completed (mod not listed, or an API error).</summary>
+    /// <summary>The check couldn't be completed (release not found, unparseable version, or an API error).</summary>
     Unavailable,
 }
 
 /// <summary>
-/// Describes the result of a Check Mods self-update check.
+/// Describes the result of a CheckModsExtended self-update check.
 /// </summary>
 /// <param name="Status">The update status.</param>
 /// <param name="CurrentVersion">The running application version.</param>

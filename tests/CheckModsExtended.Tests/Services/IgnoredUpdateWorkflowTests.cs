@@ -143,8 +143,12 @@ public sealed class IgnoredUpdateWorkflowTests
 
         public void PendingConfirmationsSummary(IReadOnlyList<PendingConfirmation> pendingConfirmations) { }
 
-        public Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
+        public Task<bool> PromptForConfirmationAsync(
+            PendingConfirmation confirmation,
+            CancellationToken cancellationToken = default
+        )
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(false);
         }
 

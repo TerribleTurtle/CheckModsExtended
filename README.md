@@ -330,7 +330,7 @@ Within this directory:
 - **Confirmed matches**: `confirmed_matches.json` (within the app data directory)
 - **Scan cache**: `scan_cache.json` and per-installation caches in `scan_caches\scan_cache_<hash>.json` (within the app data directory)
 - **Mod backups**: `backups\` (within the app data directory; retains up to 3 `.zip` backup archives per mod per SPT installation while preserving legacy pathless backups, and is preserved by `clean`)
-- **User configuration**: `appsettings.json` (in the working directory; falls back to `appsettings.example.json` if absent)
+- **User configuration**: `appsettings.json` (optional; loaded from the working directory)
 
 > **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTP GET request to that URL to fetch suppressed updates. You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
 

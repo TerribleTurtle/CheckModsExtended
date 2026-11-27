@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace CheckModsExtended.Services;
 
 /// <summary>
-/// Checks whether a newer version of Check Mods is available on GitHub.
+/// Checks whether a newer version of CheckModsExtended is available on GitHub.
 /// </summary>
 public sealed class UpdateCheckService(IGitHubReleaseClient githubClient, ILogger<UpdateCheckService> logger)
     : IUpdateCheckService

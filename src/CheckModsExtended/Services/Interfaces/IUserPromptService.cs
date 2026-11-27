@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
 
@@ -41,8 +42,12 @@ public interface IUserPromptService
     /// Prompts the user to confirm or reject a low-confidence Forge API match for a local mod.
     /// </summary>
     /// <param name="confirmation">The pending confirmation details.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns><see langword="true"/> if the user confirms the match; otherwise, <see langword="false"/>.</returns>
-    Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation);
+    Task<bool> PromptForConfirmationAsync(
+        PendingConfirmation confirmation,
+        CancellationToken cancellationToken = default
+    );
 
     /// <summary>
     /// Prompts the user to decide whether to load results from a cached scan snapshot.

@@ -490,9 +490,12 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     }
 
     /// <inheritdoc />
-    public Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
+    public Task<bool> PromptForConfirmationAsync(
+        PendingConfirmation confirmation,
+        CancellationToken cancellationToken = default
+    )
     {
-        return _promptService.PromptForConfirmationAsync(confirmation);
+        return _promptService.PromptForConfirmationAsync(confirmation, cancellationToken);
     }
 
     /// <inheritdoc />

@@ -94,8 +94,12 @@ public sealed class FakeTextRenderer : ITextRenderer
 
     public void IgnoreRemoveSuccess(int removedCount, int apiModId) { }
 
-    public System.Threading.Tasks.Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
+    public System.Threading.Tasks.Task<bool> PromptForConfirmationAsync(
+        PendingConfirmation confirmation,
+        System.Threading.CancellationToken cancellationToken = default
+    )
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return System.Threading.Tasks.Task.FromResult(true);
     }
 }

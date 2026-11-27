@@ -83,7 +83,7 @@ public sealed class MatchModsWithApiStep(
         foreach (var pending in pendingConfirmations)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var isMatch = await reporter.PromptForConfirmationAsync(pending);
+            var isMatch = await reporter.PromptForConfirmationAsync(pending, cancellationToken);
 
             var resultIndex = pending.ResultIndex;
             if (resultIndex >= 0 && resultIndex < orderedResults.Count)
