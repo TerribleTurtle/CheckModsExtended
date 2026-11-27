@@ -10,6 +10,9 @@ using Microsoft.Extensions.Logging;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// Extracts SPT server mod metadata from server mod <c>.dll</c> assemblies and <c>package.json</c> manifests.
+/// </summary>
 public sealed class ServerModExtractor(
     ILogger<ServerModExtractor> logger,
     ILoggingReporter reporter,

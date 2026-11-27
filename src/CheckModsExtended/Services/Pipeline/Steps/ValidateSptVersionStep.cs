@@ -17,7 +17,7 @@ public sealed class ValidateSptVersionStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         logger.LogDebug("Validating SPT installation");
         context.SptVersion = await sptInstallationService.GetAndValidateSptVersionAsync(

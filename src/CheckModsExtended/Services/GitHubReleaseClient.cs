@@ -12,6 +12,9 @@ using Polly.Timeout;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// HTTP client for querying release metadata and archive assets from the GitHub Releases API.
+/// </summary>
 public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubReleaseClient> logger)
     : IGitHubReleaseClient
 {
@@ -27,16 +30,19 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
     );
 
     /// <inheritdoc />
-    public Task<string?> TryGetLatestReleaseAssetUrlAsync(string sourceCodeUrl, CancellationToken token = default)
+    public Task<string?> TryGetLatestReleaseAssetUrlAsync(
+        string sourceCodeUrl,
+        CancellationToken cancellationToken = default
+    )
     {
-        return TryGetLatestReleaseAssetUrlAsync(sourceCodeUrl, null, token);
+        return TryGetLatestReleaseAssetUrlAsync(sourceCodeUrl, null, cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task<string?> TryGetLatestReleaseAssetUrlAsync(
         string sourceCodeUrl,
         string? expectedVersion,
-        CancellationToken token = default
+        CancellationToken cancellationToken = default
     )
     {
         if (string.IsNullOrWhiteSpace(sourceCodeUrl))
@@ -73,7 +79,7 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
         {
             logger.LogDebug("Querying GitHub API for latest release of {Owner}/{Repo}", owner, repo);
 
-            using var response = await httpClient.GetAsync(apiUrl, token);
+            using var response = await httpClient.GetAsync(apiUrl, cancellationToken);
 
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
@@ -89,7 +95,7 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
 
             var release = await response.Content.ReadFromJsonAsync(
                 CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.GitHubReleaseResponse,
-                cancellationToken: token
+                cancellationToken: cancellationToken
             );
             if (release?.Assets == null)
             {
@@ -122,7 +128,7 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
 
             return asset?.BrowserDownloadUrl;
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -147,7 +153,7 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
     public async Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(
         string owner,
         string repo,
-        CancellationToken token = default
+        CancellationToken cancellationToken = default
     )
     {
         var apiUrl =
@@ -157,7 +163,7 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
         {
             logger.LogDebug("Querying GitHub API for latest release of {Owner}/{Repo}", owner, repo);
 
-            using var response = await httpClient.GetAsync(apiUrl, token);
+            using var response = await httpClient.GetAsync(apiUrl, cancellationToken);
 
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
@@ -173,7 +179,7 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
 
             var release = await response.Content.ReadFromJsonAsync(
                 CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.GitHubReleaseResponse,
-                cancellationToken: token
+                cancellationToken: cancellationToken
             );
 
             if (release == null)
@@ -184,7 +190,7 @@ public sealed class GitHubReleaseClient(HttpClient httpClient, ILogger<GitHubRel
             var version = release.TagName?.TrimStart('v', 'V');
             return (version, release.HtmlUrl);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }

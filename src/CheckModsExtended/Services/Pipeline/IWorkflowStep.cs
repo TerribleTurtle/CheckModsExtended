@@ -15,5 +15,5 @@ public interface IWorkflowStep
     /// <param name="context">The workflow context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken);
+    Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default);
 }

@@ -80,9 +80,7 @@ public sealed class ModEnrichmentService(
             return modList;
         }
 
-        /// <summary>
-        /// Processes updates for a generic collection of items in batches to avoid rate limits.
-        /// </summary>
+        // Applies each update entry to all matching mods in modList.
         void ProcessUpdates<T>(IEnumerable<T>? updates, Func<T, int> getModId, Func<Mod, T, Mod> updateAction)
         {
             if (updates is null)

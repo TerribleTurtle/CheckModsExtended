@@ -111,6 +111,7 @@ public static class ModExtensions
     /// </summary>
     /// <param name="mod">The mod to modify.</param>
     /// <param name="upToDate">The up-to-date information.</param>
+    /// <param name="downloadLink">The download link to preserve or assign for the mod, if available.</param>
     /// <returns>A new <see cref="Mod"/> instance marked as up-to-date.</returns>
     public static Mod WithUpToDate(this Mod mod, UpToDateMod upToDate, string? downloadLink)
     {
@@ -131,6 +132,7 @@ public static class ModExtensions
     /// </summary>
     /// <param name="mod">The mod to modify.</param>
     /// <param name="incompatible">The incompatibility information.</param>
+    /// <param name="downloadLink">The download link for a compatible release or existing target, if available.</param>
     /// <returns>A new <see cref="Mod"/> instance with the incompatibility reason.</returns>
     public static Mod WithIncompatible(this Mod mod, IncompatibleMod incompatible, string? downloadLink)
     {
@@ -154,6 +156,7 @@ public static class ModExtensions
     /// <param name="mod">The mod to modify.</param>
     /// <param name="reason">The reason for incompatibility.</param>
     /// <param name="compatibleVersion">The specific version that would be compatible, if known.</param>
+    /// <param name="downloadLink">The download link for the compatible version, if known.</param>
     /// <returns>A new <see cref="Mod"/> instance marked as locally SPT incompatible.</returns>
     public static Mod WithLocalSptIncompatible(
         this Mod mod,

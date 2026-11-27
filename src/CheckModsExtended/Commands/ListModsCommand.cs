@@ -22,6 +22,9 @@ public sealed class ListModsCommand : AsyncCommand<ListModsCommand.Settings>
     /// </summary>
     public sealed class Settings : ListCommandSettings
     {
+        /// <summary>
+        /// Gets or sets the path to the SPT installation directory. Defaults to the current working directory.
+        /// </summary>
         [CommandArgument(0, "[SptPath]")]
         [Description("The path to your SPT installation directory. Defaults to the current directory.")]
         public string? SptPath { get; set; }

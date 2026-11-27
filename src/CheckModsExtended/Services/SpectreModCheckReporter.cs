@@ -13,8 +13,12 @@ using SemanticVersioning;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// Spectre.Console-backed <see cref="IModCheckReporter"/> that coordinates CLI output rendering, structured JSON/CSV serialization, and web progress tracking.
+/// </summary>
 public sealed class SpectreModCheckReporter : IModCheckReporter
 {
+    /// <inheritdoc />
     public bool IsInteractive
     {
         get { return !System.Console.IsInputRedirected; }
@@ -30,6 +34,19 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
     private readonly IWebProgressTracker _webProgressTracker;
     private readonly RuntimeConfig _runtimeConfig;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SpectreModCheckReporter"/> class.
+    /// </summary>
+    /// <param name="textRenderer">The renderer for text messages and headings.</param>
+    /// <param name="versionTableRenderer">The renderer for version and compatibility tables.</param>
+    /// <param name="reconciliationRenderer">The renderer for reconciliation, loading warnings, and unverified mods.</param>
+    /// <param name="misplacedModRenderer">The renderer for misplaced mod reports.</param>
+    /// <param name="dependencyRenderer">The renderer for dependency analysis results.</param>
+    /// <param name="miscTableRenderer">The renderer for ignored updates, pending confirmations, and installed mod tables.</param>
+    /// <param name="promptService">The interactive console prompt service.</param>
+    /// <param name="progressRenderer">The progress bar renderer.</param>
+    /// <param name="webProgressTracker">The tracker that broadcasts progress to web SSE subscribers.</param>
+    /// <param name="runtimeConfig">The active runtime configuration controlling output format and suppression.</param>
     public SpectreModCheckReporter(
         ITextRenderer textRenderer,
         IVersionTableUiRenderer versionTableRenderer,
@@ -61,6 +78,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             && _runtimeConfig.Format.Equals("table", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <inheritdoc />
     public void Banner()
     {
         if (ShouldRender())
@@ -69,6 +87,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void Rule()
     {
         if (ShouldRender())
@@ -77,6 +96,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void Blank()
     {
         if (ShouldRender())
@@ -85,6 +105,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void Heading(string text, string? phase = null)
     {
         var resolvedPhase = string.IsNullOrWhiteSpace(phase) ? WebScanPhase.General : phase;
@@ -95,6 +116,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void Status(string text)
     {
         _webProgressTracker?.ReportStatus(text);
@@ -104,6 +126,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void Success(string text)
     {
         if (ShouldRender())
@@ -112,6 +135,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void Warning(string text)
     {
         if (ShouldRender())
@@ -120,6 +144,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void ApiError(ApiError error)
     {
         if (ShouldRender())
@@ -128,6 +153,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void Error(string text)
     {
         if (ShouldRender())
@@ -136,6 +162,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void Exception(Exception ex)
     {
         if (ShouldRender())
@@ -144,6 +171,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void CouldNotReadModDll(string fileName, string reason)
     {
         if (ShouldRender())
@@ -152,6 +180,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void CouldNotReadSptVersion(string reason)
     {
         if (ShouldRender())
@@ -160,6 +189,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void PluginsDirectoryNotFound(string path)
     {
         if (ShouldRender())
@@ -168,6 +198,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public async Task RunForgeQueryProgressAsync(
         int total,
         Func<Action<int>, Task> work,
@@ -207,6 +238,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         await _progressRenderer.RunForgeQueryProgressAsync(total, wrappedWork, cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<T> RunForgeQueryProgressAsync<T>(
         int total,
         Func<Action<int>, Task<T>> work,
@@ -245,6 +277,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         return await _progressRenderer.RunForgeQueryProgressAsync(total, wrappedWork, cancellationToken);
     }
 
+    /// <inheritdoc />
     public void UsingPath(string path)
     {
         if (ShouldRender())
@@ -253,6 +286,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void DirectoryDoesNotExist(string path)
     {
         if (ShouldRender())
@@ -261,6 +295,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void ValidatingSptVersion(string version)
     {
         _webProgressTracker?.ReportStep(
@@ -274,6 +309,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void SptVersionValidated(string version)
     {
         if (ShouldRender())
@@ -282,6 +318,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void SptUpdateAvailable(SptVersionResult latest)
     {
         if (ShouldRender())
@@ -290,6 +327,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void CheckModsExtendedUpdate(
         CheckModsExtendedUpdateResult result,
         SemanticVersioning.Version? sptVersion = null
@@ -301,6 +339,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void NoModsFound()
     {
         if (ShouldRender())
@@ -309,6 +348,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void VersionCompatibilityResults(List<Mod> mods, SemanticVersioning.Version sptVersion)
     {
         if (ShouldRender())
@@ -317,6 +357,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void LoadingWarnings(List<Mod> modsWithWarnings)
     {
         if (ShouldRender())
@@ -325,6 +366,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void ReconciliationResults(ModReconciliationResult result)
     {
         if (ShouldRender())
@@ -333,6 +375,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void MisplacedMods(MisplacedModReport report)
     {
         if (ShouldRender())
@@ -341,6 +384,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void UnverifiedMods(List<Mod> mods)
     {
         if (ShouldRender())
@@ -349,6 +393,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void DependencyResults(DependencyAnalysisResult result)
     {
         if (ShouldRender())
@@ -357,6 +402,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void VersionTable(List<Mod> mods)
     {
         if (ShouldRender())
@@ -365,11 +411,13 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public bool PromptFetchRemoteIgnores()
     {
         return _promptService.PromptFetchRemoteIgnores();
     }
 
+    /// <inheritdoc />
     public void RemoteIgnoresMerged(int added)
     {
         if (ShouldRender())
@@ -378,6 +426,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void RemoteIgnoresUnavailable()
     {
         if (ShouldRender())
@@ -386,16 +435,19 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates)
     {
         return _promptService.PromptEndOfRun(openableUpdateCount, canManageIgnoredUpdates);
     }
 
+    /// <inheritdoc />
     public IReadOnlyList<Mod> SelectUpdatesToIgnore(IReadOnlyList<Mod> candidates, ISet<int> preIgnoredApiModIds)
     {
         return _promptService.SelectUpdatesToIgnore(candidates, preIgnoredApiModIds);
     }
 
+    /// <inheritdoc />
     public void UpdatePagesOpened(int opened, int total)
     {
         if (ShouldRender())
@@ -404,11 +456,13 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public bool PromptReportIgnores()
     {
         return _promptService.PromptReportIgnores();
     }
 
+    /// <inheritdoc />
     public void IgnoreReportOpened(string url, bool browserOpened, bool prefilled)
     {
         if (ShouldRender())
@@ -417,6 +471,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void ApplicationFooter(string version, string hash, string logFilePath)
     {
         if (ShouldRender())
@@ -425,6 +480,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void PendingConfirmationsSummary(IReadOnlyList<PendingConfirmation> pendingConfirmations)
     {
         if (ShouldRender())
@@ -433,16 +489,19 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
     {
         return _promptService.PromptForConfirmationAsync(confirmation);
     }
 
+    /// <inheritdoc />
     public bool PromptLoadFromCache(DateTimeOffset cacheTime)
     {
         return _promptService.PromptLoadFromCache(cacheTime);
     }
 
+    /// <inheritdoc />
     public void IgnoreAddAlreadyIgnored(int apiModId, string localVersion, string latestVersion)
     {
         if (ShouldRender())
@@ -451,6 +510,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void IgnoreAddSuccess(int apiModId, string localVersion, string latestVersion)
     {
         if (ShouldRender())
@@ -459,6 +519,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void IgnoreRemoveNotFound(int apiModId)
     {
         if (ShouldRender())
@@ -467,6 +528,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void IgnoreRemoveSuccess(int removedCount, int apiModId)
     {
         if (ShouldRender())
@@ -475,6 +537,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void IgnoredUpdatesList(IReadOnlyList<IgnoredUpdate> ignores, ListFilterOptions? options = null)
     {
         if (_runtimeConfig.SuppressPipelineOutput)
@@ -512,6 +575,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
+    /// <inheritdoc />
     public void InstalledModsList(
         IReadOnlyList<Mod> serverMods,
         IReadOnlyList<Mod> clientMods,

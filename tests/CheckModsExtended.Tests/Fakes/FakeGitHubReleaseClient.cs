@@ -10,15 +10,18 @@ public sealed class FakeGitHubReleaseClient : IGitHubReleaseClient
     public Func<string, string?>? OnTryGetLatestReleaseAssetUrlAsync;
     public Func<string, string?, string?>? OnTryGetLatestReleaseAssetUrlAsyncWithVersion;
 
-    public Task<string?> TryGetLatestReleaseAssetUrlAsync(string sourceCodeUrl, CancellationToken token = default)
+    public Task<string?> TryGetLatestReleaseAssetUrlAsync(
+        string sourceCodeUrl,
+        CancellationToken cancellationToken = default
+    )
     {
-        return TryGetLatestReleaseAssetUrlAsync(sourceCodeUrl, null, token);
+        return TryGetLatestReleaseAssetUrlAsync(sourceCodeUrl, null, cancellationToken);
     }
 
     public Task<string?> TryGetLatestReleaseAssetUrlAsync(
         string sourceCodeUrl,
         string? expectedVersion,
-        CancellationToken token = default
+        CancellationToken cancellationToken = default
     )
     {
         if (OnTryGetLatestReleaseAssetUrlAsyncWithVersion != null)
@@ -36,7 +39,7 @@ public sealed class FakeGitHubReleaseClient : IGitHubReleaseClient
     public Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(
         string owner,
         string repo,
-        CancellationToken token = default
+        CancellationToken cancellationToken = default
     )
     {
         if (OnGetLatestReleaseVersionAsync != null)

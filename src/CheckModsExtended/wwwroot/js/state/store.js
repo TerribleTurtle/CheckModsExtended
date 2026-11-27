@@ -4,8 +4,32 @@
  */
 
 /**
- * Creates a fresh initial state object for modManager.
- * @returns {Object}
+ * @typedef {Object} ModManagerState
+ * @property {import('../types.js').ModDto[]} mods - All mods from the latest scan or cache.
+ * @property {Array<{foundPath: string, reason: string, suggestedPath: string, modsLabel: string}>} misplacedMods - Normalized misplaced/cross-installed mod entries.
+ * @property {{search: string, status: string, type: string}} filters - Active table search, status, and type filters.
+ * @property {{column: string, direction: string}} sort - Active table sort column and direction.
+ * @property {Object} ui - Transient UI flags, modals, toasts, and telemetry fields.
+ * @property {{sptVersion: string|null, sptPath: string|null, appVersion: string|null, appUpdateAvailable: boolean, lastScan: number|null, theme: string}} meta - Application and SPT installation metadata.
+ * @property {string[]} selectedModIds - Keys of mods selected for batch operations.
+ * @property {{planning: boolean, installing: boolean, planResults: import('../types.js').ModInstallResult[], installResults: import('../types.js').ModInstallResult[], componentFilter: string, keepExtraFiles: boolean, createBackup: boolean}} updater - Mod updater workflow state.
+ * @property {{loading: boolean, restoring: boolean, creating: boolean, items: import('../types.js').ModBackupEntry[]}} backups - Backup inventory and operation state.
+ * @property {Array<import('../types.js').IgnoredUpdate & {id: number, sourceLabel: string}>} ignores - Loaded ignore entries normalized for the modal.
+ * @property {import('../types.js').ConfirmedMatchDto[]} confirmedMatches - Persisted user-confirmed mod matches.
+ * @property {Record<string, any>|null} settings - Normalized persisted settings JSON.
+ * @property {import('../types.js').ModDto|null} selectedMod - Mod currently displayed in the docked inspector.
+ * @property {import('../types.js').ModDto|null} confirmTarget - Mod currently targeted by the match confirmation modal.
+ * @property {number} loaderProgress - Current progress bar percentage (0–100).
+ * @property {number} loaderPhase - Numeric progress phase bucket (0–3).
+ * @property {number} loaderRunId - Monotonic run identifier from SSE `ScanProgress.runId`.
+ * @property {string} loaderText - Current progress status line.
+ * @property {EventSource|null} loaderEventSource - Active SSE connection for `/api/scan/progress`.
+ * @property {import('../types.js').ModDto[]} filteredMods - Filtered and sorted subset of `mods` rendered in the table.
+ */
+
+/**
+ * Creates a fresh initial state object for `modManager`.
+ * @returns {ModManagerState}
  */
 export function createInitialState() {
     return {

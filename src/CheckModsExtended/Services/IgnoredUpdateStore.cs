@@ -75,7 +75,7 @@ public sealed class IgnoredUpdateStore(
         );
     }
 
-    /// <summary>Value-based overload of <see cref="IsIgnoredAsync"/>.</summary>
+    /// <summary>Value-based overload of <see cref="IsIgnoredAsync(Mod, CancellationToken)"/>.</summary>
     internal async Task<bool> IsIgnoredAsync(
         int apiModId,
         string localVersion,
@@ -102,7 +102,7 @@ public sealed class IgnoredUpdateStore(
         );
     }
 
-    /// <summary>Value-based overload of <see cref="GetIgnoredUpdateAsync"/>.</summary>
+    /// <summary>Value-based overload of <see cref="GetIgnoredUpdateAsync(Mod, CancellationToken)"/>.</summary>
     internal async Task<IgnoredUpdate?> GetIgnoredUpdateAsync(
         int apiModId,
         string localVersion,
@@ -330,6 +330,7 @@ public sealed class IgnoredUpdateStore(
         return $"{apiModId}|{localVersion}|{latestVersion}";
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         _lock.Dispose();

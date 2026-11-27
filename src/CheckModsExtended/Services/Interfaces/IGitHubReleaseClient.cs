@@ -13,9 +13,9 @@ public interface IGitHubReleaseClient
     /// Returns null if the source URL is not GitHub, if the API rate limit is hit, or if no asset is found.
     /// </summary>
     /// <param name="sourceCodeUrl">The source code URL to parse the repository from.</param>
-    /// <param name="token">Cancellation token.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The direct asset download URL, or null.</returns>
-    Task<string?> TryGetLatestReleaseAssetUrlAsync(string sourceCodeUrl, CancellationToken token = default);
+    Task<string?> TryGetLatestReleaseAssetUrlAsync(string sourceCodeUrl, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Attempts to fetch the direct download URL for a release asset (e.g., .zip) from the latest GitHub release,
@@ -23,12 +23,12 @@ public interface IGitHubReleaseClient
     /// </summary>
     /// <param name="sourceCodeUrl">The source code URL to parse the repository from.</param>
     /// <param name="expectedVersion">Optional expected release version tag to match against the latest GitHub release.</param>
-    /// <param name="token">Cancellation token.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The direct asset download URL, or null.</returns>
     Task<string?> TryGetLatestReleaseAssetUrlAsync(
         string sourceCodeUrl,
         string? expectedVersion,
-        CancellationToken token = default
+        CancellationToken cancellationToken = default
     );
 
     /// <summary>
@@ -36,11 +36,11 @@ public interface IGitHubReleaseClient
     /// </summary>
     /// <param name="owner">The repository owner.</param>
     /// <param name="repo">The repository name.</param>
-    /// <param name="token">Cancellation token.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The latest version tag and HTML URL, or null if it fails.</returns>
     Task<(string? Version, string? Url)> GetLatestReleaseVersionAsync(
         string owner,
         string repo,
-        CancellationToken token = default
+        CancellationToken cancellationToken = default
     );
 }

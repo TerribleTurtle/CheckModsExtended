@@ -25,18 +25,30 @@ public sealed class IgnoreAddCommand : AsyncCommand<IgnoreAddCommand.Settings>
     /// </summary>
     public sealed class Settings : GlobalSettings
     {
+        /// <summary>
+        /// Gets or sets the Forge API ID of the mod to ignore.
+        /// </summary>
         [CommandArgument(0, "<ApiModId>")]
         [Description("The Forge API ID of the mod.")]
         public int ApiModId { get; set; }
 
+        /// <summary>
+        /// Gets or sets the locally installed version string of the mod.
+        /// </summary>
         [CommandArgument(1, "<LocalVersion>")]
         [Description("Your locally installed version.")]
         public string LocalVersion { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Gets or sets the remote latest version string to ignore.
+        /// </summary>
         [CommandArgument(2, "<LatestVersion>")]
         [Description("The remote version to ignore.")]
         public string LatestVersion { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Gets or sets an optional display name for the mod.
+        /// </summary>
         [CommandOption("-n|--name <NAME>")]
         [Description("Optional display name of the mod.")]
         public string? Name { get; set; }

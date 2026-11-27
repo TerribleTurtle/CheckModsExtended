@@ -6,6 +6,11 @@ import { ApiService } from '../services/api.js';
 import { compareSemVer } from '../utils.js';
 
 export const backupsMethods = {
+    /**
+     * Opens the backups modal and loads available backup entries (optionally filtered to one mod).
+     * @param {import('../types.js').ModDto|null} [mod=null] - Optional mod to filter backups for.
+     * @returns {Promise<import('../types.js').ModBackupEntry[]>}
+     */
     openBackupsModal(mod = null) {
         this.ui.lastFocus = document.activeElement;
         this.ui.backupsModalOpen = true;
@@ -13,6 +18,10 @@ export const backupsMethods = {
         return this.loadBackups(modFilter);
     },
 
+    /**
+     * Closes the backups modal and restores focus to the triggering element.
+     * @returns {void}
+     */
     closeBackupsModal() {
         this.ui.backupsModalOpen = false;
         if (this.ui.lastFocus) {
@@ -21,6 +30,11 @@ export const backupsMethods = {
         }
     },
 
+    /**
+     * Fetches mod backup archives from `/api/backups` into `backups.items`.
+     * @param {import('../types.js').ModDto|string|null} [mod=null] - Optional mod DTO or name/ID filter string.
+     * @returns {Promise<import('../types.js').ModBackupEntry[]>}
+     */
     async loadBackups(mod = null) {
         this.backups.loading = true;
         try {
@@ -39,6 +53,11 @@ export const backupsMethods = {
         }
     },
 
+    /**
+     * Filters loaded `backups.items` matching a mod DTO, name, or Forge API ID.
+     * @param {import('../types.js').ModDto|string|null|undefined} modOrName - Mod DTO or search term.
+     * @returns {import('../types.js').ModBackupEntry[]}
+     */
     getBackupsForMod(modOrName) {
         if (!modOrName) return this.backups.items;
         const term = (typeof modOrName === 'string' ? modOrName : (modOrName.localName || modOrName.name || String(modOrName.id || ''))).toLowerCase();
@@ -50,6 +69,11 @@ export const backupsMethods = {
         });
     },
 
+    /**
+     * Restores a mod backup archive via `/api/backups/restore` and synchronizes the mod entry in place.
+     * @param {string|import('../types.js').ModBackupEntry|import('../types.js').RestoreBackupRequest} payload - Backup zip path, entry, or request payload.
+     * @returns {Promise<import('../types.js').RestoreBackupResponse|null>}
+     */
     async restoreBackup(payload) {
         let req;
         if (typeof payload === 'string') {
@@ -150,6 +174,11 @@ export const backupsMethods = {
         }
     },
 
+    /**
+     * Creates a manual backup archive for a single mod via `/api/backups/create`.
+     * @param {import('../types.js').ModDto|null} [mod=null] - Target mod, defaulting to `selectedMod`.
+     * @returns {Promise<import('../types.js').CreateBackupResponse|null>}
+     */
     async createModBackup(mod = null) {
         const target = mod || this.selectedMod;
         if (!target) {
@@ -186,6 +215,10 @@ export const backupsMethods = {
         }
     },
 
+    /**
+     * Creates manual backup archives for all currently selected mods.
+     * @returns {Promise<import('../types.js').CreateBackupResponse|null>}
+     */
     async backupSelectedMods() {
         const mods = this.selectedMods;
         if (!mods || mods.length === 0) {
@@ -220,6 +253,10 @@ export const backupsMethods = {
         }
     },
 
+    /**
+     * Creates manual backup archives for every installed mod in the active SPT installation.
+     * @returns {Promise<import('../types.js').CreateBackupResponse|null>}
+     */
     async backupAllMods() {
         this.backups.creating = true;
         try {

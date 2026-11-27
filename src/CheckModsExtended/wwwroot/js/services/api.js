@@ -32,8 +32,8 @@ async function parseErrorMessage(response, fallbackMessage) {
 
 /**
  * Performs a lightweight local file scan.
- * @param {AbortSignal} [signal]
- * @returns {Promise<Object>} Local mods found on disk.
+ * @param {AbortSignal} [signal] - Optional abort signal to cancel the request.
+ * @returns {Promise<import('../types.js').LocalScanResponse>} Local mods and misplaced-mod report found on disk.
  */
 export async function fetchLocalScan(signal) {
     const response = await fetch('/api/local', { signal });
@@ -42,8 +42,8 @@ export async function fetchLocalScan(signal) {
 }
 
 /**
- * Fetches the current status of the application.
- * @returns {Promise<Object|null>} The status object (e.g., version, scan state) or null on error.
+ * Fetches application status metadata, active SPT path/version, and app update availability.
+ * @returns {Promise<import('../types.js').StatusResponse|null>} Status metadata (`status`, `version`, `sptVersion`, `latestAppVersion`, `appUpdateAvailable`, `sptPath`), or `null` on error.
  */
 export async function fetchStatus() {
     try {
@@ -57,8 +57,8 @@ export async function fetchStatus() {
 }
 
 /**
- * Initiates a new scan and fetches the results.
- * @returns {Promise<Object>} The scan result containing the parsed mod data.
+ * Initiates a new scan against the Forge API and returns the analyzed results.
+ * @returns {Promise<import('../types.js').ScanResponse>} The scan result containing analyzed mods and misplaced-mod report.
  */
 export async function fetchScan() {
     const response = await fetch('/api/scan', { method: 'POST' });
@@ -67,8 +67,8 @@ export async function fetchScan() {
 }
 
 /**
- * Fetches the list of ignored mods.
- * @returns {Promise<Array<Object>>} Array of ignored mod objects.
+ * Fetches the list of ignored mod updates.
+ * @returns {Promise<import('../types.js').IgnoredUpdate[]>} Array of ignored update entries.
  */
 export async function fetchIgnores() {
     const response = await fetch('/api/ignores');
@@ -77,12 +77,12 @@ export async function fetchIgnores() {
 }
 
 /**
- * Adds a mod to the ignore list.
- * @param {string|number} id - Mod API ID.
+ * Adds a mod update to the ignore list.
+ * @param {string|number} id - Forge API mod ID.
  * @param {string} localVersion - Currently installed version.
- * @param {string} latestVersion - Latest version available.
- * @param {string|null} [name] - Optional mod display name.
- * @param {string|null} [localGuid] - Optional local mod GUID.
+ * @param {string} latestVersion - Remote latest version to suppress.
+ * @param {string|null} [name=null] - Optional mod display name.
+ * @param {string|null} [localGuid=null] - Optional local mod GUID.
  * @returns {Promise<void>}
  */
 export async function ignoreMod(id, localVersion, latestVersion, name = null, localGuid = null) {
@@ -98,8 +98,8 @@ export async function ignoreMod(id, localVersion, latestVersion, name = null, lo
 }
 
 /**
- * Removes a mod from the ignore list.
- * @param {string|number} id - Mod API ID.
+ * Removes all ignore entries for a mod from the ignore list.
+ * @param {string|number} id - Forge API mod ID.
  * @returns {Promise<void>}
  */
 export async function unignoreMod(id) {
@@ -110,7 +110,7 @@ export async function unignoreMod(id) {
 }
 
 /**
- * Opens a given target URL or local directory in the host system.
+ * Opens a given target URL or local directory on the host system.
  * @param {string} target - The URL or local path to open.
  * @returns {Promise<void>}
  */
@@ -124,8 +124,8 @@ export async function systemOpen(target) {
 }
 
 /**
- * Fetches the cached mod scan results.
- * @returns {Promise<Object|null>} The cached scan response or null if no cache exists.
+ * Fetches the cached mod scan snapshot for the active SPT installation.
+ * @returns {Promise<import('../types.js').ScanCacheRecord|null>} The cached scan record, or `null` if no valid cache exists.
  */
 export async function fetchCache() {
     try {
@@ -142,8 +142,8 @@ export async function fetchCache() {
 }
 
 /**
- * Fetches the current settings from the backend.
- * @returns {Promise<Object>} The settings object.
+ * Fetches the current settings JSON object from the backend.
+ * @returns {Promise<Record<string, any>>} The settings object.
  */
 export async function fetchSettings() {
     const response = await fetch('/api/settings');
@@ -152,8 +152,8 @@ export async function fetchSettings() {
 }
 
 /**
- * Saves the settings object to the backend.
- * @param {Object} settings - The updated settings object.
+ * Persists the updated settings object to the backend.
+ * @param {Record<string, any>} settings - The updated settings object.
  * @returns {Promise<void>}
  */
 export async function saveSettings(settings) {
@@ -168,9 +168,9 @@ export async function saveSettings(settings) {
 /**
  * Confirms or rejects a candidate mod match.
  * @param {string} localGuid - Local GUID of the mod.
- * @param {boolean} accept - Whether to accept candidate match.
+ * @param {boolean} accept - Whether to accept the candidate match.
  * @param {number|null} [apiModId=null] - Optional explicit Forge API mod ID when re-linking.
- * @returns {Promise<Object>}
+ * @returns {Promise<import('../types.js').ModDto>} Updated mod DTO after confirmation or rejection.
  */
 export async function confirmModMatch(localGuid, accept, apiModId = null) {
     const payload = { localGuid, accept };
@@ -190,7 +190,7 @@ export async function confirmModMatch(localGuid, accept, apiModId = null) {
 
 /**
  * Fetches all manually confirmed mod matches.
- * @returns {Promise<Array<Object>>}
+ * @returns {Promise<import('../types.js').ConfirmedMatchDto[]>} Persisted confirmed match mappings.
  */
 export async function fetchConfirmedMatches() {
     const res = await fetch('/api/confirmed-matches');
@@ -201,7 +201,7 @@ export async function fetchConfirmedMatches() {
 /**
  * Unlinks a previously confirmed mod match.
  * @param {string} localGuid - Local GUID of the mod to unlink.
- * @returns {Promise<Object>}
+ * @returns {Promise<import('../types.js').ModDto|import('../types.js').MessageResponse>} Updated unlinked mod DTO, or a message response if not in memory.
  */
 export async function unlinkConfirmedMatch(localGuid) {
     const res = await fetch('/api/confirm/unlink', {
@@ -216,9 +216,9 @@ export async function unlinkConfirmedMatch(localGuid) {
 }
 
 /**
- * Previews updates (dry run) without modifying disk files.
- * @param {Object} [payload={}] - Update request payload.
- * @returns {Promise<Object>} Update planning results.
+ * Previews mod updates (dry run) without modifying disk files.
+ * @param {import('../types.js').UpdateModsRequest} [payload={}] - Update planning request options.
+ * @returns {Promise<import('../types.js').UpdateModsResponse>} Update planning results.
  */
 export async function planUpdates(payload = {}) {
     const res = await fetch('/api/updates/plan', {
@@ -233,9 +233,9 @@ export async function planUpdates(payload = {}) {
 }
 
 /**
- * Executes installation of mod updates.
- * @param {Object} [payload={}] - Update request payload.
- * @returns {Promise<Object>} Update installation results.
+ * Executes download and installation of mod updates.
+ * @param {import('../types.js').UpdateModsRequest} [payload={}] - Update installation request options.
+ * @returns {Promise<import('../types.js').UpdateModsResponse>} Update installation results.
  */
 export async function installUpdates(payload = {}) {
     const res = await fetch('/api/updates/install', {
@@ -250,9 +250,9 @@ export async function installUpdates(payload = {}) {
 }
 
 /**
- * Retrieves mod backup archives.
- * @param {string|null} [mod=null] - Optional mod name or id filter.
- * @returns {Promise<Object>} Backups response.
+ * Retrieves mod backup archives for the active SPT installation.
+ * @param {string|null} [mod=null] - Optional mod name or ID filter.
+ * @returns {Promise<import('../types.js').BackupsResponse>} Backups response payload.
  */
 export async function getBackups(mod = null) {
     const url = mod ? `/api/backups?mod=${encodeURIComponent(mod)}` : '/api/backups';
@@ -264,9 +264,9 @@ export async function getBackups(mod = null) {
 }
 
 /**
- * Restores a mod backup from archive.
- * @param {Object} [payload={}] - Restore request payload.
- * @returns {Promise<Object>} Restore result.
+ * Restores a mod backup from an archive.
+ * @param {import('../types.js').RestoreBackupRequest} [payload={}] - Restore request payload.
+ * @returns {Promise<import('../types.js').RestoreBackupResponse>} Restore outcome including any synchronized `updatedMod`.
  */
 export async function restoreBackup(payload = {}) {
     const res = await fetch('/api/backups/restore', {
@@ -281,9 +281,9 @@ export async function restoreBackup(payload = {}) {
 }
 
 /**
- * Creates manual backups for specified or all mods.
- * @param {Object} [payload={}] - Create backup request payload.
- * @returns {Promise<Object>} Backup creation result.
+ * Creates manual backups for specified or all installed mods.
+ * @param {import('../types.js').CreateBackupRequest} [payload={}] - Create backup request payload.
+ * @returns {Promise<import('../types.js').CreateBackupResponse>} Backup creation summary.
  */
 export async function createBackup(payload = {}) {
     const res = await fetch('/api/backups/create', {
@@ -299,8 +299,8 @@ export async function createBackup(payload = {}) {
 
 /**
  * Sets or switches the active SPT installation directory.
- * @param {string} path - Target directory path.
- * @returns {Promise<Object>} Set path response.
+ * @param {string} path - Target SPT directory path.
+ * @returns {Promise<import('../types.js').SetSptPathResponse>} Validated SPT path and version response.
  */
 export async function setSptPath(path) {
     const res = await fetch('/api/system/path', {
@@ -317,7 +317,7 @@ export async function setSptPath(path) {
 /**
  * Opens the native OS folder selection dialog on the host machine.
  * @param {string|null} [initialPath=null] - Optional starting directory path.
- * @returns {Promise<Object>} Pick folder response with { path, cancelled, supported }.
+ * @returns {Promise<import('../types.js').PickFolderResponse>} Folder picker result (`path`, `cancelled`, `supported`).
  */
 export async function pickFolder(initialPath = null) {
     const body = initialPath && initialPath.trim()
@@ -335,9 +335,9 @@ export async function pickFolder(initialPath = null) {
 }
 
 /**
- * Exports application diagnostic zip bundle.
- * @param {string|null} [outputDirectory] - Optional destination directory or .zip file path.
- * @returns {Promise<Object>} Diagnostic export response.
+ * Exports an application diagnostic `.zip` bundle to disk.
+ * @param {string|null} [outputDirectory=null] - Optional destination directory or `.zip` file path.
+ * @returns {Promise<import('../types.js').DiagExportResponse>} Diagnostic export response containing `archivePath` and `message`.
  */
 export async function exportDiagnostics(outputDirectory = null) {
     const body = outputDirectory && outputDirectory.trim() ? JSON.stringify({ outputDirectory: outputDirectory.trim() }) : undefined;
@@ -353,8 +353,8 @@ export async function exportDiagnostics(outputDirectory = null) {
 }
 
 /**
- * Clears application cache and temporary scan state.
- * @returns {Promise<Object>} Clean result.
+ * Clears cached scan data, ignored updates, confirmed matches, logs, and in-memory scan state while preserving mod backups.
+ * @returns {Promise<import('../types.js').MessageResponse>} Status message confirming cleanup.
  */
 export async function cleanAppData() {
     const res = await fetch('/api/system/clean', {

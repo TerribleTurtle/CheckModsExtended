@@ -12,6 +12,9 @@ using Microsoft.Extensions.Options;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// File-backed <see cref="IConfirmedMatchStore"/> persisting user-confirmed local GUID to Forge API mod ID mappings.
+/// </summary>
 public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
 {
     private readonly IFileSystem _fileSystem;
@@ -20,6 +23,12 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
     private readonly SemaphoreSlim _lock = new(1, 1);
     private volatile IReadOnlyDictionary<string, int>? _cachedConfirmedMatches;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ConfirmedMatchStore"/> class.
+    /// </summary>
+    /// <param name="fileSystem">The file system abstraction used for reading and writing the store file.</param>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="appPaths">The application data directory options.</param>
     public ConfirmedMatchStore(IFileSystem fileSystem, ILogger<ConfirmedMatchStore> logger, IOptions<AppPaths> appPaths)
     {
         _fileSystem = fileSystem;
@@ -207,6 +216,7 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
         _cachedConfirmedMatches = matches;
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         _lock.Dispose();

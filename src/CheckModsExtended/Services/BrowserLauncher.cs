@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace CheckModsExtended.Services;
 
 /// <summary>
-/// Default <see cref="IBrowserLauncher"/>. Opens URLs via the OS shell.
+/// Default <see cref="IBrowserLauncher"/>. Opens URLs or local paths via the OS shell.
 /// </summary>
 public sealed class BrowserLauncher(
     ILogger<BrowserLauncher> logger,

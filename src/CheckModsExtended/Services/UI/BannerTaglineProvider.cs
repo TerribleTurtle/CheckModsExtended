@@ -44,6 +44,10 @@ public static class BannerTaglineProvider
         "Dicky needles!",
     ];
 
+    /// <summary>
+    /// Returns a randomly selected tagline for display under the application banner.
+    /// </summary>
+    /// <returns>A tagline string.</returns>
     public static string GetRandomTagline()
     {
         return _bannerTaglines[Random.Shared.Next(_bannerTaglines.Length)];

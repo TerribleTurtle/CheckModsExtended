@@ -7,6 +7,10 @@ import { ApiService } from '../services/api.js';
 import { compareSemVer } from '../utils.js';
 
 export const updaterMethods = {
+    /**
+     * Opens the batch update preview modal and saves the currently focused element.
+     * @returns {void}
+     */
     openUpdateModal() {
         if (!this.ui.updateModalOpen) {
             this.ui.lastFocus = document.activeElement;
@@ -14,6 +18,10 @@ export const updaterMethods = {
         this.ui.updateModalOpen = true;
     },
 
+    /**
+     * Closes the batch update preview modal and restores focus.
+     * @returns {void}
+     */
     closeUpdateModal() {
         this.ui.updateModalOpen = false;
         if (this.ui.lastFocus) {
@@ -22,6 +30,11 @@ export const updaterMethods = {
         }
     },
 
+    /**
+     * Requests a dry-run update plan from `/api/updates/plan` and merges results into `updater.planResults`.
+     * @param {import('../types.js').UpdateModsRequest & {openModal?: boolean}} [options={}] - Target mods, install options, and modal flag.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async planModUpdates({ modIds = null, modNames = null, componentFilter = null, keepExtraFiles = null, createBackup = null, openModal = false } = {}) {
         const filter = componentFilter ?? this.updater.componentFilter ?? 'all';
         const keepExtra = keepExtraFiles ?? this.updater.keepExtraFiles ?? false;
@@ -62,6 +75,11 @@ export const updaterMethods = {
         }
     },
 
+    /**
+     * Installs mod updates via `/api/updates/install`, synchronizes updated mod state in place, and refreshes backups.
+     * @param {import('../types.js').UpdateModsRequest} [options={}] - Target mods and installation options.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async installModUpdates({ modIds = null, modNames = null, componentFilter = null, keepExtraFiles = null, createBackup = null } = {}) {
         const filter = componentFilter ?? this.updater.componentFilter ?? 'all';
         const keepExtra = keepExtraFiles ?? this.updater.keepExtraFiles ?? false;
@@ -157,6 +175,11 @@ export const updaterMethods = {
         }
     },
 
+    /**
+     * Selects a single mod, switches the inspector to `'updater'`, and previews its update inline.
+     * @param {import('../types.js').ModDto|null} [mod=null] - Target mod, defaulting to `selectedMod`.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async previewUpdate(mod = null) {
         const target = mod || this.selectedMod;
         if (!target) {
@@ -178,6 +201,11 @@ export const updaterMethods = {
         return await this.planModUpdates({ modIds, modNames, openModal: false });
     },
 
+    /**
+     * Selects a single mod, switches the inspector to `'updater'`, and installs its update.
+     * @param {import('../types.js').ModDto|null} [mod=null] - Target mod, defaulting to `selectedMod`.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async applyUpdate(mod = null) {
         const target = mod || this.selectedMod;
         if (!target) {
@@ -199,6 +227,10 @@ export const updaterMethods = {
         return await this.installModUpdates({ modIds, modNames });
     },
 
+    /**
+     * Opens the update modal and previews dry-run plans for all updatable selected mods.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async previewSelectedUpdates() {
         const mods = (this.selectedMods || []).filter(m =>
             this.canUpdateMod
@@ -219,6 +251,10 @@ export const updaterMethods = {
         });
     },
 
+    /**
+     * Installs updates for all updatable selected mods.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async applySelectedUpdates() {
         const mods = (this.selectedMods || []).filter(m =>
             this.canUpdateMod
@@ -237,6 +273,10 @@ export const updaterMethods = {
         });
     },
 
+    /**
+     * Opens the update modal and previews dry-run plans for all mods in `safeUpdates`.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async previewAllSafeUpdates() {
         const safeMods = this.safeUpdates;
         if (safeMods.length === 0) {
@@ -253,6 +293,10 @@ export const updaterMethods = {
         });
     },
 
+    /**
+     * Installs the mods currently listed in `updater.planResults` (or all eligible mods if no plan is active).
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async installPlannedUpdates() {
         const plans = this.updater.planResults || [];
         if (plans.length === 0) {
@@ -266,6 +310,10 @@ export const updaterMethods = {
         });
     },
 
+    /**
+     * Re-runs dry-run planning for the targets currently shown in the update modal.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async refreshPlannedUpdates() {
         const plans = this.updater.planResults || [];
         if (plans.length === 0) {
@@ -280,6 +328,10 @@ export const updaterMethods = {
         });
     },
 
+    /**
+     * Refreshes the inline inspector update preview for `selectedMod` without opening the batch modal.
+     * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
+     */
     async refreshInspectorPlan() {
         const target = this.selectedMod;
         if (!target || !this.canUpdateMod(target)) {

@@ -15,12 +15,17 @@ public sealed class CacheResultsStep : IWorkflowStep
 {
     private readonly IScanCacheService _cacheService;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="CacheResultsStep"/> class.
+    /// </summary>
+    /// <param name="cacheService">The scan cache service used to persist scan snapshots.</param>
     public CacheResultsStep(IScanCacheService cacheService)
     {
         _cacheService = cacheService;
     }
 
-    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         if (context.IsCancelled)
         {

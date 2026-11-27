@@ -15,7 +15,7 @@ public sealed class ValidateSptPathStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         logger.LogDebug("Validating SPT path");
         context.SptPath = initializationService.GetValidatedSptPath(context.Args);

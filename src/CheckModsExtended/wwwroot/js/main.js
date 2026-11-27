@@ -87,6 +87,11 @@ export function createModManager() {
     const state = createInitialState();
 
     const coreMethods = {
+        /**
+         * Initializes Alpine watchers, restores persisted UI preferences, fetches status/settings/cache,
+         * and triggers drift checks or an initial scan as needed.
+         * @returns {void}
+         */
         init() {
             this.$watch('mods', () => {
                 this.updateFilteredMods();
@@ -168,12 +173,20 @@ export function createModManager() {
             }, 10000);
         },
 
+        /**
+         * Toggles between `'dark'` and `'light'` UI themes and persists the choice in `localStorage`.
+         * @returns {void}
+         */
         toggleTheme() {
             this.meta.theme = this.meta.theme === 'dark' ? 'light' : 'dark';
             document.documentElement.dataset.theme = this.meta.theme;
             localStorage.setItem('cme-theme', this.meta.theme);
         },
 
+        /**
+         * Runs an offline local scan in the background and flags `ui.driftDetected` if installed mods differ from cached state.
+         * @returns {Promise<void>}
+         */
         async checkDrift() {
             if (this.ui.scanning) return;
             
@@ -201,6 +214,10 @@ export function createModManager() {
             }
         },
 
+        /**
+         * Triggers a full Forge API scan via `/api/scan`, streaming SSE progress and updating `mods` and `misplacedMods`.
+         * @returns {Promise<void>}
+         */
         async handleScan() {
             if (this.ui.scanning) return;
             this.ui.scanning = true;
@@ -228,6 +245,10 @@ export function createModManager() {
             }
         },
 
+        /**
+         * Runs an offline local scan via `/api/local` and merges on-disk mod changes with cached Forge API metadata.
+         * @returns {Promise<void>}
+         */
         async handleLocalScan() {
             if (this.ui.scanning) return;
             this.ui.scanning = true;
@@ -332,14 +353,26 @@ export function createModManager() {
             }
         },
 
+        /**
+         * Opens the `/api/scan/progress` SSE progress stream for the active operation.
+         * @returns {void}
+         */
         startLoader() {
             subscribeScanProgress(this);
         },
 
+        /**
+         * Closes the active SSE progress stream and marks progress complete.
+         * @returns {void}
+         */
         stopLoader() {
             stopScanProgress(this);
         },
 
+        /**
+         * Formats the elapsed time since the last completed scan.
+         * @returns {string}
+         */
         formatTimeAgo() {
             if (!this.meta.lastScan) return 'Never';
             const seconds = Math.floor((this.ui.currentTime - this.meta.lastScan) / 1000);
@@ -348,6 +381,13 @@ export function createModManager() {
             return 'Just now';
         },
 
+        /**
+         * Queues a toast notification with optional auto-dismiss duration and action callback.
+         * @param {string} message - Toast text to display.
+         * @param {'info'|'success'|'warning'|'error'} [type='info'] - Visual severity style.
+         * @param {{duration?: number, actionLabel?: string|null, onAction?: (() => void)|null}} [options={}] - Optional timing and action button config.
+         * @returns {void}
+         */
         showToast(message, type = 'info', options = {}) {
             this.ui.toastIdCounter++;
             const id = this.ui.toastIdCounter;
@@ -363,6 +403,11 @@ export function createModManager() {
             });
         },
 
+        /**
+         * Dismisses a toast and invokes its attached action callback, if present.
+         * @param {{id: number, show: boolean, onAction?: (() => void)|null}|null} toast - Toast item whose action was clicked.
+         * @returns {void}
+         */
         handleToastAction(toast) {
             if (!toast) return;
             const fn = toast.onAction;
@@ -373,6 +418,11 @@ export function createModManager() {
             }
         },
 
+        /**
+         * Normalizes a backend `MisplacedModReportDto` or legacy array into flat UI display items.
+         * @param {import('./types.js').MisplacedModReportDto|Array<Object>|null|undefined} raw - Raw misplaced-mod payload.
+         * @returns {Array<{foundPath: string, reason: string, suggestedPath: string, modsLabel: string}>}
+         */
         normalizeMisplacedMods(raw) {
             if (!raw) return [];
             if (Array.isArray(raw)) {
@@ -407,6 +457,10 @@ export function createModManager() {
             return items;
         },
 
+        /**
+         * Opens the settings modal and loads normalized settings and confirmed matches from the backend.
+         * @returns {Promise<void>}
+         */
         async showSettingsDashboard() {
             this.ui.lastFocus = document.activeElement;
             this.ui.showSettingsModal = true;
@@ -422,6 +476,11 @@ export function createModManager() {
             }
         },
 
+        /**
+         * Saves the current `settings` object to `/api/settings` and closes modals on success.
+         * @param {Event} [btnEvent] - Optional button click event for loading indicator styling.
+         * @returns {Promise<void>}
+         */
         async saveSettings(btnEvent) {
             if (btnEvent) btnEvent.target.classList.add('is-loading');
             try {
@@ -435,6 +494,12 @@ export function createModManager() {
             }
         },
 
+        /**
+         * Persists the user's community ignore-list opt-in choice and triggers a rescan when enabled.
+         * @param {boolean} useCommunityList - Whether to enable the community ignore list.
+         * @param {Event} [btnEvent] - Optional button click event for loading indicator styling.
+         * @returns {Promise<void>}
+         */
         async setupCommunityList(useCommunityList, btnEvent) {
             if (btnEvent) btnEvent.target.classList.add('is-loading');
             try {

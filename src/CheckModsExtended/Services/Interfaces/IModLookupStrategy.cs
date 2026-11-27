@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using SemanticVersioning;
 using Version = SemanticVersioning.Version;

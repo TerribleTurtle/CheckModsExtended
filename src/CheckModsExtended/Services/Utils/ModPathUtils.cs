@@ -6,6 +6,9 @@ using CheckModsExtended.Utils;
 
 namespace CheckModsExtended.Services.Utils;
 
+/// <summary>
+/// Shared filesystem path resolution and normalization helpers for SPT server and client mod layouts.
+/// </summary>
 public static class ModPathUtils
 {
     /// <summary>
@@ -222,6 +225,12 @@ public static class ModPathUtils
         return userMods;
     }
 
+    /// <summary>
+    /// Groups client plugin DLL paths by their top-level mod directory under <paramref name="pluginsDir"/>.
+    /// </summary>
+    /// <param name="dllFiles">The list of plugin DLL file paths to group.</param>
+    /// <param name="pluginsDir">The <c>BepInEx/plugins</c> root directory.</param>
+    /// <returns>A case-insensitive dictionary mapping each mod directory path to its contained DLL paths.</returns>
     public static Dictionary<string, List<string>> GroupDllsByDirectory(List<string> dllFiles, string pluginsDir)
     {
         return dllFiles
@@ -229,6 +238,13 @@ public static class ModPathUtils
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Resolves the immediate child directory under <paramref name="pluginsDir"/> containing <paramref name="dllPath"/>,
+    /// or <paramref name="pluginsDir"/> itself when the DLL sits directly in the plugins root.
+    /// </summary>
+    /// <param name="dllPath">The absolute path to the plugin DLL.</param>
+    /// <param name="pluginsDir">The <c>BepInEx/plugins</c> root directory.</param>
+    /// <returns>The resolved mod directory path.</returns>
     public static string GetModDirectory(string dllPath, string pluginsDir)
     {
         var directory = Path.GetDirectoryName(dllPath);

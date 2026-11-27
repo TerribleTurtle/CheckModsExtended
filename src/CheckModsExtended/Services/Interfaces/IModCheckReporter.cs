@@ -7,5 +7,8 @@ namespace CheckModsExtended.Services.Interfaces;
 /// </summary>
 public interface IModCheckReporter : ILoggingReporter, IResultRenderer, IUserPromptService
 {
+    /// <summary>
+    /// Gets a value indicating whether interactive console prompts can be shown.
+    /// </summary>
     bool IsInteractive { get; }
 }

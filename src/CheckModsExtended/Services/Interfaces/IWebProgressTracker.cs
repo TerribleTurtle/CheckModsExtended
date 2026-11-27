@@ -63,7 +63,7 @@ public interface IWebProgressTracker
     /// <summary>
     /// Subscribes to the stream of scan progress updates.
     /// </summary>
-    /// <param name="token">A cancellation token.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>An asynchronous stream of <see cref="ScanProgress"/> updates.</returns>
-    IAsyncEnumerable<ScanProgress> SubscribeAsync(CancellationToken token);
+    IAsyncEnumerable<ScanProgress> SubscribeAsync(CancellationToken cancellationToken = default);
 }

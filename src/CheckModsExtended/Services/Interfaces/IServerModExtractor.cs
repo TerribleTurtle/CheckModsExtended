@@ -3,7 +3,7 @@ using CheckModsExtended.Models;
 namespace CheckModsExtended.Services.Interfaces;
 
 /// <summary>
-/// Extracts SPT Server Mod metadata from package.json.
+/// Extracts SPT server mod metadata from server mod <c>.dll</c> assemblies and <c>package.json</c> manifests.
 /// </summary>
 public interface IServerModExtractor
 {

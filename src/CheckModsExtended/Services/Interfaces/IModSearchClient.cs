@@ -20,7 +20,7 @@ public interface IModSearchClient
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     /// Returns a <see cref="OneOf{T0, T1}"/> where:
-    /// - A <see cref="List{ModSearchResult}"/> containing matching mods.
+    /// - A <see cref="List{T}"/> of <see cref="ModSearchResult"/> containing matching mods.
     /// - An <see cref="ApiError"/> if an API or network error occurs.
     /// </returns>
     /// <example>
@@ -104,7 +104,7 @@ public interface IModSearchClient
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     /// Returns a <see cref="OneOf{T0, T1}"/> where:
-    /// - A <see cref="Dictionary{TKey, TValue}"/> mapping each queried GUID (case-insensitive) to its <see cref="OneOf{ModSearchResult, NotFound, NoCompatibleVersion, ApiError}"/> result.
+    /// - A <see cref="Dictionary{TKey, TValue}"/> mapping each queried GUID (case-insensitive) to its <see cref="OneOf{T0, T1, T2, T3}"/> (<see cref="ModSearchResult"/>, <see cref="NotFound"/>, <see cref="NoCompatibleVersion"/>, or <see cref="ApiError"/>) result.
     /// - An <see cref="ApiError"/> if an API or network error occurs.
     /// </returns>
     Task<

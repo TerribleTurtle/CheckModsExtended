@@ -20,7 +20,7 @@ public sealed class DisplayResultsStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         if (runtimeConfig.SuppressPipelineOutput)
         {

@@ -48,7 +48,7 @@ public interface IModUpdateClient
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     /// Returns a <see cref="OneOf{T0, T1, T2, T3}"/> where:
-    /// - A <see cref="Dictionary{TKey, TValue}"/> mapping each queried <c>identifier:version</c> pair to its <see cref="List{ModDependency}"/>.
+    /// - A <see cref="Dictionary{TKey, TValue}"/> mapping each queried <c>identifier:version</c> pair to its <see cref="List{T}"/> of <see cref="ModDependency"/>.
     /// - <see cref="NotFound"/> if no mod versions were supplied or the dependency information could not be found.
     /// - <see cref="InvalidSptVersion"/> if <paramref name="sptVersion"/> is <see langword="null"/>.
     /// - <see cref="ApiError"/> if an error occurs while communicating with the Forge API.

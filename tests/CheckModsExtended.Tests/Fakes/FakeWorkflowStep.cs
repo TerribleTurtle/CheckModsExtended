@@ -19,7 +19,7 @@ public sealed class FakeWorkflowStep : IWorkflowStep
     public bool WasExecuted { get; private set; }
 
     /// <inheritdoc />
-    public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         WasExecuted = true;
         ExecuteAction?.Invoke(context);

@@ -18,7 +18,7 @@ public interface ISptVersionClient
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     /// Returns a <see cref="OneOf{T0, T1, T2}"/> where:
-    /// - A <see cref="bool"/> that is always <c>true</c> if the version is valid.
+    /// - A <see langword="bool"/> that is always <c>true</c> if the version is valid.
     /// - An <see cref="InvalidSptVersion"/> if the provided SPT version is invalid, unsupported, or not found.
     /// - An <see cref="ApiError"/> if an error occurs while communicating with the Forge API.
     /// </returns>
@@ -43,7 +43,7 @@ public interface ISptVersionClient
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     /// Returns a <see cref="OneOf{T0, T1}"/> where:
-    /// - A <see cref="List{SptVersionResult}"/> containing all SPT versions on success.
+    /// - A <see cref="List{T}"/> of <see cref="SptVersionResult"/> containing all SPT versions on success.
     /// - An <see cref="ApiError"/> if an error occurs while communicating with the Forge API.
     /// </returns>
     /// <example>

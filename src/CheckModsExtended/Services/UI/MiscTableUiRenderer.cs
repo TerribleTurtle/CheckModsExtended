@@ -7,8 +7,12 @@ using Spectre.Console;
 
 namespace CheckModsExtended.Services.UI;
 
+/// <summary>
+/// Spectre.Console implementation of <see cref="IMiscTableUiRenderer"/> for rendering ignored updates, installed mods, and pending confirmations.
+/// </summary>
 public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
 {
+    /// <inheritdoc />
     public void IgnoredUpdatesList(IReadOnlyList<IgnoredUpdate> ignores, ListFilterOptions? options = null)
     {
         AnsiConsole.WriteLine();
@@ -107,6 +111,7 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
         return filtered.ToList();
     }
 
+    /// <inheritdoc />
     public void InstalledModsList(
         IReadOnlyList<Mod> serverMods,
         IReadOnlyList<Mod> clientMods,
@@ -214,6 +219,7 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
         return allMods.ToList();
     }
 
+    /// <inheritdoc />
     public void PendingConfirmationsSummary(IReadOnlyList<PendingConfirmation> pendingConfirmations)
     {
         AnsiConsole.MarkupLine($"\n[yellow]Found {pendingConfirmations.Count} match(es) that need confirmation...[/]");

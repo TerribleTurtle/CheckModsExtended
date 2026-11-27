@@ -3,8 +3,16 @@ using System.Linq;
 
 namespace CheckModsExtended.Services.Utils;
 
+/// <summary>
+/// Helpers for normalizing BepInEx plugin names and extracting author/mod-name pairs from plugin metadata and GUIDs.
+/// </summary>
 public static class PluginNamingStrategy
 {
+    /// <summary>
+    /// Normalizes a mod or directory name by stripping leading author prefixes (before <c>-</c>) and common component suffixes.
+    /// </summary>
+    /// <param name="name">The raw mod or directory name.</param>
+    /// <returns>The trimmed normalized mod name.</returns>
     public static string NormalizeModName(string name)
     {
         var dashIndex = name.IndexOf('-');
@@ -23,6 +31,12 @@ public static class PluginNamingStrategy
         return name.Trim();
     }
 
+    /// <summary>
+    /// Parses an author and display name from a BepInEx plugin name and GUID.
+    /// </summary>
+    /// <param name="pluginName">The raw plugin name from <c>BepInPlugin</c>.</param>
+    /// <param name="guid">The plugin GUID string.</param>
+    /// <returns>A tuple containing the inferred <c>Author</c> and cleaned <c>Name</c>.</returns>
     public static (string Author, string Name) ParseAuthorAndName(string pluginName, string guid)
     {
         if (pluginName.Contains(" - "))

@@ -74,7 +74,7 @@ public sealed class Program
     ///   -v, --verbose           Enables verbose logging output.
     ///   -d, --debug             Enables debug logging output, including full stack traces.
     ///   -y, --no-prompt         Runs in headless mode, skipping interactive prompts and inferring defaults.
-    ///   -f, --format <TYPE>     Sets the output format (table, json, csv). Defaults to table.
+    ///   -f, --format &lt;TYPE&gt;     Sets the output format (table, json, csv). Defaults to table.
     ///
     /// Execution Modes:
     ///   gui [SptPath] [options] Launches the local web UI dashboard (--host, --port, --no-browser).

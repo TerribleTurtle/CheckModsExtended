@@ -267,7 +267,7 @@ The application supports the following subcommands and options:
   CheckModsExtended-win-x64.exe clean [-y|--no-prompt] [-f|--format <TYPE>]
   ```
 
-- **Diagnostics**: Zip and export the application's log files from AppData for sharing (falls back to system temp directory if the working directory is read-only).
+- **Diagnostics**: Zip and export the application's log files from AppData (or a configured custom `LoggingOptions:LogFilePath`) for sharing (falls back to system temp directory if the working directory is read-only).
   ```bash
   CheckModsExtended-win-x64.exe diag [OPTIONS]
   ```
@@ -328,9 +328,9 @@ Within this directory:
 - **Logs**: `logs\checkmod.log` (within the app data directory)
 - **Ignored updates**: `ignored-updates.json` (within the app data directory)
 - **Confirmed matches**: `confirmed_matches.json` (within the app data directory)
-- **Scan cache**: `scan_cache.json` (within the app data directory)
+- **Scan cache**: `scan_cache.json` and per-installation caches in `scan_caches\scan_cache_<hash>.json` (within the app data directory)
 - **Mod backups**: `backups\` (within the app data directory; retains up to 3 `.zip` backup archives per mod per SPT installation while preserving legacy pathless backups, and is preserved by `clean`)
-- **User configuration**: `appsettings.user.json` (within the app data directory)
+- **User configuration**: `appsettings.json` (in the working directory; falls back to `appsettings.example.json` if absent)
 
 > **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTP GET request to that URL to fetch suppressed updates. You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
 

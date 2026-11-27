@@ -8,10 +8,17 @@ using Spectre.Console;
 
 namespace CheckModsExtended.Services.UI;
 
+/// <summary>
+/// Spectre.Console implementation of <see cref="IUserPromptService"/> that suppresses interactive prompts in headless mode.
+/// </summary>
 public sealed class InteractivePromptService : IUserPromptService
 {
     private readonly RuntimeConfig _runtimeConfig;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="InteractivePromptService"/> class.
+    /// </summary>
+    /// <param name="runtimeConfig">The active runtime configuration controlling headless mode.</param>
     public InteractivePromptService(RuntimeConfig runtimeConfig)
     {
         _runtimeConfig = runtimeConfig;
@@ -22,6 +29,7 @@ public sealed class InteractivePromptService : IUserPromptService
         return Console.IsInputRedirected || _runtimeConfig.IsHeadless;
     }
 
+    /// <inheritdoc />
     public bool PromptFetchRemoteIgnores()
     {
         if (IsHeadless())
@@ -34,6 +42,7 @@ public sealed class InteractivePromptService : IUserPromptService
         );
     }
 
+    /// <inheritdoc />
     public EndOfRunChoice PromptEndOfRun(int openableUpdateCount, bool canManageIgnoredUpdates)
     {
         if (IsHeadless())
@@ -67,6 +76,7 @@ public sealed class InteractivePromptService : IUserPromptService
         return AnsiConsole.Prompt(prompt);
     }
 
+    /// <inheritdoc />
     public IReadOnlyList<Mod> SelectUpdatesToIgnore(IReadOnlyList<Mod> candidates, ISet<int> preIgnoredApiModIds)
     {
         if (IsHeadless())
@@ -104,6 +114,7 @@ public sealed class InteractivePromptService : IUserPromptService
         return AnsiConsole.Prompt(prompt);
     }
 
+    /// <inheritdoc />
     public bool PromptReportIgnores()
     {
         if (IsHeadless())
@@ -116,6 +127,7 @@ public sealed class InteractivePromptService : IUserPromptService
         );
     }
 
+    /// <inheritdoc />
     public async Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
     {
         if (IsHeadless())
@@ -129,6 +141,7 @@ public sealed class InteractivePromptService : IUserPromptService
         );
     }
 
+    /// <inheritdoc />
     public bool PromptLoadFromCache(DateTimeOffset cacheTime)
     {
         if (IsHeadless())

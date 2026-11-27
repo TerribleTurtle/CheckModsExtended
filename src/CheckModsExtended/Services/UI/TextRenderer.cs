@@ -17,11 +17,16 @@ public sealed class TextRenderer : ITextRenderer
     private readonly RuntimeConfig _runtimeConfig;
     private bool _bannerRendered;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TextRenderer"/> class.
+    /// </summary>
+    /// <param name="runtimeConfig">The active runtime configuration controlling debug output.</param>
     public TextRenderer(RuntimeConfig runtimeConfig)
     {
         _runtimeConfig = runtimeConfig;
     }
 
+    /// <inheritdoc />
     public void Banner()
     {
         if (_bannerRendered)
@@ -41,36 +46,43 @@ public sealed class TextRenderer : ITextRenderer
         AnsiConsole.WriteLine();
     }
 
+    /// <inheritdoc />
     public void Rule()
     {
         AnsiConsole.Write(new Rule().RuleStyle("grey"));
     }
 
+    /// <inheritdoc />
     public void Blank()
     {
         AnsiConsole.WriteLine();
     }
 
+    /// <inheritdoc />
     public void Heading(string text)
     {
         AnsiConsole.MarkupLine($"[bold blue]{text.EscapeMarkup()}[/]");
     }
 
+    /// <inheritdoc />
     public void Status(string text)
     {
         AnsiConsole.MarkupLine($"[grey]{text.EscapeMarkup()}[/]");
     }
 
+    /// <inheritdoc />
     public void Success(string text)
     {
         AnsiConsole.MarkupLine($"[green]{text.EscapeMarkup()}[/]");
     }
 
+    /// <inheritdoc />
     public void Warning(string text)
     {
         AnsiConsole.MarkupLine($"[yellow]{text.EscapeMarkup()}[/]");
     }
 
+    /// <inheritdoc />
     public void ApiError(CheckModsExtended.Models.ApiError error)
     {
         if (error.StatusCode == 429)
@@ -83,11 +95,13 @@ public sealed class TextRenderer : ITextRenderer
         }
     }
 
+    /// <inheritdoc />
     public void Error(string text)
     {
         AnsiConsole.MarkupLine($"[red]{text.EscapeMarkup()}[/]");
     }
 
+    /// <inheritdoc />
     public void Exception(Exception ex)
     {
         AnsiConsole.MarkupLine($"[red]Exception:[/] {ex.Message.EscapeMarkup()}");
@@ -104,6 +118,7 @@ public sealed class TextRenderer : ITextRenderer
         }
     }
 
+    /// <inheritdoc />
     public void CouldNotReadModDll(string fileName, string reason)
     {
         AnsiConsole.MarkupLine(
@@ -111,26 +126,31 @@ public sealed class TextRenderer : ITextRenderer
         );
     }
 
+    /// <inheritdoc />
     public void CouldNotReadSptVersion(string reason)
     {
         AnsiConsole.MarkupLine($"[orange1]Warning:[/] Could not read SPT version. Reason: {reason.EscapeMarkup()}");
     }
 
+    /// <inheritdoc />
     public void PluginsDirectoryNotFound(string path)
     {
         AnsiConsole.MarkupLine($"[grey]BepInEx plugins directory not found: {path.EscapeMarkup()}[/]");
     }
 
+    /// <inheritdoc />
     public void UsingPath(string path)
     {
         AnsiConsole.MarkupLine($"[grey]Using Path:[/] {path.EscapeMarkup()}");
     }
 
+    /// <inheritdoc />
     public void DirectoryDoesNotExist(string path)
     {
         AnsiConsole.MarkupLine($"[red]Error: Directory does not exist: {path.EscapeMarkup()}[/]");
     }
 
+    /// <inheritdoc />
     public void ValidatingSptVersion(string version)
     {
         AnsiConsole.Markup(
@@ -138,11 +158,13 @@ public sealed class TextRenderer : ITextRenderer
         );
     }
 
+    /// <inheritdoc />
     public void SptVersionValidated(string version)
     {
         AnsiConsole.MarkupLine($"[green]Successfully validated SPT Version:[/] [bold]{version.EscapeMarkup()}[/]");
     }
 
+    /// <inheritdoc />
     public void SptUpdateAvailable(SptVersionResult latest)
     {
         var versionDisplay = $"[bold]{latest.Version.EscapeMarkup()}[/]";
@@ -160,6 +182,7 @@ public sealed class TextRenderer : ITextRenderer
         }
     }
 
+    /// <inheritdoc />
     public void CheckModsExtendedUpdate(
         CheckModsExtendedUpdateResult result,
         SemanticVersioning.Version? sptVersion = null
@@ -210,6 +233,7 @@ public sealed class TextRenderer : ITextRenderer
         Rule();
     }
 
+    /// <inheritdoc />
     public void NoModsFound()
     {
         AnsiConsole.WriteLine();
@@ -219,6 +243,7 @@ public sealed class TextRenderer : ITextRenderer
         AnsiConsole.WriteLine();
     }
 
+    /// <inheritdoc />
     public void RemoteIgnoresMerged(int added)
     {
         AnsiConsole.MarkupLine(
@@ -228,11 +253,13 @@ public sealed class TextRenderer : ITextRenderer
         );
     }
 
+    /// <inheritdoc />
     public void RemoteIgnoresUnavailable()
     {
         AnsiConsole.MarkupLine("[red]Couldn't fetch the community ignore list; your local entries are unchanged.[/]");
     }
 
+    /// <inheritdoc />
     public void UpdatePagesOpened(int opened, int total)
     {
         if (total == 0)
@@ -256,6 +283,7 @@ public sealed class TextRenderer : ITextRenderer
         }
     }
 
+    /// <inheritdoc />
     public void IgnoreReportOpened(string url, bool browserOpened, bool prefilled)
     {
         if (browserOpened)
@@ -278,6 +306,7 @@ public sealed class TextRenderer : ITextRenderer
         }
     }
 
+    /// <inheritdoc />
     public void ApplicationFooter(string version, string hash, string logFilePath)
     {
         AnsiConsole.MarkupLine($"[grey]CheckModsExtended v{version.EscapeMarkup()} (build {hash.EscapeMarkup()})[/]");
@@ -289,6 +318,7 @@ public sealed class TextRenderer : ITextRenderer
         return count == 1 ? string.Empty : "s";
     }
 
+    /// <inheritdoc />
     public void IgnoreAddAlreadyIgnored(int apiModId, string localVersion, string latestVersion)
     {
         AnsiConsole.MarkupLine(
@@ -296,6 +326,7 @@ public sealed class TextRenderer : ITextRenderer
         );
     }
 
+    /// <inheritdoc />
     public void IgnoreAddSuccess(int apiModId, string localVersion, string latestVersion)
     {
         AnsiConsole.MarkupLine(
@@ -303,11 +334,13 @@ public sealed class TextRenderer : ITextRenderer
         );
     }
 
+    /// <inheritdoc />
     public void IgnoreRemoveNotFound(int apiModId)
     {
         AnsiConsole.MarkupLine($"[yellow]No ignored updates found for API Mod ID {apiModId}.[/]");
     }
 
+    /// <inheritdoc />
     public void IgnoreRemoveSuccess(int removedCount, int apiModId)
     {
         AnsiConsole.MarkupLine(

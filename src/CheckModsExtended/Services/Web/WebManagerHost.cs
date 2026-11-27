@@ -26,6 +26,12 @@ public static class WebManagerHost
     private const int BasePort = 37194;
     private const int MaxPort = 37204;
 
+    /// <summary>
+    /// Builds and configures the ASP.NET Core <see cref="WebApplication"/> hosting the Web UI and API endpoints.
+    /// </summary>
+    /// <param name="args">Command-line arguments passed to the Web Manager host.</param>
+    /// <param name="configureTestServices">Optional delegate to override service registrations for testing.</param>
+    /// <returns>The configured <see cref="WebApplication"/> instance.</returns>
     public static WebApplication BuildApp(string[] args, Action<IServiceCollection>? configureTestServices = null)
     {
         var builder = WebApplication.CreateSlimBuilder(args);
@@ -125,7 +131,15 @@ public static class WebManagerHost
     /// <summary>
     /// Starts the Web UI and blocks until the application exits.
     /// </summary>
-    public static async Task RunAsync(
+    /// <param name="args">Command-line arguments passed to the Web Manager host.</param>
+    /// <param name="cancellationToken">A token to cancel and shut down the host.</param>
+    /// <returns>A task that completes when the Web Manager host shuts down.</returns>
+    public static Task RunAsync(string[] args, CancellationToken cancellationToken = default)
+    {
+        return RunAsync(args, cancellationToken, configureTestServices: null);
+    }
+
+    internal static async Task RunAsync(
         string[] args,
         CancellationToken cancellationToken,
         Action<IServiceCollection>? configureTestServices = null

@@ -18,7 +18,7 @@ public sealed class CheckModVersionCompatibilityStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         logger.LogDebug("Checking mod version compatibility");
         reporter.Blank();

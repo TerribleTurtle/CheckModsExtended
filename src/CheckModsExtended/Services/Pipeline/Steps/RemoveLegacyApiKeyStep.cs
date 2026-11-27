@@ -11,7 +11,7 @@ namespace CheckModsExtended.Services.Pipeline.Steps;
 public sealed class RemoveLegacyApiKeyStep(IInitializationService initializationService) : IWorkflowStep
 {
     /// <inheritdoc />
-    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         await initializationService.RemoveLegacyApiKeyFileAsync(cancellationToken);
     }

@@ -22,7 +22,7 @@ public sealed class CheckModsInterceptor : ICommandInterceptor
     /// <summary>
     /// Intercepts the command execution to apply global settings.
     /// This includes setting up the implicit headless mode side-effect:
-    /// when outputting machine-readable formats (e.g., json, markdown),
+    /// when outputting machine-readable formats (e.g., json, csv),
     /// headless mode is implicitly enforced to prevent interactive prompts
     /// from polluting the structured output stream.
     /// </summary>
@@ -38,7 +38,7 @@ public sealed class CheckModsInterceptor : ICommandInterceptor
             _runtimeConfig.Format = globalSettings.Format;
 
             // Implicit headless mode side-effect:
-            // When outputting machine-readable formats (e.g., json, markdown), we implicitly
+            // When outputting machine-readable formats (e.g., json, csv), we implicitly
             // enforce headless mode to prevent interactive prompts from polluting the structured output stream.
             if (!_runtimeConfig.Format.Equals("table", System.StringComparison.OrdinalIgnoreCase))
             {

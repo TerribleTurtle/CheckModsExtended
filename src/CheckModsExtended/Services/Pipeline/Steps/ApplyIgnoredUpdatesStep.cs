@@ -16,7 +16,7 @@ public sealed class ApplyIgnoredUpdatesStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         logger.LogDebug("Applying ignored updates");
         var modsWithIgnores = await updateOrchestrationService.ApplyIgnoredUpdatesAsync(

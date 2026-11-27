@@ -23,7 +23,7 @@ public sealed class MatchModsWithApiStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         if (context.SptVersion == null)
         {

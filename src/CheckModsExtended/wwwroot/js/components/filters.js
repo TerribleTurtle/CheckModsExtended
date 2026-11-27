@@ -6,6 +6,10 @@
 import { compareSemVer } from '../utils.js';
 
 export const filterMethods = {
+    /**
+     * Recomputes `filteredMods` from `mods` using active search, status, type filters, and sort state.
+     * @returns {void}
+     */
     updateFilteredMods() {
         if (this.filters.status === 'unknown' && this.mods.length > 0 && this.unknownMods.length === 0) {
             this.filters.status = 'all';
@@ -116,24 +120,42 @@ export const filterMethods = {
         this.updateDocumentTitle();
     },
 
+    /**
+     * Synchronizes `document.title` with the current outdated-mod count.
+     * @returns {void}
+     */
     updateDocumentTitle() {
         if (typeof document !== 'undefined') {
             document.title = this.documentTitle;
         }
     },
 
+    /**
+     * Sets the active status filter, persists it to `localStorage`, and clears row selection.
+     * @param {string} status - Status filter key (e.g., `'all'`, `'updates'`, `'attention'`, `'ignored'`).
+     * @returns {void}
+     */
     setFilter(status) {
         this.filters.status = status;
         localStorage.setItem('cme-filter-status', status);
         this.selectedModIds = [];
     },
 
+    /**
+     * Resets search, type, and status filters back to defaults.
+     * @returns {void}
+     */
     clearFilters() {
         this.filters.search = '';
         this.filters.type = 'all';
         this.setFilter('all');
     },
 
+    /**
+     * Cycles or switches the active table sort column and direction, persisting both to `localStorage`.
+     * @param {'name'|'status'|'version'|'type'|string} column - Column identifier to sort by.
+     * @returns {void}
+     */
     setSort(column) {
         if (this.sort.column === column) {
             if (this.sort.direction === 'asc') this.sort.direction = 'desc';
@@ -150,6 +172,11 @@ export const filterMethods = {
         localStorage.setItem('cme-sort-direction', this.sort.direction);
     },
 
+    /**
+     * Computes a stable selection/DOM key for a mod entry.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {string}
+     */
     getModKey(mod) {
         if (!mod) return '';
         if (mod.filePath) return mod.filePath;
@@ -159,20 +186,40 @@ export const filterMethods = {
         return String(mod.id || mod.localName || '');
     },
 
+    /**
+     * Alias for `isModSelected`.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {boolean}
+     */
     isSelected(mod) {
         return this.isModSelected(mod);
     },
 
+    /**
+     * Returns whether the given mod is currently selected for batch operations.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {boolean}
+     */
     isModSelected(mod) {
         if (!mod) return false;
         const key = this.getModKey(mod);
         return Array.isArray(this.selectedModIds) && this.selectedModIds.includes(key);
     },
 
+    /**
+     * Clears all selected mod keys.
+     * @returns {void}
+     */
     clearSelection() {
         this.selectedModIds = [];
     },
 
+    /**
+     * Toggles selection membership for a mod object or identifier.
+     * @param {import('../types.js').ModDto|string|number} modOrId - Mod DTO or identifier (`id`, `localGuid`, or `filePath`).
+     * @param {Event} [event] - Optional DOM event.
+     * @returns {void}
+     */
     toggleSelect(modOrId, event) {
         let key;
         if (typeof modOrId === 'object' && modOrId !== null) {
@@ -189,6 +236,10 @@ export const filterMethods = {
         }
     },
 
+    /**
+     * Selects or deselects all currently visible rows in `filteredMods`.
+     * @returns {void}
+     */
     toggleSelectAll() {
         if (this.isAllSelected) {
             const filteredKeys = new Set(this.filteredMods.map(m => this.getModKey(m)));
@@ -202,6 +253,12 @@ export const filterMethods = {
         }
     },
 
+    /**
+     * Classifies the SemVer delta between installed and remote versions for badge styling.
+     * @param {string|null|undefined} localVer - Locally installed version string.
+     * @param {string|null|undefined} latestVer - Remote latest version string.
+     * @returns {'major'|'minor'|'patch'|null}
+     */
     getSemverDiffBadge(localVer, latestVer) {
         if (!localVer || !latestVer) return null;
         const parse = (v) => {
@@ -222,26 +279,50 @@ export const filterMethods = {
         return null;
     },
 
+    /**
+     * Mods not currently suppressed by the ignore list.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get activeMods() {
         return this.mods.filter(m => !m.isIgnored);
     },
 
+    /**
+     * Mods currently suppressed by the ignore list.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get ignoredMods() {
         return this.mods.filter(m => m.isIgnored);
     },
 
+    /**
+     * Active mods eligible for update installation (`canUpdateMod`).
+     * @returns {import('../types.js').ModDto[]}
+     */
     get updatesAvailable() {
         return this.activeMods.filter(m => this.canUpdateMod(m));
     },
 
+    /**
+     * Active mods eligible for unattended safe batch updates (updatable, no warnings, no pending confirmation).
+     * @returns {import('../types.js').ModDto[]}
+     */
     get safeUpdates() {
         return this.activeMods.filter(m => this.canUpdateMod(m) && !m.hasWarnings && !m.needsConfirmation);
     },
 
+    /**
+     * Active mods whose updates are blocked by dependency constraints.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get updatesBlocked() {
         return this.activeMods.filter(m => m.status === 'UpdateBlocked');
     },
 
+    /**
+     * Active mods incompatible with the current SPT version without an unblocked compatible download.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get incompatibleMods() {
         return this.activeMods.filter(m => {
             const isBlocked = Boolean(m.blockReason || (m.blockingMods && m.blockingMods.length > 0));
@@ -249,47 +330,91 @@ export const filterMethods = {
         });
     },
 
+    /**
+     * Active mods with low-confidence Forge matches awaiting confirmation.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get needsConfirmationMods() {
         return this.activeMods.filter(m => m.needsConfirmation);
     },
 
+    /**
+     * Active mods with unknown status or no published Forge versions.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get unknownMods() {
         return this.activeMods.filter(m => !m.needsConfirmation && ['Unknown', 'NoVersionsFound'].includes(m.status));
     },
 
+    /**
+     * Active mods requiring user attention (updates, blocks, incompatibilities, or confirmation).
+     * @returns {import('../types.js').ModDto[]}
+     */
     get attentionMods() {
         return this.activeMods.filter(m => m.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(m.status));
     },
 
+    /**
+     * Active mods that are up to date or newer than the latest Forge release.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get upToDateMods() {
         return this.activeMods.filter(m => ['UpToDate', 'NewerInstalled'].includes(m.status));
     },
 
+    /**
+     * Updatable mods that have a direct download URL.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get downloadableUpdates() {
         return this.updatesAvailable.filter(m => m.downloadUrl);
     },
 
+    /**
+     * Updatable mods that have a Forge detail page URL.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get pageUpdates() {
         return this.updatesAvailable.filter(m => m.modUrl);
     },
 
+    /**
+     * Mod DTOs currently selected in `selectedModIds`.
+     * @returns {import('../types.js').ModDto[]}
+     */
     get selectedMods() {
         return this.mods.filter(m => this.isModSelected(m));
     },
 
+    /**
+     * Whether every mod currently shown in `filteredMods` is selected.
+     * @returns {boolean}
+     */
     get isAllSelected() {
         return this.filteredMods.length > 0 && this.filteredMods.every(m => this.isModSelected(m));
     },
 
+    /**
+     * Whether a partial subset of `filteredMods` is selected.
+     * @returns {boolean}
+     */
     get isIndeterminate() {
         return this.filteredMods.some(m => this.isModSelected(m)) && !this.isAllSelected;
     },
 
+    /**
+     * Browser tab title reflecting the current count of outdated and blocked mods.
+     * @returns {string}
+     */
     get documentTitle() {
         const outdatedCount = this.updatesAvailable.length + this.updatesBlocked.length;
         return outdatedCount > 0 ? `(${outdatedCount} outdated) CheckModsExtended` : "CheckModsExtended // MANAGER";
     },
 
+    /**
+     * Aggregate summary counts across all status and selection buckets.
+     * @returns {{total: number, filtered: number, active: number, ignored: number, upToDate: number, attention: number, updatesAvailable: number, safeUpdates: number, updatesBlocked: number, incompatible: number, unknown: number, needsConfirmation: number, downloadable: number, selected: number}}
+     */
     get counts() {
         return {
             total: this.mods.length,

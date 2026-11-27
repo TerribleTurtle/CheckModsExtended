@@ -25,6 +25,9 @@ public sealed class IgnoreRemoveCommand : AsyncCommand<IgnoreRemoveCommand.Setti
     /// </summary>
     public sealed class Settings : GlobalSettings
     {
+        /// <summary>
+        /// Gets or sets the Forge API ID of the mod whose ignore entries should be removed.
+        /// </summary>
         [CommandArgument(0, "<ApiModId>")]
         [Description("The Forge API ID of the mod to remove from the ignore list.")]
         public int ApiModId { get; set; }

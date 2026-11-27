@@ -5,10 +5,20 @@
  */
 import { ApiService } from '../services/api.js';
 
+/**
+ * Normalizes a filesystem path into a lowercase comparison key without trailing separators.
+ * @param {string|null|undefined} p - Filesystem path.
+ * @returns {string}
+ */
 function normalizePathKey(p) {
     return (p || '').trim().replace(/[\\/]+$/, '').toLowerCase();
 }
 
+/**
+ * Extracts the leaf directory name for display in the saved SPT path switcher.
+ * @param {string|null|undefined} p - Filesystem path.
+ * @returns {string}
+ */
 function getFolderDisplayName(p) {
     if (!p) return 'SPT Root';
     const parts = p.split(/[\\/]/).filter(Boolean);
@@ -16,6 +26,11 @@ function getFolderDisplayName(p) {
 }
 
 export const exporterMethods = {
+    /**
+     * Copies a plain-text bullet list of installed mods to the clipboard.
+     * @param {Event} [e] - Optional click event.
+     * @returns {void}
+     */
     copyModsList(e) {
         const list = this.mods.map(m => `- ${m.name || m.localName} (v${m.localVersion || 'Unknown'}) - ${m.status}`).join('\n');
         navigator.clipboard.writeText(list).then(() => {
@@ -25,6 +40,10 @@ export const exporterMethods = {
         });
     },
 
+    /**
+     * Serializes installed mods and metadata to formatted JSON and copies it to the clipboard.
+     * @returns {string} Serialized JSON string.
+     */
     exportJson() {
         const exportData = {
             appVersion: this.meta.appVersion,
@@ -51,6 +70,10 @@ export const exporterMethods = {
         return jsonStr;
     },
 
+    /**
+     * Formats installed mods as a Markdown summary table and copies it to the clipboard.
+     * @returns {string} Markdown report text.
+     */
     exportMarkdown() {
         const lines = [
             `# SPT Installed Mods Summary`,
@@ -75,6 +98,10 @@ export const exporterMethods = {
         return md;
     },
 
+    /**
+     * Builds a Discord-ready support summary, opens the preview modal, and copies it to the clipboard when available.
+     * @returns {string} Discord Markdown summary text.
+     */
     exportDiscordSummary() {
         const sptVer = this.meta.sptVersion || 'Unknown';
         const appVer = this.meta.appVersion || 'Unknown';
@@ -162,6 +189,10 @@ export const exporterMethods = {
         return summary;
     },
 
+    /**
+     * Opens the diagnostics export modal and pre-populates the default output path.
+     * @returns {void}
+     */
     openDiagnosticsModal() {
         this.ui.lastFocus = document.activeElement;
         if (!this.ui.diagOutputPath && this.meta.sptPath) {
@@ -171,6 +202,11 @@ export const exporterMethods = {
         this.ui.showDiagnosticsModal = true;
     },
 
+    /**
+     * Exports a diagnostic log `.zip` bundle to disk via `/api/system/diag`.
+     * @param {string|null} [customPath=null] - Optional custom destination directory or `.zip` path.
+     * @returns {Promise<import('../types.js').DiagExportResponse|null>}
+     */
     async exportDiagnostics(customPath = null) {
         this.ui.diagExporting = true;
         try {
@@ -188,6 +224,10 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Triggers a browser file download of the diagnostic `.zip` bundle from `/api/system/diag/download`.
+     * @returns {void}
+     */
     downloadDiagnosticsBrowser() {
         const link = document.createElement('a');
         link.href = '/api/system/diag/download';
@@ -198,6 +238,10 @@ export const exporterMethods = {
         this.showToast('Downloading diagnostic bundle in browser…', 'info');
     },
 
+    /**
+     * Opens the containing directory of the most recently exported diagnostic bundle on the host OS.
+     * @returns {Promise<void>}
+     */
     async openDiagnosticsFolder() {
         const archive = this.ui.lastDiagArchivePath || '';
         const lastSep = Math.max(archive.lastIndexOf('\\'), archive.lastIndexOf('/'));
@@ -210,6 +254,10 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Clears application cache and state via `/api/system/clean` and runs a fresh scan.
+     * @returns {Promise<import('../types.js').MessageResponse|null>}
+     */
     async cleanAppData() {
         try {
             const res = await ApiService.cleanAppData();
@@ -228,6 +276,10 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Loads previously saved SPT installation paths from `localStorage`.
+     * @returns {void}
+     */
     loadSavedSptPaths() {
         try {
             if (typeof localStorage === 'undefined') return;
@@ -251,6 +303,12 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Adds or updates an SPT installation entry in `ui.savedSptPaths` and `localStorage`.
+     * @param {string} path - Validated SPT installation path.
+     * @param {string|null} [sptVersion=null] - Detected SPT version for the path.
+     * @returns {void}
+     */
     rememberSptPath(path, sptVersion = null) {
         if (!path || !path.trim()) return;
         const cleanPath = path.trim();
@@ -277,6 +335,11 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Removes a saved SPT installation path from `ui.savedSptPaths` and `localStorage`.
+     * @param {string} path - Path to remove.
+     * @returns {void}
+     */
     removeSavedSptPath(path) {
         const key = normalizePathKey(path);
         this.ui.savedSptPaths = (this.ui.savedSptPaths || []).filter(item => normalizePathKey(item.path) !== key);
@@ -289,11 +352,20 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Returns whether a path matches the currently active `meta.sptPath`.
+     * @param {string|null|undefined} path - Candidate SPT directory path.
+     * @returns {boolean}
+     */
     isCurrentSptPath(path) {
         if (!path || !this.meta.sptPath) return false;
         return normalizePathKey(path) === normalizePathKey(this.meta.sptPath);
     },
 
+    /**
+     * Toggles the saved SPT installation path switcher popover.
+     * @returns {void}
+     */
     togglePathSwitcher() {
         this.ui.showPathSwitcher = !this.ui.showPathSwitcher;
         if (this.ui.showPathSwitcher && this.meta.sptPath) {
@@ -301,6 +373,10 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Opens the native OS folder picker and switches the active SPT installation to the selected folder.
+     * @returns {Promise<import('../types.js').SetSptPathResponse|null>}
+     */
     async pickSptFolder() {
         this.ui.pickingFolder = true;
         try {
@@ -332,6 +408,11 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Opens the native OS folder picker and writes the chosen path into the specified settings or diagnostics input.
+     * @param {'diag'|'appdata'} targetType - Destination form field identifier.
+     * @returns {Promise<string|null>} Selected directory path, or `null` when cancelled or on error.
+     */
     async pickFolderForInput(targetType) {
         this.ui.pickingFolder = true;
         try {
@@ -357,6 +438,11 @@ export const exporterMethods = {
         }
     },
 
+    /**
+     * Validates and switches the active SPT installation path via `/api/system/path`, loading cached results or scanning.
+     * @param {string|null} [newPath=null] - Target path; defaults to `ui.pathInput`.
+     * @returns {Promise<import('../types.js').SetSptPathResponse|null>}
+     */
     async setSptPath(newPath = null) {
         const targetPath = newPath || this.ui.pathInput;
         if (!targetPath || !targetPath.trim()) {

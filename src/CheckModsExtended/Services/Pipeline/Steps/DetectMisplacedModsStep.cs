@@ -17,7 +17,7 @@ public sealed class DetectMisplacedModsStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         reporter.Blank();
         reporter.Heading("Loading mods...", WebScanPhase.Loading);

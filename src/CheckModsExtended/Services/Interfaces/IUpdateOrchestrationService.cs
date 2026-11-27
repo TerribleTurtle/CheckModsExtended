@@ -8,7 +8,7 @@ using Version = SemanticVersioning.Version;
 namespace CheckModsExtended.Services.Interfaces;
 
 /// <summary>
-/// Orchestrates the process of checking for SPT and Check Mods updates,
+/// Orchestrates the process of checking for SPT and CheckModsExtended updates,
 /// and applying user update suppressions.
 /// </summary>
 public interface IUpdateOrchestrationService
@@ -21,7 +21,7 @@ public interface IUpdateOrchestrationService
     Task CheckForSptUpdatesAsync(Version currentVersion, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Checks whether a newer version of Check Mods is available on GitHub Releases and displays the result.
+    /// Checks whether a newer version of CheckModsExtended is available on GitHub Releases and displays the result.
     /// </summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     Task CheckForCheckModsExtendedUpdateAsync(CancellationToken cancellationToken = default);
@@ -31,6 +31,7 @@ public interface IUpdateOrchestrationService
     /// </summary>
     /// <param name="mods">The list of mods to process.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The list of mods with matching update suppressions applied.</returns>
     Task<IReadOnlyList<Mod>> ApplyIgnoredUpdatesAsync(
         IEnumerable<Mod> mods,
         CancellationToken cancellationToken = default

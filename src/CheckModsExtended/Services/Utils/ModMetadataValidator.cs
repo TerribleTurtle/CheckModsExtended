@@ -3,8 +3,19 @@ using CheckModsExtended.Utils;
 
 namespace CheckModsExtended.Services.Utils;
 
+/// <summary>
+/// Validates extracted local mod metadata fields and produces load warnings for missing or malformed values.
+/// </summary>
 public static class ModMetadataValidator
 {
+    /// <summary>
+    /// Validates the required metadata fields of a local mod and returns any validation warnings.
+    /// </summary>
+    /// <param name="name">The mod display name.</param>
+    /// <param name="author">The mod author name.</param>
+    /// <param name="version">The mod version string.</param>
+    /// <param name="guid">The mod unique identifier.</param>
+    /// <returns>A list of human-readable warning messages; empty if all fields are valid.</returns>
     public static List<string> ValidateModMetadata(string name, string author, string version, string guid)
     {
         List<string> warnings = [];

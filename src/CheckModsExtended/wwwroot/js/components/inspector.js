@@ -6,18 +6,32 @@ import { ApiService } from '../services/api.js';
 import { compareSemVer } from '../utils.js';
 
 export const inspectorMethods = {
+    /**
+     * Resets the inspector tab to `'overview'` if `'updater'` is active for a non-updatable or unselected mod.
+     * @returns {void}
+     */
     ensureValidInspectorTab() {
         if (this.ui.inspectorTab === 'updater' && (!this.selectedMod || !this.canUpdateMod(this.selectedMod))) {
             this.ui.inspectorTab = 'overview';
         }
     },
 
+    /**
+     * Selects a mod for the docked inspector pane and validates the active inspector tab.
+     * @param {import('../types.js').ModDto|null} mod - Mod to inspect.
+     * @returns {void}
+     */
     selectMod(mod) {
         this.selectedMod = mod;
         this.ui.keyboardFocusedKey = null;
         this.ensureValidInspectorTab();
     },
 
+    /**
+     * Switches the active inspector tab, gating `'updater'` on mod eligibility and loading backups when needed.
+     * @param {'overview'|'dependencies'|'updater'|'backups'|string} tab - Target tab name.
+     * @returns {void}
+     */
     setInspectorTab(tab) {
         if (tab === 'updater' && (!this.selectedMod || !this.canUpdateMod(this.selectedMod))) {
             return;
@@ -28,6 +42,11 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Opens the mod's local installation directory on the host OS.
+     * @param {import('../types.js').ModDto|null} [mod] - Mod to open, defaulting to `selectedMod`.
+     * @returns {void}
+     */
     openLocalFolder(mod) {
         const target = (mod && mod.localDirectory) || (this.selectedMod && this.selectedMod.localDirectory);
         if (target) {
@@ -37,6 +56,11 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Opens the mod's Forge page (falling back to download or source URL) via the host OS.
+     * @param {import('../types.js').ModDto|null} [mod] - Mod to open, defaulting to `selectedMod`.
+     * @returns {void}
+     */
     openForgeUrl(mod) {
         const target = (mod && (mod.modUrl || mod.downloadUrl || mod.sourceCodeUrl)) || (this.selectedMod && (this.selectedMod.modUrl || this.selectedMod.downloadUrl || this.selectedMod.sourceCodeUrl));
         if (target) {
@@ -46,6 +70,11 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Opens the mod's source code repository URL via the host OS.
+     * @param {import('../types.js').ModDto|null} [mod] - Mod to open, defaulting to `selectedMod`.
+     * @returns {void}
+     */
     openSourceUrl(mod) {
         const target = (mod && mod.sourceCodeUrl) || (this.selectedMod && this.selectedMod.sourceCodeUrl);
         if (target) {
@@ -55,10 +84,23 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Requests the backend to open a URL or local path on the host system, showing a toast on error.
+     * @param {string} target - URL or local filesystem path.
+     * @returns {void}
+     */
     systemOpen(target) {
         ApiService.systemOpen(target).catch(e => this.showToast(`Error opening target: ${e.message}`, 'error'));
     },
 
+    /**
+     * Accepts or rejects a pending Forge match confirmation and synchronizes local table/inspector state.
+     * @param {import('../types.js').ModDto|{localGuid: string, localName?: string, name?: string}} mod - Target mod entry.
+     * @param {boolean} accept - `true` to accept the match, `false` to reject it.
+     * @param {number|null} [apiModId=null] - Optional explicit Forge API mod ID when re-linking.
+     * @param {boolean} [skipUndo=false] - Suppresses the undo toast action when invoked from an undo callback.
+     * @returns {Promise<void>}
+     */
     async confirmMatch(mod, accept, apiModId = null, skipUndo = false) {
         this.ui.isConfirming = true;
         this.ui.confirmingAction = accept ? 'accept' : 'reject';
@@ -103,6 +145,10 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Fetches persisted manual match confirmations from `/api/confirmed-matches`.
+     * @returns {Promise<void>}
+     */
     async loadConfirmedMatches() {
         try {
             const list = await ApiService.fetchConfirmedMatches();
@@ -122,12 +168,23 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Returns whether a mod's current Forge match comes from a manually persisted confirmation.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {boolean}
+     */
     isModManuallyLinked(mod) {
         if (!mod || !mod.localGuid || !mod.id) return false;
         const guid = mod.localGuid.toLowerCase();
         return (this.confirmedMatches || []).some(cm => (cm.localGuid || '').toLowerCase() === guid);
     },
 
+    /**
+     * Removes a manually confirmed match via `/api/confirm/unlink` and updates table/inspector state.
+     * @param {string} localGuid - Local mod GUID to unlink.
+     * @param {boolean} [skipUndo=false] - Suppresses the undo toast action when invoked from an undo callback.
+     * @returns {Promise<void>}
+     */
     async unlinkConfirmedMatch(localGuid, skipUndo = false) {
         if (!localGuid || this.ui.isUnlinking) return;
         this.ui.isUnlinking = true;
@@ -167,12 +224,21 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Opens the match confirmation modal for a mod with a pending candidate match.
+     * @param {import('../types.js').ModDto} mod - Mod awaiting confirmation.
+     * @returns {void}
+     */
     openConfirmModal(mod) {
         this.ui.lastFocus = document.activeElement;
         this.confirmTarget = mod;
         this.ui.showConfirmModal = true;
     },
 
+    /**
+     * Closes all open modal dialogs and restores keyboard focus to the triggering element.
+     * @returns {void}
+     */
     closeModals() {
         this.ui.showIgnoreModal = false;
         this.ui.showSettingsModal = false;
@@ -189,6 +255,14 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Adds an update suppression for a mod via `/api/ignore` and updates local state.
+     * @param {number} id - Forge API mod ID.
+     * @param {string} localVer - Locally installed version string.
+     * @param {string} latestVer - Remote latest version string to suppress.
+     * @param {Event} [btnEvent] - Optional button click event for loading indicator styling.
+     * @returns {Promise<void>}
+     */
     async ignoreMod(id, localVer, latestVer, btnEvent) {
         if (btnEvent) btnEvent.target.classList.add('is-loading');
         try {
@@ -218,6 +292,13 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Removes update suppression entries for a mod via `/api/ignore/{id}` and recomputes local mod status.
+     * @param {number} id - Forge API mod ID.
+     * @param {Event} [btnEvent] - Optional button click event for loading indicator styling.
+     * @param {boolean} [fromModal=false] - Whether to reload the ignores modal list after removal.
+     * @returns {Promise<void>}
+     */
     async unignoreMod(id, btnEvent, fromModal = false) {
         if (btnEvent) btnEvent.target.classList.add('is-loading');
         try {
@@ -264,6 +345,11 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Ignores all currently selected mods that have an available update.
+     * @param {Event} [btnEvent] - Optional button click event for loading indicator styling.
+     * @returns {Promise<void>}
+     */
     async bulkIgnore(btnEvent) {
         const selectedMods = this.selectedMods.filter(mod =>
             mod && mod.id > 0 && mod.localVersion && mod.latestVersion && mod.latestVersion !== 'Unknown' && mod.status === 'UpdateAvailable'
@@ -293,12 +379,20 @@ export const inspectorMethods = {
         this.updateFilteredMods();
     },
 
+    /**
+     * Opens the ignored-updates modal and loads current ignore entries.
+     * @returns {Promise<void>}
+     */
     async showIgnoreDashboard() {
         this.ui.lastFocus = document.activeElement;
         this.ui.showIgnoreModal = true;
         await this.loadIgnores();
     },
 
+    /**
+     * Loads and normalizes ignored update entries from `/api/ignores`.
+     * @returns {Promise<void>}
+     */
     async loadIgnores() {
         this.ui.loadingIgnores = true;
         try {
@@ -324,6 +418,10 @@ export const inspectorMethods = {
         }
     },
 
+    /**
+     * Ignored update entries filtered by `ui.ignoreSourceFilter` and `ui.ignoreSearch`.
+     * @returns {Array<import('../types.js').IgnoredUpdate & {id: number, sourceLabel: string}>}
+     */
     get filteredIgnores() {
         const sourceFilter = (this.ui.ignoreSourceFilter || 'all').toLowerCase();
         const query = (this.ui.ignoreSearch || '').trim().toLowerCase();
@@ -339,6 +437,11 @@ export const inspectorMethods = {
         });
     },
 
+    /**
+     * Returns whether a mod is eligible for direct update installation via the updater workflow.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {boolean}
+     */
     canUpdateMod(mod) {
         if (!mod || mod.isIgnored || mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0)) return false;
         if (mod.status === 'UpdateAvailable' && Boolean(mod.downloadUrl)) return true;
@@ -346,6 +449,11 @@ export const inspectorMethods = {
         return false;
     },
 
+    /**
+     * Returns the table-row CSS status class for a mod.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {string}
+     */
     getStatusClass(mod) {
         if (!mod) return 'status-unknown';
         if (mod.needsConfirmation) return 'status-update';
@@ -357,6 +465,11 @@ export const inspectorMethods = {
         return 'status-unknown';
     },
 
+    /**
+     * Returns the status pill CSS class for a mod.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {string}
+     */
     getPillClass(mod) {
         if (!mod) return 'status-pill-unknown';
         if (mod.needsConfirmation) return 'status-pill-confirm';
@@ -368,6 +481,11 @@ export const inspectorMethods = {
         return 'status-pill-unknown';
     },
 
+    /**
+     * Returns the uppercase display label rendered inside a mod's status pill.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {string}
+     */
     getPillText(mod) {
         if (!mod) return 'UNKNOWN';
         if (mod.needsConfirmation) return 'CONFIRM?';
@@ -382,6 +500,11 @@ export const inspectorMethods = {
         return 'UNKNOWN';
     },
 
+    /**
+     * Handles global keyboard shortcuts (`Escape`, `j`/`k`, `ArrowUp`/`ArrowDown`) for modals and table row navigation.
+     * @param {KeyboardEvent} e - Keydown event.
+     * @returns {void}
+     */
     handleKeydown(e) {
         const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.showCommunityListModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal || this.ui.showDiagnosticsModal;
         if (e.key === 'Escape') {

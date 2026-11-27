@@ -148,7 +148,9 @@ public sealed class WebProgressTracker : IWebProgressTracker
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<ScanProgress> SubscribeAsync([EnumeratorCancellation] CancellationToken token)
+    public async IAsyncEnumerable<ScanProgress> SubscribeAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken = default
+    )
     {
         var channel = Channel.CreateBounded<ScanProgress>(
             new BoundedChannelOptions(100)
@@ -168,7 +170,7 @@ public sealed class WebProgressTracker : IWebProgressTracker
 
         try
         {
-            await foreach (var item in channel.Reader.ReadAllAsync(token))
+            await foreach (var item in channel.Reader.ReadAllAsync(cancellationToken))
             {
                 yield return item;
             }

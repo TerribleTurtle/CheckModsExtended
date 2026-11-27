@@ -5,6 +5,9 @@ using CheckModsExtended.Utils;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// Default <see cref="IModLinkResolverService"/> resolving download links from Forge API mod version records.
+/// </summary>
 public sealed class ModLinkResolverService : IModLinkResolverService
 {
     /// <inheritdoc />

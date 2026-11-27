@@ -6,7 +6,8 @@
 /**
  * Maps raw or JSON-deserialized ScanProgress payload onto the component state.
  * @param {Object} component - Alpine modManager component instance.
- * @param {Object} data - Parsed ScanProgress payload.
+ * @param {import('../types.js').ScanProgress} data - Parsed `ScanProgress` payload.
+ * @returns {void}
  */
 export function mapScanProgress(component, data) {
     if (!component || !data) return;
@@ -168,6 +169,7 @@ export function subscribeScanProgress(component) {
 /**
  * Closes the active scan progress SSE connection and marks completion.
  * @param {Object} component - Alpine modManager component instance.
+ * @returns {void}
  */
 export function stopScanProgress(component) {
     if (component.loaderEventSource) {

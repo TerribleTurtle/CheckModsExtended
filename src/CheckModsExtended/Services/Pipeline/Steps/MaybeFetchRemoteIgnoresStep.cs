@@ -23,7 +23,7 @@ public sealed class MaybeFetchRemoteIgnoresStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         logger.LogDebug("Offering remote ignore list refresh");
 

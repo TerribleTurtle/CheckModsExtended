@@ -25,12 +25,12 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
     };
 
     /// <inheritdoc />
-    public async Task<string> GetSettingsAsync(CancellationToken token = default)
+    public async Task<string> GetSettingsAsync(CancellationToken cancellationToken = default)
     {
-        await _settingsLock.WaitAsync(token);
+        await _settingsLock.WaitAsync(cancellationToken);
         try
         {
-            return await GetSettingsUnlockedAsync(token);
+            return await GetSettingsUnlockedAsync(cancellationToken);
         }
         finally
         {
@@ -39,9 +39,9 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
     }
 
     /// <inheritdoc />
-    public async Task<string?> GetPersistedSettingsAsync(CancellationToken token = default)
+    public async Task<string?> GetPersistedSettingsAsync(CancellationToken cancellationToken = default)
     {
-        await _settingsLock.WaitAsync(token);
+        await _settingsLock.WaitAsync(cancellationToken);
         try
         {
             if (!fileSystem.FileExists("appsettings.json"))
@@ -49,7 +49,7 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                 return null;
             }
 
-            return await fileSystem.ReadAllTextAsync("appsettings.json", token);
+            return await fileSystem.ReadAllTextAsync("appsettings.json", cancellationToken);
         }
         finally
         {
@@ -57,18 +57,18 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         }
     }
 
-    private async Task<string> GetSettingsUnlockedAsync(CancellationToken token)
+    private async Task<string> GetSettingsUnlockedAsync(CancellationToken cancellationToken)
     {
         var path = "appsettings.json";
         if (!fileSystem.FileExists(path))
         {
             if (fileSystem.FileExists("appsettings.example.json"))
             {
-                return await fileSystem.ReadAllTextAsync("appsettings.example.json", token);
+                return await fileSystem.ReadAllTextAsync("appsettings.example.json", cancellationToken);
             }
             return "{}";
         }
-        return await fileSystem.ReadAllTextAsync(path, token);
+        return await fileSystem.ReadAllTextAsync(path, cancellationToken);
     }
 
     private static readonly JsonSerializerOptions s_serializeOptions = new JsonSerializerOptions
@@ -79,7 +79,7 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
     /// <inheritdoc />
     public async Task<OneOf<string, ApiError>> UpdateSettingsAsync(
         string jsonPayload,
-        CancellationToken token = default
+        CancellationToken cancellationToken = default
     )
     {
         var validationError = ValidateSettingsPayload(jsonPayload);
@@ -88,10 +88,10 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
             return new ApiError(validationError);
         }
 
-        await _settingsLock.WaitAsync(token);
+        await _settingsLock.WaitAsync(cancellationToken);
         try
         {
-            return await WriteSettingsUnlockedAsync(jsonPayload, token);
+            return await WriteSettingsUnlockedAsync(jsonPayload, cancellationToken);
         }
         finally
         {
@@ -254,13 +254,13 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
     /// <inheritdoc />
     public async Task<OneOf<string, ApiError>> UpdateIgnoredUpdateOptionsAsync(
         Action<IgnoredUpdateOptions> updateAction,
-        CancellationToken token = default
+        CancellationToken cancellationToken = default
     )
     {
-        await _settingsLock.WaitAsync(token);
+        await _settingsLock.WaitAsync(cancellationToken);
         try
         {
-            var settingsJson = await GetSettingsUnlockedAsync(token);
+            var settingsJson = await GetSettingsUnlockedAsync(cancellationToken);
 
             var options = new IgnoredUpdateOptions();
             var jsonObject = new JsonObject();
@@ -300,7 +300,7 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                 return new ApiError(validationError);
             }
 
-            return await WriteSettingsUnlockedAsync(newSettingsJson, token);
+            return await WriteSettingsUnlockedAsync(newSettingsJson, cancellationToken);
         }
         finally
         {

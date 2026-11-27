@@ -15,6 +15,9 @@ using Microsoft.Extensions.Options;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// Extracts and consolidates client BepInEx plugin metadata from plugin DLL files.
+/// </summary>
 public sealed class PluginMetadataExtractor(
     IModPartitioner partitioner,
     IOptions<ModScannerOptions> options,

@@ -173,7 +173,7 @@ public sealed class FakeWebProgressTracker : IWebProgressTracker
 
     /// <inheritdoc />
     public async IAsyncEnumerable<ScanProgress> SubscribeAsync(
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default
     )
     {
         await System.Threading.Tasks.Task.Yield();

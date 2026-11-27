@@ -20,7 +20,7 @@ public sealed class EnrichModsWithVersionDataStep(
 ) : IWorkflowStep
 {
     /// <inheritdoc />
-    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(UpdateWorkflowContext context, CancellationToken cancellationToken = default)
     {
         logger.LogDebug("Enriching mods with version data");
         reporter.Heading("Enriching mods with version data...", WebScanPhase.Enriching);

@@ -8,6 +8,9 @@ using Serilog.Events;
 
 namespace CheckModsExtended.Extensions;
 
+/// <summary>
+/// Extension methods for configuring Serilog file logging and resolving log file paths.
+/// </summary>
 public static class LoggingServiceCollectionExtensions
 {
     /// <summary>
@@ -64,6 +67,13 @@ public static class LoggingServiceCollectionExtensions
         return (Path.Combine(appPaths.AppDataDirectory, "logs", normalized), false);
     }
 
+    /// <summary>
+    /// Registers infrastructure logging providers and optional Serilog file logging into the service collection.
+    /// </summary>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <param name="runtimeConfig">The active runtime configuration flags.</param>
+    /// <returns>The updated <see cref="IServiceCollection"/> for chaining.</returns>
     public static IServiceCollection AddInfrastructureLogging(
         this IServiceCollection services,
         IConfiguration configuration,

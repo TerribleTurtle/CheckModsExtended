@@ -14,6 +14,9 @@ using Microsoft.Extensions.Options;
 
 namespace CheckModsExtended.Services;
 
+/// <summary>
+/// File-backed <see cref="IScanCacheService"/> storing scan snapshots in <c>scan_cache.json</c> and per-installation cache files.
+/// </summary>
 public sealed class ScanCacheService : IScanCacheService, IDisposable
 {
     private readonly IFileSystem _fileSystem;
@@ -22,6 +25,12 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
     private readonly string _resolvedFilePath;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ScanCacheService"/> class.
+    /// </summary>
+    /// <param name="fileSystem">The file system abstraction used for reading and writing cache files.</param>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="appPaths">The application data directory options.</param>
     public ScanCacheService(IFileSystem fileSystem, ILogger<ScanCacheService> logger, IOptions<AppPaths> appPaths)
     {
         _fileSystem = fileSystem;
@@ -30,6 +39,7 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
         _resolvedFilePath = Path.Combine(_appDataDirectory, "scan_cache.json");
     }
 
+    /// <inheritdoc />
     public async Task SaveCacheAsync(ScanCacheRecord record, CancellationToken cancellationToken = default)
     {
         await _lock.WaitAsync(cancellationToken);
@@ -74,11 +84,13 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
         }
     }
 
+    /// <inheritdoc />
     public async Task<ScanCacheRecord?> LoadCacheAsync(CancellationToken cancellationToken = default)
     {
         return await LoadFromFileAsync(_resolvedFilePath, cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<ScanCacheRecord?> LoadCacheForPathAsync(
         string? sptPath,
         CancellationToken cancellationToken = default
@@ -149,6 +161,7 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
         return path.Trim().TrimEnd('/', '\\');
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         _lock.Dispose();

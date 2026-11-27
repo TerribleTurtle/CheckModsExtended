@@ -10,7 +10,7 @@ public enum IgnoreSource
     /// <summary>The user dismissed this update locally.</summary>
     User,
 
-    /// <summary>The entry was merged in from the author-maintained remote base list.</summary>
+    /// <summary>The entry was merged in from the community-maintained remote base list.</summary>
     Remote,
 }
 

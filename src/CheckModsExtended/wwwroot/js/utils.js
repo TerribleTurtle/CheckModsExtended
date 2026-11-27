@@ -59,8 +59,8 @@ export function compareSemVer(a, b) {
 /**
  * Logs a message to the browser console.
  * @param {string} message - The message to log.
- * @param {string} [type=''] - Optional log type (e.g., 'error', 'success', 'warn').
- * @example logToConsole('Scan complete', 'success')
+ * @param {'error'|'warn'|''} [type=''] - Optional log severity level (`'error'`, `'warn'`, or `''` for standard log).
+ * @example logToConsole('Scan complete')
  */
 export function logToConsole(message, type = '') {
     if (type === 'error') {

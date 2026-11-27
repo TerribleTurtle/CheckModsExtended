@@ -5,7 +5,7 @@ namespace CheckModsExtended.Models;
 /// </summary>
 /// <param name="Text">The human-readable description of current activity.</param>
 /// <param name="Progress">The overall percentage of completion, if known.</param>
-/// <param name="Phase">The high-level phase of the scan (e.g. validating, scanning, querying, dependencies).</param>
+/// <param name="Phase">The high-level phase of the scan (e.g. <see cref="WebScanPhase.Validating"/>, <see cref="WebScanPhase.Loading"/>, <see cref="WebScanPhase.Enriching"/>, <see cref="WebScanPhase.Dependencies"/>, <see cref="WebScanPhase.Updating"/>).</param>
 /// <param name="Current">The current step or item index within the active phase.</param>
 /// <param name="Total">The total number of steps or items in the active phase.</param>
 /// <param name="ActiveItem">The name or identifier of the active item being processed.</param>
