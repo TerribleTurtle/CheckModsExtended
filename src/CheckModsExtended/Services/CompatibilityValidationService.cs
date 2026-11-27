@@ -94,7 +94,10 @@ public sealed class CompatibilityValidationService : ICompatibilityValidationSer
             && SptCompatibilityEvaluator.FindLatestCompatibleApiVersion(mod, sptVersion) is null
         )
         {
-            reason = $"Version {mod.Local.LocalVersion} requires SPT {mod.Api.ApiVersions[0].SptVersionConstraint}";
+            var constraint = mod.Api.ApiVersions[0].SptVersionConstraint;
+            reason = !string.IsNullOrWhiteSpace(constraint)
+                ? $"Version {mod.Local.LocalVersion} requires SPT {constraint}"
+                : $"No version compatible with SPT {sptVersion}";
             return false;
         }
 

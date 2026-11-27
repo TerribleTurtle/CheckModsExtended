@@ -7,7 +7,6 @@ using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Interfaces;
-using CheckModsExtended.Services.Pipeline.Steps;
 using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.AspNetCore.Builder;
@@ -16,7 +15,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using SemanticVersioning;
 
 namespace CheckModsExtended.Services.Web;
 

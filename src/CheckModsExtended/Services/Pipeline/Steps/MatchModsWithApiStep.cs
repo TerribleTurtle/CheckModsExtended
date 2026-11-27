@@ -51,7 +51,12 @@ public sealed class MatchModsWithApiStep(
         var mods = matchResult.Mods.ToList();
         var pendingConfirmations = matchResult.PendingConfirmations.ToList();
 
-        if (!runtimeConfig.IsHeadless && reporter.IsInteractive && pendingConfirmations.Count > 0)
+        if (
+            !runtimeConfig.SuppressPipelineOutput
+            && !runtimeConfig.IsHeadless
+            && reporter.IsInteractive
+            && pendingConfirmations.Count > 0
+        )
         {
             await HandlePendingConfirmationsAsync(pendingConfirmations, mods, cancellationToken);
             pendingConfirmations = [];

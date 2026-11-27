@@ -67,8 +67,17 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     /// <summary> Gets or sets confirmation prompt result. </summary>
     public bool PromptForConfirmationResult { get; set; } = false;
 
+    /// <summary> Gets or sets optional per-confirmation callback. </summary>
+    public Func<PendingConfirmation, bool>? OnPromptForConfirmation { get; set; }
+
+    /// <summary> Gets confirmation prompt invocation count. </summary>
+    public int PromptForConfirmationCallCount { get; private set; }
+
     /// <summary> Gets or sets fetch prompt result. </summary>
     public bool PromptFetchRemoteIgnoresResult { get; set; }
+
+    /// <summary> Gets remote-ignores prompt invocation count. </summary>
+    public int PromptFetchRemoteIgnoresCallCount { get; private set; }
 
     /// <summary> Gets or sets report prompt result. </summary>
     public bool PromptReportIgnoresResult { get; set; }
@@ -226,6 +235,7 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     /// <inheritdoc />
     public bool PromptFetchRemoteIgnores()
     {
+        PromptFetchRemoteIgnoresCallCount++;
         return PromptFetchRemoteIgnoresResult;
     }
 
@@ -269,6 +279,12 @@ public sealed class FakeModCheckReporter : IModCheckReporter
     /// <inheritdoc />
     public Task<bool> PromptForConfirmationAsync(PendingConfirmation confirmation)
     {
+        PromptForConfirmationCallCount++;
+        if (OnPromptForConfirmation is not null)
+        {
+            return Task.FromResult(OnPromptForConfirmation(confirmation));
+        }
+
         return Task.FromResult(PromptForConfirmationResult);
     }
 

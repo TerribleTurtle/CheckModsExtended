@@ -85,6 +85,8 @@ public sealed class CachedModSearchClient(
         CancellationToken cancellationToken = default
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var results = new Dictionary<string, OneOf<ModSearchResult, NotFound, NoCompatibleVersion, ApiError>>(
             System.StringComparer.OrdinalIgnoreCase
         );

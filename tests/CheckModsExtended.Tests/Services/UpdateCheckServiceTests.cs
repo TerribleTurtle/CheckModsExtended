@@ -2,7 +2,6 @@ using CheckModsExtended.Models;
 using CheckModsExtended.Services;
 using CheckModsExtended.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
-using SemanticVersioning;
 
 namespace CheckModsExtended.Tests.Services;
 

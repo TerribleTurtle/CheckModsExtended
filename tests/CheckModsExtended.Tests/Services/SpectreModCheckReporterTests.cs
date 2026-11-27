@@ -448,4 +448,57 @@ public class SpectreModCheckReporterTests
         Assert.True(runtimeConfig.IsHeadless);
         Assert.True(runtimeConfig.SuppressPipelineOutput);
     }
+
+    [Fact]
+    public async Task RunForgeQueryProgressAsync_ThrowsWhenCancelledOnSuppressedFastPath()
+    {
+        var tracker = new FakeWebProgressTracker();
+        var config = new RuntimeConfig { SuppressPipelineOutput = true, Format = "table" };
+        var reporter = new SpectreModCheckReporter(
+            new DummyTextRenderer(),
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            new DummyProgressRenderer(),
+            tracker,
+            config
+        );
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var workInvoked = false;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            reporter.RunForgeQueryProgressAsync(
+                1,
+                _ =>
+                {
+                    workInvoked = true;
+                    return Task.CompletedTask;
+                },
+                WebScanPhase.Verifying,
+                "Verifying...",
+                cts.Token
+            )
+        );
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            reporter.RunForgeQueryProgressAsync(
+                1,
+                _ =>
+                {
+                    workInvoked = true;
+                    return Task.FromResult(42);
+                },
+                WebScanPhase.Verifying,
+                "Verifying...",
+                cts.Token
+            )
+        );
+
+        Assert.False(workInvoked);
+    }
 }

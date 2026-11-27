@@ -131,6 +131,87 @@ public sealed class UpdateModsCommandTests
     }
 
     [Fact]
+    public async Task Execute_async_when_path_or_spt_invalid_reports_error_in_table_mode_and_stays_silent_in_json()
+    {
+        var originalConsole = Spectre.Console.AnsiConsole.Console;
+        var originalOut = Console.Out;
+        try
+        {
+            var missingPathConsole = new Spectre.Console.Testing.TestConsole();
+            Spectre.Console.AnsiConsole.Console = missingPathConsole;
+            var missingOrchestrator = new FakeUpdateWorkflowOrchestrator
+            {
+                ContextToReturn = new UpdateWorkflowContext { Args = [], SptPath = null },
+            };
+            var commandMissing = new UpdateModsCommand(
+                missingOrchestrator,
+                new FakeModInstallerService(),
+                new RuntimeConfig { Format = "table" }
+            );
+
+            var missingExit = await commandMissing.ExecuteAsync(
+                null!,
+                new UpdateModsCommand.Settings { SptPath = "missing/spt" },
+                CancellationToken.None
+            );
+
+            Assert.Equal(ExitCodes.InvalidPath, missingExit);
+            Assert.Contains("missing/spt", missingPathConsole.Output);
+
+            var invalidSptConsole = new Spectre.Console.Testing.TestConsole();
+            Spectre.Console.AnsiConsole.Console = invalidSptConsole;
+            var invalidSptOrchestrator = new FakeUpdateWorkflowOrchestrator
+            {
+                ContextToReturn = new UpdateWorkflowContext
+                {
+                    Args = [],
+                    SptPath = @"C:\Games\BrokenSpt",
+                    IsInvalidSptInstallation = true,
+                    Mods = [],
+                },
+            };
+            var commandInvalidSpt = new UpdateModsCommand(
+                invalidSptOrchestrator,
+                new FakeModInstallerService(),
+                new RuntimeConfig { Format = "table" }
+            );
+
+            var invalidSptExit = await commandInvalidSpt.ExecuteAsync(
+                null!,
+                new UpdateModsCommand.Settings { SptPath = @"C:\Games\BrokenSpt" },
+                CancellationToken.None
+            );
+
+            Assert.Equal(ExitCodes.InvalidPath, invalidSptExit);
+            Assert.Contains(@"C:\Games\BrokenSpt", invalidSptConsole.Output);
+
+            var jsonConsole = new Spectre.Console.Testing.TestConsole();
+            Spectre.Console.AnsiConsole.Console = jsonConsole;
+            using var jsonSw = new StringWriter();
+            Console.SetOut(jsonSw);
+            var commandJson = new UpdateModsCommand(
+                invalidSptOrchestrator,
+                new FakeModInstallerService(),
+                new RuntimeConfig { Format = "json" }
+            );
+
+            var jsonExit = await commandJson.ExecuteAsync(
+                null!,
+                new UpdateModsCommand.Settings { SptPath = @"C:\Games\BrokenSpt", Format = "json" },
+                CancellationToken.None
+            );
+
+            Assert.Equal(ExitCodes.InvalidPath, jsonExit);
+            Assert.Equal(string.Empty, jsonConsole.Output);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Spectre.Console.AnsiConsole.Console = originalConsole;
+        }
+    }
+
+    [Fact]
     public async Task Execute_async_when_all_updates_succeed_returns_success()
     {
         var mod = CreateTestMod();

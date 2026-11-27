@@ -168,7 +168,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         }
     }
 
-    public Task RunForgeQueryProgressAsync(
+    public async Task RunForgeQueryProgressAsync(
         int total,
         Func<Action<int>, Task> work,
         string? phase = null,
@@ -176,6 +176,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         CancellationToken cancellationToken = default
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var resolvedPhase = string.IsNullOrWhiteSpace(phase) ? WebScanPhase.General : phase;
         var resolvedLabel = !string.IsNullOrWhiteSpace(label) ? label.TrimEnd('.') : "Processing";
         Func<Action<int>, Task> wrappedWork = async innerSet =>
@@ -200,12 +201,13 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
         if (!ShouldRender())
         {
-            return wrappedWork(_ => { });
+            await wrappedWork(_ => { });
+            return;
         }
-        return _progressRenderer.RunForgeQueryProgressAsync(total, wrappedWork, cancellationToken);
+        await _progressRenderer.RunForgeQueryProgressAsync(total, wrappedWork, cancellationToken);
     }
 
-    public Task<T> RunForgeQueryProgressAsync<T>(
+    public async Task<T> RunForgeQueryProgressAsync<T>(
         int total,
         Func<Action<int>, Task<T>> work,
         string? phase = null,
@@ -213,6 +215,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
         CancellationToken cancellationToken = default
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var resolvedPhase = string.IsNullOrWhiteSpace(phase) ? WebScanPhase.General : phase;
         var resolvedLabel = !string.IsNullOrWhiteSpace(label) ? label.TrimEnd('.') : "Processing";
         Func<Action<int>, Task<T>> wrappedWork = async innerSet =>
@@ -237,9 +240,9 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
 
         if (!ShouldRender())
         {
-            return wrappedWork(_ => { });
+            return await wrappedWork(_ => { });
         }
-        return _progressRenderer.RunForgeQueryProgressAsync(total, wrappedWork, cancellationToken);
+        return await _progressRenderer.RunForgeQueryProgressAsync(total, wrappedWork, cancellationToken);
     }
 
     public void UsingPath(string path)

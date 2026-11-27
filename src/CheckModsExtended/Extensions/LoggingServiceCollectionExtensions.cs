@@ -12,12 +12,21 @@ public static class LoggingServiceCollectionExtensions
 {
     /// <summary>
     /// Resolves the effective log file path from <see cref="LoggingOptions"/> and <see cref="AppPaths"/>.
-    /// Rooted paths are preserved as-is; relative paths are resolved under <c>&lt;AppDataDirectory&gt;/logs</c>.
+    /// Fully qualified paths are preserved (appending <c>checkmod.log</c> when ending in a directory separator);
+    /// relative and drive-relative paths are resolved under <c>&lt;AppDataDirectory&gt;/logs</c>.
     /// </summary>
     /// <param name="loggingOptions">The logging configuration options.</param>
     /// <param name="appPaths">The application data path options.</param>
     /// <returns>The resolved log file path.</returns>
     public static string ResolveLogFilePath(LoggingOptions loggingOptions, AppPaths appPaths)
+    {
+        return ResolveLogFileCore(loggingOptions, appPaths).ResolvedPath;
+    }
+
+    internal static (string ResolvedPath, bool IsCustomFullyQualified) ResolveLogFileCore(
+        LoggingOptions loggingOptions,
+        AppPaths appPaths
+    )
     {
         var rawLogPath = string.IsNullOrWhiteSpace(loggingOptions.LogFilePath)
             ? "checkmod.log"
@@ -27,12 +36,32 @@ public static class LoggingServiceCollectionExtensions
             .Replace('\\', Path.DirectorySeparatorChar)
             .Replace('/', Path.DirectorySeparatorChar);
 
-        if (Path.IsPathRooted(normalized))
+        if (Path.IsPathFullyQualified(normalized))
         {
-            return normalized;
+            if (Path.EndsInDirectorySeparator(normalized) || string.IsNullOrWhiteSpace(Path.GetFileName(normalized)))
+            {
+                return (Path.Combine(normalized, "checkmod.log"), true);
+            }
+
+            return (normalized, true);
         }
 
-        return Path.Combine(appPaths.AppDataDirectory, "logs", normalized);
+        var pathRoot = Path.GetPathRoot(normalized);
+        if (!string.IsNullOrEmpty(pathRoot))
+        {
+            normalized = normalized.Substring(pathRoot.Length);
+        }
+
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            normalized = "checkmod.log";
+        }
+        else if (Path.EndsInDirectorySeparator(normalized))
+        {
+            normalized = Path.Combine(normalized, "checkmod.log");
+        }
+
+        return (Path.Combine(appPaths.AppDataDirectory, "logs", normalized), false);
     }
 
     public static IServiceCollection AddInfrastructureLogging(

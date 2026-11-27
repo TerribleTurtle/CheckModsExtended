@@ -166,4 +166,118 @@ public class DiagnosticServiceTests : IDisposable
         );
         Assert.Equal(rootedInput, rootedResolved);
     }
+
+    [Fact]
+    public async Task ExportLogsAsync_DefaultLogsDir_ExcludesZipFilesAndReturnsNullWhenNoEligibleFilesRemain()
+    {
+        var fakeFs = new FakeFileSystem();
+        var appDataDir = Path.Combine(Path.GetTempPath(), "diag_zip_filter_appdata");
+        var logsDir = Path.Combine(appDataDir, "logs");
+        var outputZipPath = Path.Combine(Path.GetTempPath(), "diag_zip_filter_out", "export.zip");
+        fakeFs.CreateDirectory(logsDir);
+
+        var service = new DiagnosticService(
+            Options.Create(new AppPaths { AppDataDirectory = appDataDir }),
+            Options.Create(new LoggingOptions()),
+            fakeFs
+        );
+
+        Assert.Null(await service.ExportLogsAsync(outputZipPath));
+        Assert.False(fakeFs.Files.ContainsKey(outputZipPath));
+
+        fakeFs.Files[Path.Combine(logsDir, "spt-check-mods-logs-old.zip")] = Encoding.UTF8.GetBytes("old zip");
+        Assert.Null(await service.ExportLogsAsync(outputZipPath));
+        Assert.False(fakeFs.Files.ContainsKey(outputZipPath));
+
+        fakeFs.Files[Path.Combine(logsDir, "checkmod.log")] = Encoding.UTF8.GetBytes("fresh log");
+        var exported = await service.ExportLogsAsync(outputZipPath);
+
+        Assert.Equal(outputZipPath, exported);
+        using var ms = new MemoryStream(fakeFs.Files[outputZipPath], writable: false);
+        using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+        var entryNames = archive.Entries.Select(e => e.FullName).ToArray();
+        Assert.Equal(["checkmod.log"], entryNames);
+    }
+
+    [Fact]
+    public async Task ExportLogsAsync_CustomRootedLogFilePath_ExcludesPrefixCollisionsAndZipFiles()
+    {
+        var fakeFs = new FakeFileSystem();
+        var customLogsDir = Path.Combine(Path.GetTempPath(), "custom_strict_diag_logs");
+        var customLogPath = Path.Combine(customLogsDir, "my-app.log");
+        var outputZipPath = Path.Combine(Path.GetTempPath(), "diag_strict_out", "bundle.zip");
+
+        fakeFs.CreateDirectory(customLogsDir);
+        fakeFs.Files[customLogPath] = Encoding.UTF8.GetBytes("primary");
+        fakeFs.Files[Path.Combine(customLogsDir, "my-app_001.log")] = Encoding.UTF8.GetBytes("rolled");
+        fakeFs.Files[Path.Combine(customLogsDir, "my-app20261127.log")] = Encoding.UTF8.GetBytes("dated");
+        fakeFs.Files[Path.Combine(customLogsDir, "my-app20261127_002.log")] = Encoding.UTF8.GetBytes("dated+rolled");
+        fakeFs.Files[Path.Combine(customLogsDir, "my-application.log")] = Encoding.UTF8.GetBytes("other app");
+        fakeFs.Files[Path.Combine(customLogsDir, "my-app-other.log")] = Encoding.UTF8.GetBytes("hyphen sibling");
+        fakeFs.Files[Path.Combine(customLogsDir, "my-app_backup.log")] = Encoding.UTF8.GetBytes("backup");
+        fakeFs.Files[Path.Combine(customLogsDir, "my-app.zip")] = Encoding.UTF8.GetBytes("zip");
+
+        var service = new DiagnosticService(
+            Options.Create(new AppPaths { AppDataDirectory = Path.Combine(Path.GetTempPath(), "unused_appdata") }),
+            Options.Create(new LoggingOptions { LogFilePath = customLogPath }),
+            fakeFs
+        );
+
+        var result = await service.ExportLogsAsync(outputZipPath);
+
+        Assert.Equal(outputZipPath, result);
+        using var ms = new MemoryStream(fakeFs.Files[outputZipPath], writable: false);
+        using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+        var entryNames = archive.Entries.Select(e => e.FullName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Assert.Equal(["my-app.log", "my-app20261127.log", "my-app20261127_002.log", "my-app_001.log"], entryNames);
+    }
+
+    [Fact]
+    public async Task ResolveLogFilePath_And_ExportLogsAsync_HandleTrailingSeparatorAndDriveRelativePathsSafely()
+    {
+        var fakeFs = new FakeFileSystem();
+        var appData = Path.Combine(Path.GetTempPath(), "safe_resolve_appdata");
+        var appPaths = new AppPaths { AppDataDirectory = appData };
+        var customDir = Path.Combine(Path.GetTempPath(), "trailing_custom_logs");
+        var trailingDirInput = customDir + Path.DirectorySeparatorChar;
+        var outputZipPath = Path.Combine(Path.GetTempPath(), "trailing_diag_out", "bundle.zip");
+
+        var trailingResolved = LoggingServiceCollectionExtensions.ResolveLogFilePath(
+            new LoggingOptions { LogFilePath = trailingDirInput },
+            appPaths
+        );
+        Assert.Equal(Path.Combine(customDir, "checkmod.log"), trailingResolved);
+
+        fakeFs.CreateDirectory(customDir);
+        fakeFs.Files[Path.Combine(customDir, "checkmod.log")] = Encoding.UTF8.GetBytes("active");
+        fakeFs.Files[Path.Combine(customDir, "unrelated.txt")] = Encoding.UTF8.GetBytes("secret");
+
+        var trailingService = new DiagnosticService(
+            Options.Create(appPaths),
+            Options.Create(new LoggingOptions { LogFilePath = trailingDirInput }),
+            fakeFs
+        );
+        var trailingExport = await trailingService.ExportLogsAsync(outputZipPath);
+
+        Assert.Equal(outputZipPath, trailingExport);
+        using (var ms = new MemoryStream(fakeFs.Files[outputZipPath], writable: false))
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Read))
+        {
+            Assert.Equal(["checkmod.log"], archive.Entries.Select(e => e.FullName).ToArray());
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            var drivePrefix = Path.GetPathRoot(Path.GetTempPath())!
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var driveRelativeInput = $"{drivePrefix}drive-rel.log";
+            var driveRelativeResolved = LoggingServiceCollectionExtensions.ResolveLogFilePath(
+                new LoggingOptions { LogFilePath = driveRelativeInput },
+                appPaths
+            );
+
+            Assert.True(Path.IsPathFullyQualified(driveRelativeResolved));
+            Assert.Equal(Path.Combine(appData, "logs", "drive-rel.log"), driveRelativeResolved);
+        }
+    }
 }

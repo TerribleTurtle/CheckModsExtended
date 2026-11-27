@@ -50,13 +50,10 @@ public sealed class DiagnosticService : IDiagnosticService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var resolvedLogPath = LoggingServiceCollectionExtensions.ResolveLogFilePath(_loggingOptions, _appPaths);
-        var rawLogPath = _loggingOptions.LogFilePath?.Trim();
-        var normalizedRawLogPath = string.IsNullOrWhiteSpace(rawLogPath)
-            ? string.Empty
-            : rawLogPath.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
-        var isCustomRooted =
-            !string.IsNullOrWhiteSpace(normalizedRawLogPath) && Path.IsPathRooted(normalizedRawLogPath);
+        var (resolvedLogPath, isCustomFullyQualified) = LoggingServiceCollectionExtensions.ResolveLogFileCore(
+            _loggingOptions,
+            _appPaths
+        );
 
         var logsDir = Path.GetDirectoryName(resolvedLogPath);
         if (string.IsNullOrWhiteSpace(logsDir) || !_fileSystem.DirectoryExists(logsDir))
@@ -64,10 +61,13 @@ public sealed class DiagnosticService : IDiagnosticService
             return Task.FromResult<string?>(null);
         }
 
-        var searchPattern = BuildSearchPattern(resolvedLogPath, isCustomRooted);
-        var logFiles = _fileSystem.GetFiles(logsDir, searchPattern, SearchOption.TopDirectoryOnly).ToList();
+        var candidateFiles = _fileSystem
+            .GetFiles(logsDir, "*", SearchOption.TopDirectoryOnly)
+            .Where(file => !file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            .Where(file => !isCustomFullyQualified || IsMatchingSerilogFile(file, resolvedLogPath))
+            .ToList();
 
-        if (isCustomRooted && logFiles.Count == 0)
+        if (candidateFiles.Count == 0)
         {
             return Task.FromResult<string?>(null);
         }
@@ -84,8 +84,27 @@ public sealed class DiagnosticService : IDiagnosticService
                 explicitTargetZipPath = ResolveDestinationZipPath(trimmedDestination, zipFileName);
             }
 
-            var excludedPath = explicitTargetZipPath is not null ? Path.GetFullPath(explicitTargetZipPath) : null;
-            WriteZipArchive(tempZipPath, logFiles, excludedPath, cancellationToken);
+            var fullTempZipPath = Path.GetFullPath(tempZipPath);
+            var excludedFullPath = explicitTargetZipPath is not null ? Path.GetFullPath(explicitTargetZipPath) : null;
+
+            var eligibleFiles = candidateFiles
+                .Where(file =>
+                {
+                    var fullFile = Path.GetFullPath(file);
+                    return !string.Equals(fullFile, fullTempZipPath, StringComparison.OrdinalIgnoreCase)
+                        && (
+                            excludedFullPath is null
+                            || !string.Equals(fullFile, excludedFullPath, StringComparison.OrdinalIgnoreCase)
+                        );
+                })
+                .ToList();
+
+            if (eligibleFiles.Count == 0)
+            {
+                return Task.FromResult<string?>(null);
+            }
+
+            WriteZipArchive(tempZipPath, eligibleFiles, cancellationToken);
 
             if (explicitTargetZipPath is not null)
             {
@@ -118,16 +137,62 @@ public sealed class DiagnosticService : IDiagnosticService
         }
     }
 
-    private static string BuildSearchPattern(string resolvedLogPath, bool isCustomRooted)
+    private static bool IsMatchingSerilogFile(string candidatePath, string resolvedLogPath)
     {
-        if (!isCustomRooted)
-        {
-            return "*";
-        }
-
+        var candidateName = Path.GetFileName(candidatePath);
         var stem = Path.GetFileNameWithoutExtension(resolvedLogPath);
         var ext = Path.GetExtension(resolvedLogPath);
-        return string.IsNullOrEmpty(stem) && string.IsNullOrEmpty(ext) ? "*" : $"{stem}*{ext}";
+
+        if (
+            candidateName.Length < stem.Length + ext.Length
+            || !candidateName.StartsWith(stem, StringComparison.OrdinalIgnoreCase)
+            || !candidateName.EndsWith(ext, StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return false;
+        }
+
+        var suffix = candidateName.AsSpan(stem.Length, candidateName.Length - stem.Length - ext.Length);
+        if (suffix.IsEmpty)
+        {
+            return true;
+        }
+
+        var underscoreIndex = suffix.IndexOf('_');
+        ReadOnlySpan<char> datePart;
+        if (underscoreIndex >= 0)
+        {
+            datePart = suffix.Slice(0, underscoreIndex);
+            var sequencePart = suffix.Slice(underscoreIndex + 1);
+            if (sequencePart.Length < 3 || !AllAsciiDigits(sequencePart))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            datePart = suffix;
+        }
+
+        if (datePart.IsEmpty)
+        {
+            return underscoreIndex >= 0;
+        }
+
+        return datePart.Length is 4 or 6 or 8 or 10 or 12 && AllAsciiDigits(datePart);
+    }
+
+    private static bool AllAsciiDigits(ReadOnlySpan<char> span)
+    {
+        foreach (var ch in span)
+        {
+            if (!char.IsAsciiDigit(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private string ResolveDestinationZipPath(string trimmedDestination, string zipFileName)
@@ -135,13 +200,8 @@ public sealed class DiagnosticService : IDiagnosticService
         var normalizedDest = trimmedDestination
             .Replace('\\', Path.DirectorySeparatorChar)
             .Replace('/', Path.DirectorySeparatorChar);
-        var isZipFile = normalizedDest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
 
-        if (
-            !isZipFile
-            || normalizedDest.EndsWith(Path.DirectorySeparatorChar)
-            || normalizedDest.EndsWith(Path.AltDirectorySeparatorChar)
-        )
+        if (!normalizedDest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
             _fileSystem.CreateDirectory(normalizedDest);
             return BuildUniqueZipPath(normalizedDest, zipFileName);
@@ -158,30 +218,16 @@ public sealed class DiagnosticService : IDiagnosticService
 
     private void WriteZipArchive(
         string zipPath,
-        IReadOnlyList<string> logFiles,
-        string? excludedFullPath,
+        IReadOnlyList<string> eligibleFiles,
         CancellationToken cancellationToken
     )
     {
-        var fullZipPath = Path.GetFullPath(zipPath);
         using var zipStream = _fileSystem.Open(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
         using var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: false);
 
-        foreach (var file in logFiles)
+        foreach (var file in eligibleFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            var fullFile = Path.GetFullPath(file);
-            if (
-                string.Equals(fullFile, fullZipPath, StringComparison.OrdinalIgnoreCase)
-                || (
-                    excludedFullPath is not null
-                    && string.Equals(fullFile, excludedFullPath, StringComparison.OrdinalIgnoreCase)
-                )
-            )
-            {
-                continue;
-            }
 
             var entryName = Path.GetFileName(file);
             var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);

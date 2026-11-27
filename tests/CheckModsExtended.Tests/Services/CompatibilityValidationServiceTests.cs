@@ -326,6 +326,37 @@ public sealed class CompatibilityValidationServiceTests
     }
 
     [Fact]
+    public void Checkmodversioncompatibility_when_installed_absent_and_api_version_constraint_blank_uses_fallback_message()
+    {
+        var sptVersion = new Version("3.9.0");
+        var mod = ModFixture.CreateServerMod("test", "TestMod");
+        mod = mod with { Local = mod.Local with { LocalVersion = "1.0.0", LocalSptVersion = null } };
+
+        var apiResult = new ModSearchResult(
+            1,
+            null,
+            "Test Mod",
+            "test-mod",
+            null,
+            null,
+            0,
+            null,
+            "url",
+            new ModAuthor(1, "Author", null),
+            [new ModVersion(1, null, "0.9.0", null, "https://download/0.9.0", "   ", null, 0, null, null, null)]
+        );
+        mod = mod.WithApiMatch(apiResult);
+
+        var result = _sut.CheckModVersionCompatibility([mod], sptVersion);
+        mod = result.UpdatedMods[0];
+
+        Assert.True(mod.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.Incompatible, mod.Update.UpdateStatus);
+        Assert.Equal("No version compatible with SPT 3.9.0", mod.Update.IncompatibilityReason);
+        Assert.Null(mod.Update.CompatibleVersionString);
+    }
+
+    [Fact]
     public void Iseligibleforinstall_excludes_blocked_incompatible_mods_and_allows_unblocked_compatible_ones()
     {
         var sptVersion = new Version("4.1.0");

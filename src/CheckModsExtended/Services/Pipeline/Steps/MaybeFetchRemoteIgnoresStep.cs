@@ -1,4 +1,3 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
@@ -50,7 +49,11 @@ public sealed class MaybeFetchRemoteIgnoresStep(
             return;
         }
 
-        if (Console.IsInputRedirected || runtimeConfig?.IsHeadless == true || !reporter.IsInteractive)
+        if (
+            runtimeConfig?.SuppressPipelineOutput == true
+            || runtimeConfig?.IsHeadless == true
+            || !reporter.IsInteractive
+        )
         {
             return;
         }

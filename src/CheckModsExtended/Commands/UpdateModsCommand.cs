@@ -120,10 +120,30 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 _runtimeConfig.ComponentFilter = settings.Type;
             }
 
+            var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
             var args = string.IsNullOrWhiteSpace(settings.SptPath) ? [] : new[] { settings.SptPath };
             var contextResult = await _orchestrator.RunPipelineAsync(args, cancellationToken);
             if (contextResult?.SptPath is null || contextResult.IsInvalidSptInstallation)
             {
+                if (!CliOutputFormatter.IsStructured(format))
+                {
+                    if (contextResult?.SptPath is null)
+                    {
+                        var targetDisplay = string.IsNullOrWhiteSpace(settings.SptPath)
+                            ? "current directory"
+                            : settings.SptPath;
+                        AnsiConsole.MarkupLine(
+                            $"[red]Error: Invalid or non-existent SPT directory: {targetDisplay.EscapeMarkup()}[/]"
+                        );
+                    }
+                    else
+                    {
+                        AnsiConsole.MarkupLine(
+                            $"[red]Error: Could not validate SPT installation at {contextResult.SptPath.EscapeMarkup()}.[/]"
+                        );
+                    }
+                }
+
                 return ExitCodes.InvalidPath;
             }
 
@@ -155,8 +175,6 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
             }
 
             var deduplicated = ModTargetSelector.Deduplicate(candidates, collapseSharedApiModId: true);
-
-            var format = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
 
             if (!string.IsNullOrWhiteSpace(settings.ModFilter) && deduplicated.Count == 0)
             {

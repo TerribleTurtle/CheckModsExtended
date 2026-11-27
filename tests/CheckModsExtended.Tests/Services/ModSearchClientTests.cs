@@ -180,6 +180,28 @@ public sealed class ModSearchClientTests
     }
 
     [Fact]
+    public async Task CachedModSearchClient_GetModsByGuidsAsync_ThrowsWhenCancelledOnFastPaths()
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var expected = new ModSearchResult(77, null, "Cached Mod", "cached-mod", null, null, 0, null, null, null, null);
+        var inner = new FakeModSearchClient { OnGetModByGuid = _ => expected };
+        var cachedClient = new CachedModSearchClient(inner, cache, NullLogger<CachedModSearchClient>.Instance);
+        var sptVersion = SemanticVersioning.Version.Parse("4.0.0");
+
+        await cachedClient.PrefetchModsByGuidsAsync(["com.test.cached"], sptVersion);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            cachedClient.GetModsByGuidsAsync(["com.test.cached"], sptVersion, cts.Token)
+        );
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            cachedClient.GetModsByGuidsAsync([], sptVersion, cts.Token)
+        );
+    }
+
+    [Fact]
     public async Task GetModByIdAsync_ReturnsMod_OnSuccess()
     {
         var body = @"{""success"":true,""data"":{""name"":""TestMod"",""slug"":""test-slug"",""versions"":[]}}";

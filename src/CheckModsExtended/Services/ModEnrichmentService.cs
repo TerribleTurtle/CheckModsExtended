@@ -133,27 +133,32 @@ public sealed class ModEnrichmentService(
 
             var latestCompatible = SptCompatibilityEvaluator.FindLatestCompatibleApiVersion(mod, sptVersion);
             var installedApiVersion = SptCompatibilityEvaluator.FindInstalledApiVersion(mod);
+            var constraintEval = SptCompatibilityEvaluator.EvaluateInstalledConstraint(
+                mod,
+                installedApiVersion,
+                sptVersion
+            );
 
             if (latestCompatible is null)
             {
-                var constraint =
-                    installedApiVersion?.SptVersionConstraint ?? mod.Api.ApiVersions[0].SptVersionConstraint;
-                var reason = !string.IsNullOrWhiteSpace(constraint)
-                    ? $"Version {mod.Local.LocalVersion} requires SPT {constraint}"
-                    : $"No version compatible with SPT {sptVersion}";
+                if (!constraintEval.IsCompatible)
+                {
+                    modList[i] = mod.WithLocalSptIncompatible(constraintEval.IncompatibilityReason!);
+                }
+                else if (installedApiVersion is null)
+                {
+                    var constraint = mod.Api.ApiVersions[0].SptVersionConstraint;
+                    var reason = !string.IsNullOrWhiteSpace(constraint)
+                        ? $"Version {mod.Local.LocalVersion} requires SPT {constraint}"
+                        : $"No version compatible with SPT {sptVersion}";
 
-                modList[i] = mod.WithLocalSptIncompatible(reason);
+                    modList[i] = mod.WithLocalSptIncompatible(reason);
+                }
             }
             else
             {
                 var latestCompatibleVersion = latestCompatible.Version;
                 var latestCompatibleLink = latestCompatible.Link;
-
-                var constraintEval = SptCompatibilityEvaluator.EvaluateInstalledConstraint(
-                    mod,
-                    installedApiVersion,
-                    sptVersion
-                );
 
                 if (!constraintEval.IsCompatible)
                 {

@@ -133,10 +133,10 @@ public sealed class MatchModsWithApiStepTests
         var api = new FakeModSearchClient
         {
             OnGetModByGuid = _ => new NotFound(),
-            OnSearch = _ => new List<ModSearchResult> { Match(70, "API Mod", "zzz") },
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
         };
-        var mod1 = ClientMod("com.x.mod1", "package.json");
-        var mod2 = ClientMod("com.x.mod2", "package.json");
+        var mod1 = ClientMod("com.x.mod1", "Face the Knight - Mask Fix");
+        var mod2 = ClientMod("com.x.mod2", "Face the Knight - Mask Fix");
         var store = new FakeConfirmedMatchStore();
         var matchingService = new ModMatchingService(
             new ModLookupStrategy(api),
@@ -145,7 +145,11 @@ public sealed class MatchModsWithApiStepTests
             store,
             api
         );
-        var reporter = new FakeModCheckReporter { IsInteractive = true, PromptForConfirmationResult = false };
+        var reporter = new FakeModCheckReporter
+        {
+            IsInteractive = true,
+            OnPromptForConfirmation = confirmation => confirmation.OriginalMod.Local.Guid == "com.x.mod2",
+        };
         var step = new MatchModsWithApiStep(
             matchingService,
             reporter,
@@ -162,9 +166,54 @@ public sealed class MatchModsWithApiStepTests
 
         await step.ExecuteAsync(context, CancellationToken.None);
 
+        Assert.Equal(2, reporter.PromptForConfirmationCallCount);
+        Assert.Empty(context.PendingConfirmations);
         Assert.Equal(2, context.Mods.Count);
         Assert.Equal(ModStatus.NoMatch, context.Mods[0].Status);
-        Assert.Equal(ModStatus.NoMatch, context.Mods[1].Status);
+        Assert.Equal(ModStatus.Verified, context.Mods[1].Status);
+        Assert.Equal(70, context.Mods[1].Api.ApiModId);
+        Assert.False(store.Matches.ContainsKey("com.x.mod1"));
+        Assert.True(store.Matches.ContainsKey("com.x.mod2"));
+    }
+
+    [Fact]
+    public async Task Suppress_pipeline_output_skips_confirmation_prompts_and_preserves_pending_confirmations()
+    {
+        var api = new FakeModSearchClient
+        {
+            OnGetModByGuid = _ => new NotFound(),
+            OnSearch = _ => new List<ModSearchResult> { Match(70, "Knight Mask Fix", "zzz") },
+        };
+        var mod = ClientMod("com.x.face", "Face the Knight - Mask Fix");
+        var store = new FakeConfirmedMatchStore();
+        var matchingService = new ModMatchingService(
+            new ModLookupStrategy(api),
+            Options.Create(new ModMatchingOptions()),
+            NullLogger<ModMatchingService>.Instance,
+            store,
+            api
+        );
+        var reporter = new FakeModCheckReporter { IsInteractive = true, PromptForConfirmationResult = true };
+        var step = new MatchModsWithApiStep(
+            matchingService,
+            reporter,
+            new RuntimeConfig { IsHeadless = false, SuppressPipelineOutput = true },
+            store,
+            new FakeLogger<MatchModsWithApiStep>()
+        );
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = [mod],
+            SptVersion = new Version("3.0.0"),
+        };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Equal(0, reporter.PromptForConfirmationCallCount);
+        Assert.Single(context.PendingConfirmations);
+        Assert.Equal(ModStatus.NeedsConfirmation, context.Mods[0].Status);
+        Assert.False(store.Matches.ContainsKey("com.x.face"));
     }
 
     [Fact]
