@@ -13,6 +13,8 @@ using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Web;
 using CheckModsExtended.Tests.Fakes;
+using CheckModsExtended.Tests.Fixtures;
+using CheckModsExtended.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using OneOf;
 using OneOf.Types;
@@ -23,6 +25,8 @@ namespace CheckModsExtended.Tests.Services.Web;
 [Collection("Sequential")]
 public sealed class BackupEndpointsTests
 {
+    private readonly FakeFileSystem _fileSystem = new();
+
     private static ModBackupEntry CreateBackupEntry(
         string modName = "TestMod",
         string version = "1.0.0",
@@ -68,7 +72,7 @@ public sealed class BackupEndpointsTests
     {
         var backup1 = CreateBackupEntry("AlphaMod", "1.0.0");
         var backup2 = CreateBackupEntry("BetaMod", "2.0.0");
-        var fakeBackup = new FakeModBackupService { Backups = [backup1, backup2] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backup1, backup2] };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -110,7 +114,7 @@ public sealed class BackupEndpointsTests
     {
         var backup1 = CreateBackupEntry("AlphaMod", "1.0.0");
         var backup2 = CreateBackupEntry("BetaMod", "2.0.0");
-        var fakeBackup = new FakeModBackupService { Backups = [backup1, backup2] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backup1, backup2] };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -151,7 +155,7 @@ public sealed class BackupEndpointsTests
     {
         var zipPath = "C:/spt/backups/AlphaMod-1.0.0.zip";
         var backup = CreateBackupEntry("AlphaMod", "1.0.0", zipPath: zipPath);
-        var fakeBackup = new FakeModBackupService { Backups = [backup] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backup] };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -213,7 +217,7 @@ public sealed class BackupEndpointsTests
             zipPath: "C:/spt/backups/AlphaMod-1.1.0.zip",
             createdAt: DateTimeOffset.UtcNow
         );
-        var fakeBackup = new FakeModBackupService { Backups = [older, newer] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [older, newer] };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -261,7 +265,7 @@ public sealed class BackupEndpointsTests
     [Fact]
     public async Task Restore_backup_returns_not_found_when_no_matching_archive()
     {
-        var fakeBackup = new FakeModBackupService { Backups = [] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [] };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -305,7 +309,7 @@ public sealed class BackupEndpointsTests
     [Fact]
     public async Task Restore_backup_returns_bad_request_when_request_is_empty()
     {
-        var fakeBackup = new FakeModBackupService { Backups = [] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [] };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -350,7 +354,7 @@ public sealed class BackupEndpointsTests
     public async Task Restore_backup_returns_bad_request_when_service_returns_error()
     {
         var backup = CreateBackupEntry("AlphaMod", "1.0.0");
-        var fakeBackup = new FakeModBackupService
+        var fakeBackup = new FakeModBackupService(_fileSystem)
         {
             Backups = [backup],
             RestoreHandler = (b, path) => new BackupRestoreError(b.ModName, "Archive is corrupt or unreadable."),
@@ -399,7 +403,7 @@ public sealed class BackupEndpointsTests
     public async Task Restore_backup_returns_bad_request_when_spt_path_unresolved()
     {
         var backup = CreateBackupEntry("AlphaMod", "1.0.0");
-        var fakeBackup = new FakeModBackupService { Backups = [backup] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backup] };
         var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = null };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
@@ -445,13 +449,18 @@ public sealed class BackupEndpointsTests
     [Fact]
     public async Task Create_backups_for_single_mod_by_id_succeeds()
     {
+        var sptRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "backup-endpoints-spt"));
+        var alphaPkgPath = Path.Combine(sptRoot, "user", "mods", "AlphaMod", "package.json");
+        _fileSystem.CreateDirectory(Path.GetDirectoryName(alphaPkgPath)!);
+        _fileSystem.Files[alphaPkgPath] = [1, 2, 3];
+
         var mod1 = CreateTestMod("AlphaMod", apiModId: 101);
         var mod2 = CreateTestMod("BetaMod", apiModId: 102);
         var pendingState = new PendingScanState();
         pendingState.UpdateState([mod1, mod2], []);
 
-        var fakeBackup = new FakeModBackupService();
-        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
+        var fakeBackup = new FakeModBackupService(_fileSystem);
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = sptRoot };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -460,6 +469,7 @@ public sealed class BackupEndpointsTests
             cts.Token,
             services =>
             {
+                services.AddSingleton<IFileSystem>(_fileSystem);
                 services.AddSingleton<IModBackupService>(fakeBackup);
                 services.AddSingleton<IPendingScanState>(pendingState);
                 services.AddSingleton<IInitializationService>(fakeInit);
@@ -490,6 +500,10 @@ public sealed class BackupEndpointsTests
 
         var call = Assert.Single(fakeBackup.CreateCalls);
         Assert.Equal("AlphaMod", call.Mod.DisplayName);
+        Assert.Contains(
+            call.RelativePaths,
+            p => p.Replace('\\', '/').Equals("user/mods/AlphaMod/package.json", StringComparison.OrdinalIgnoreCase)
+        );
 
         cts.Cancel();
         try
@@ -507,7 +521,7 @@ public sealed class BackupEndpointsTests
         var pendingState = new PendingScanState();
         pendingState.UpdateState([mod1, mod2], []);
 
-        var fakeBackup = new FakeModBackupService();
+        var fakeBackup = new FakeModBackupService(_fileSystem);
         var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
@@ -563,7 +577,7 @@ public sealed class BackupEndpointsTests
         var pendingState = new PendingScanState();
         pendingState.UpdateState([mod1, mod2], []);
 
-        var fakeBackup = new FakeModBackupService();
+        var fakeBackup = new FakeModBackupService(_fileSystem);
         var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
@@ -616,7 +630,7 @@ public sealed class BackupEndpointsTests
         var pendingState = new PendingScanState();
         pendingState.UpdateState([mod1, mod2], []);
 
-        var fakeBackup = new FakeModBackupService();
+        var fakeBackup = new FakeModBackupService(_fileSystem);
         var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
@@ -668,7 +682,7 @@ public sealed class BackupEndpointsTests
         var pendingState = new PendingScanState();
         pendingState.UpdateState([mod], []);
 
-        var fakeBackup = new FakeModBackupService();
+        var fakeBackup = new FakeModBackupService(_fileSystem);
         var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = null };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
@@ -719,7 +733,7 @@ public sealed class BackupEndpointsTests
         var pendingState = new PendingScanState();
         pendingState.UpdateState([mod], []);
 
-        var fakeBackup = new FakeModBackupService();
+        var fakeBackup = new FakeModBackupService(_fileSystem);
         var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = "C:/spt" };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
@@ -770,7 +784,7 @@ public sealed class BackupEndpointsTests
         var pendingState = new PendingScanState();
         pendingState.UpdateState([mod], []);
 
-        var fakeBackup = new FakeModBackupService
+        var fakeBackup = new FakeModBackupService(_fileSystem)
         {
             CreateHandler = (m, s, p) =>
             {
@@ -852,7 +866,7 @@ public sealed class BackupEndpointsTests
             "C:/spt/backups/unmatched-1.0.0.zip",
             null
         );
-        var fakeBackup = new FakeModBackupService { Backups = [semverBackup, unmatchedBackup] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [semverBackup, unmatchedBackup] };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
 
@@ -939,7 +953,7 @@ public sealed class BackupEndpointsTests
             ["user/mods/LegacyMod/package.json"],
             SptPath: null
         );
-        var fakeBackup = new FakeModBackupService { Backups = [backupA, backupB, legacyBackup] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backupA, backupB, legacyBackup] };
         var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\SPT_A" };
         var launcher = new TestBrowserLauncher();
         using var cts = new CancellationTokenSource();
@@ -1004,7 +1018,7 @@ public sealed class BackupEndpointsTests
             ["user/mods/CompatRestoreMod/package.json"],
             SptPath: sptPath
         );
-        var fakeBackup = new FakeModBackupService { Backups = [backup] };
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backup] };
         var pendingState = new PendingScanState();
         var cacheService = new FakeScanCacheService();
         await cacheService.SaveCacheAsync(
@@ -1083,7 +1097,7 @@ public sealed class BackupEndpointsTests
         }
     }
 
-    private sealed class FakeModBackupService : IModBackupService
+    private sealed class FakeModBackupService(IFileSystem fileSystem) : IModBackupService
     {
         public List<ModBackupEntry> Backups { get; set; } = [];
         public List<(ModBackupEntry Backup, string SptPath)> RestoreCalls { get; } = [];
@@ -1176,7 +1190,7 @@ public sealed class BackupEndpointsTests
 
         public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
         {
-            return ModBackupService.CollectModRelativePathsCore(mod, sptPath, new CheckModsExtended.Utils.FileSystem());
+            return ModBackupService.CollectModRelativePathsCore(mod, sptPath, fileSystem);
         }
     }
 }

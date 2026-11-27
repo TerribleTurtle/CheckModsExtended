@@ -57,7 +57,6 @@ public static class WebManagerHost
 
         // Inject the identical services the CLI uses
         builder.Services.AddCheckModsExtendedServices(configuration, runtimeConfig);
-        builder.Services.AddSingleton(runtimeConfig);
         builder.Services.AddSingleton(new CheckModsExtended.Models.CommandLineArgs(positionalArgs));
 
         configureTestServices?.Invoke(builder.Services);

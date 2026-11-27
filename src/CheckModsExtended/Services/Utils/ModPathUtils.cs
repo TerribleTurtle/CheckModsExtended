@@ -80,7 +80,7 @@ public static class ModPathUtils
 
     /// <summary>
     /// Resolves the client game root directory for standard and split SPT installations.
-    /// Returns the parent directory when <paramref name="sptPath"/> is a nested server subfolder (or lacks a local <c>BepInEx</c>)
+    /// Returns the parent directory when <paramref name="sptPath"/> is a nested server subfolder (or lacks a local <c>BepInEx/plugins</c>)
     /// and its parent contains <c>BepInEx</c> or <c>EscapeFromTarkov.exe</c>; otherwise returns the trimmed <paramref name="sptPath"/>.
     /// </summary>
     public static string ResolveClientRoot(string sptPath, IFileSystem fileSystem)
@@ -92,7 +92,8 @@ public static class ModPathUtils
         }
 
         var folderName = Path.GetFileName(trimmed);
-        if (IsSptServerSubfolderName(folderName) || !fileSystem.DirectoryExists(Path.Combine(trimmed, "BepInEx")))
+        var localPluginsDir = Path.Combine(trimmed, "BepInEx", "plugins");
+        if (IsSptServerSubfolderName(folderName) || !fileSystem.DirectoryExists(localPluginsDir))
         {
             var parentDir = Path.GetDirectoryName(trimmed);
             if (
@@ -108,6 +109,15 @@ public static class ModPathUtils
         }
 
         return trimmed;
+    }
+
+    /// <summary>
+    /// Resolves the client <c>BepInEx/plugins</c> directory for standard and split SPT installations.
+    /// </summary>
+    public static string ResolveClientPluginsDirectory(string sptPath, IFileSystem fileSystem)
+    {
+        var clientRoot = ResolveClientRoot(sptPath, fileSystem);
+        return Path.Combine(clientRoot, "BepInEx", "plugins");
     }
 
     /// <summary>

@@ -72,8 +72,6 @@ public class RemoveLegacyApiKeyStepTests
             System.IO.FileShare share
         ) => throw new System.NotImplementedException();
 
-        public Task DeleteFileAsync(string path, CancellationToken token = default) => Task.CompletedTask;
-
         public Task<string> ReadAllTextAsync(string path, CancellationToken token = default) => Task.FromResult("");
 
         public Task WriteAllTextAsync(string path, string contents, CancellationToken token = default) =>

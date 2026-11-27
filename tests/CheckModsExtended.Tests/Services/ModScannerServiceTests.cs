@@ -441,6 +441,34 @@ namespace BepInEx {
         Assert.Equal("RuntimeMod", mods[0].Local.LocalName);
     }
 
+    [Fact]
+    public async Task ScanClientModsAsync_resolves_parent_plugins_for_custom_server_with_non_plugin_bepinex_and_spt_with_empty_stray_plugins()
+    {
+        var gameRoot = Path.Combine(Path.GetTempPath(), "SplitEdgeGame_" + Guid.NewGuid().ToString("N"));
+        var parentPlugins = Path.Combine(gameRoot, "BepInEx", "plugins");
+        var customServer = Path.Combine(gameRoot, "CustomServer");
+        var sptSubfolder = Path.Combine(gameRoot, "SPT");
+
+        _fixture.FileSystem.CreateDirectory(parentPlugins);
+        _fixture.FileSystem.CreateDirectory(Path.Combine(customServer, "BepInEx", "config"));
+        _fixture.FileSystem.CreateDirectory(Path.Combine(sptSubfolder, "BepInEx", "plugins"));
+        _fixture.FileSystem.Files[Path.Combine(gameRoot, "EscapeFromTarkov.exe")] = [];
+
+        var clientDll = Path.Combine(parentPlugins, "ParentClientMod.dll");
+        _fixture.FileSystem.Files[clientDll] = [1, 2, 3];
+        _pluginExtractor.ValidClientDllFilesToReturn.Add(clientDll);
+        var expectedMod = ModFixture.CreateClientMod("com.parent.client", "ParentClientMod", "1.0.0", "Author");
+        _pluginExtractor.ProcessedClientMods.Add(expectedMod);
+
+        var customServerMods = await _service.ScanClientModsAsync(customServer);
+        Assert.Single(customServerMods);
+        Assert.Equal("ParentClientMod", customServerMods[0].Local.LocalName);
+
+        var sptSubfolderMods = await _service.ScanClientModsAsync(sptSubfolder);
+        Assert.Single(sptSubfolderMods);
+        Assert.Equal("ParentClientMod", sptSubfolderMods[0].Local.LocalName);
+    }
+
     private sealed class RecordingServerModExtractor : CheckModsExtended.Services.Interfaces.IServerModExtractor
     {
         public List<string> ScannedPaths { get; } = [];

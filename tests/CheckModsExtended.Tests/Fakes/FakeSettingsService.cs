@@ -9,13 +9,36 @@ namespace CheckModsExtended.Tests.Fakes;
 
 public class FakeSettingsService : ISettingsService
 {
-    public string SettingsJson { get; set; } = "{}";
+    private string _settingsJson = "{}";
+    private string? _persistedSettingsJson = "{}";
+
+    public string SettingsJson
+    {
+        get { return _settingsJson; }
+        set
+        {
+            _settingsJson = value;
+            _persistedSettingsJson = value;
+        }
+    }
+
+    public string? PersistedSettingsJson
+    {
+        get { return _persistedSettingsJson; }
+        set { _persistedSettingsJson = value; }
+    }
+
     public int UpdateIgnoredOptionsCallCount { get; private set; }
     public bool? LastUpdatedUseCommunityList { get; private set; }
 
     public Task<string> GetSettingsAsync(CancellationToken token = default)
     {
-        return Task.FromResult(SettingsJson);
+        return Task.FromResult(_settingsJson);
+    }
+
+    public Task<string?> GetPersistedSettingsAsync(CancellationToken token = default)
+    {
+        return Task.FromResult(_persistedSettingsJson);
     }
 
     public Task<OneOf<string, ApiError>> UpdateSettingsAsync(string jsonPayload, CancellationToken token = default)

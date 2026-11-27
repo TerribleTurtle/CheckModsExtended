@@ -309,13 +309,19 @@ public sealed class SettingsServiceTests
     }
 
     [Fact]
-    public async Task UpdateIgnoredUpdateOptionsAsync_handles_duplicate_camel_and_pascal_keys_preferring_pascal_case()
+    public async Task UpdateIgnoredUpdateOptionsAsync_overlays_legacy_and_duplicate_keys_without_throwing_preferring_exact_pascal_case()
     {
+        // 1. CamelCase before PascalCase + duplicate exact keys in IgnoredUpdateOptions and sibling section
         _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
             """
             {
+              "ForgeApiOptions": {
+                "BaseUrl": "https://old.example/api/",
+                "BaseUrl": "https://sp-mod.com/api/v0/"
+              },
               "IgnoredUpdateOptions": {
                 "useCommunityList": false,
+                "UseCommunityList": false,
                 "UseCommunityList": true,
                 "remoteUrl": "https://old.example/ignores.json",
                 "RemoteUrl": "https://new.example/ignores.json",
@@ -325,27 +331,30 @@ public sealed class SettingsServiceTests
             """
         );
 
-        var result = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
+        var result1 = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
         {
             o.RemoteTimeoutSeconds = 30;
         });
 
-        Assert.True(result.IsT0);
+        Assert.True(result1.IsT0);
 
-        var savedJson = await _fileSystem.ReadAllTextAsync("appsettings.json");
-        using var doc = JsonDocument.Parse(savedJson);
-        var ignored = doc.RootElement.GetProperty("IgnoredUpdateOptions");
-        Assert.True(ignored.GetProperty("UseCommunityList").GetBoolean());
-        Assert.Equal("https://new.example/ignores.json", ignored.GetProperty("RemoteUrl").GetString());
-        Assert.Equal(30, ignored.GetProperty("RemoteTimeoutSeconds").GetInt32());
-        Assert.False(ignored.TryGetProperty("useCommunityList", out _));
-        Assert.False(ignored.TryGetProperty("remoteUrl", out _));
-        Assert.False(ignored.TryGetProperty("remoteTimeoutSeconds", out _));
-    }
+        var savedJson1 = await _fileSystem.ReadAllTextAsync("appsettings.json");
+        using (var doc1 = JsonDocument.Parse(savedJson1))
+        {
+            var ignored1 = doc1.RootElement.GetProperty("IgnoredUpdateOptions");
+            Assert.True(ignored1.GetProperty("UseCommunityList").GetBoolean());
+            Assert.Equal("https://new.example/ignores.json", ignored1.GetProperty("RemoteUrl").GetString());
+            Assert.Equal(30, ignored1.GetProperty("RemoteTimeoutSeconds").GetInt32());
+            Assert.False(ignored1.TryGetProperty("useCommunityList", out _));
+            Assert.False(ignored1.TryGetProperty("remoteUrl", out _));
+            Assert.False(ignored1.TryGetProperty("remoteTimeoutSeconds", out _));
+            Assert.Equal(
+                "https://sp-mod.com/api/v0/",
+                doc1.RootElement.GetProperty("ForgeApiOptions").GetProperty("BaseUrl").GetString()
+            );
+        }
 
-    [Fact]
-    public async Task UpdateIgnoredUpdateOptionsAsync_prefers_pascal_case_even_when_camel_case_appears_last()
-    {
+        // 2. PascalCase before camelCase + non-Ordinal section appearing AFTER exact PascalCase section
         _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
             """
             {
@@ -354,26 +363,61 @@ public sealed class SettingsServiceTests
                 "useCommunityList": false,
                 "RemoteUrl": "https://canonical.example/ignores.json",
                 "remoteUrl": "https://legacy.example/ignores.json"
+              },
+              "ignoredUpdateOptions": {
+                "UseCommunityList": false,
+                "filePath": "from-legacy-section.json"
               }
             }
             """
         );
 
-        var result = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
+        var result2 = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
         {
             o.RemoteTimeoutSeconds = 15;
         });
 
-        Assert.True(result.IsT0);
+        Assert.True(result2.IsT0);
 
-        var savedJson = await _fileSystem.ReadAllTextAsync("appsettings.json");
-        using var doc = JsonDocument.Parse(savedJson);
-        var ignored = doc.RootElement.GetProperty("IgnoredUpdateOptions");
-        Assert.True(ignored.GetProperty("UseCommunityList").GetBoolean());
-        Assert.Equal("https://canonical.example/ignores.json", ignored.GetProperty("RemoteUrl").GetString());
-        Assert.Equal(15, ignored.GetProperty("RemoteTimeoutSeconds").GetInt32());
-        Assert.False(ignored.TryGetProperty("useCommunityList", out _));
-        Assert.False(ignored.TryGetProperty("remoteUrl", out _));
+        var savedJson2 = await _fileSystem.ReadAllTextAsync("appsettings.json");
+        using (var doc2 = JsonDocument.Parse(savedJson2))
+        {
+            Assert.False(doc2.RootElement.TryGetProperty("ignoredUpdateOptions", out _));
+            var ignored2 = doc2.RootElement.GetProperty("IgnoredUpdateOptions");
+            Assert.Equal("from-legacy-section.json", ignored2.GetProperty("FilePath").GetString());
+            Assert.True(ignored2.GetProperty("UseCommunityList").GetBoolean());
+            Assert.Equal("https://canonical.example/ignores.json", ignored2.GetProperty("RemoteUrl").GetString());
+            Assert.Equal(15, ignored2.GetProperty("RemoteTimeoutSeconds").GetInt32());
+            Assert.False(ignored2.TryGetProperty("useCommunityList", out _));
+            Assert.False(ignored2.TryGetProperty("remoteUrl", out _));
+        }
+
+        // 3. Explicit PascalCase null resets legacy camelCase true
+        _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+            """
+            {
+              "IgnoredUpdateOptions": {
+                "useCommunityList": true,
+                "UseCommunityList": null
+              }
+            }
+            """
+        );
+
+        var result3 = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
+        {
+            o.RemoteTimeoutSeconds = 20;
+        });
+
+        Assert.True(result3.IsT0);
+
+        var savedJson3 = await _fileSystem.ReadAllTextAsync("appsettings.json");
+        using (var doc3 = JsonDocument.Parse(savedJson3))
+        {
+            var ignored3 = doc3.RootElement.GetProperty("IgnoredUpdateOptions");
+            Assert.Equal(JsonValueKind.Null, ignored3.GetProperty("UseCommunityList").ValueKind);
+            Assert.Equal(20, ignored3.GetProperty("RemoteTimeoutSeconds").GetInt32());
+        }
     }
 
     [Fact]
@@ -432,14 +476,6 @@ public sealed class SettingsServiceTests
         public void DeleteFile(string path)
         {
             inner.DeleteFile(path);
-        }
-
-        public System.Threading.Tasks.Task DeleteFileAsync(
-            string path,
-            System.Threading.CancellationToken cancellationToken = default
-        )
-        {
-            return inner.DeleteFileAsync(path, cancellationToken);
         }
 
         public async System.Threading.Tasks.Task<string> ReadAllTextAsync(
@@ -532,14 +568,6 @@ public sealed class SettingsServiceTests
         public void DeleteFile(string path)
         {
             inner.DeleteFile(path);
-        }
-
-        public System.Threading.Tasks.Task DeleteFileAsync(
-            string path,
-            System.Threading.CancellationToken cancellationToken = default
-        )
-        {
-            return inner.DeleteFileAsync(path, cancellationToken);
         }
 
         public System.Threading.Tasks.Task<string> ReadAllTextAsync(

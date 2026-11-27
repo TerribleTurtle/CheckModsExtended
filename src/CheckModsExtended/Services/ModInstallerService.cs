@@ -562,7 +562,7 @@ public sealed class ModInstallerService(
                 }
             }
 
-            return ValidateNoReparsePoints(destinationDirectory);
+            return (true, null);
         }
         catch (Exception ex)
         {
@@ -707,47 +707,57 @@ public sealed class ModInstallerService(
             return (false, (lastError ?? "Could not start archive extraction process (tar/bsdtar/7z).") + hint);
         }
 
-        var files = _fileSystem.GetFiles(destinationDirectory, "*", SearchOption.AllDirectories);
-        foreach (var file in files)
+        var rootInfo = new DirectoryInfo(destinationDirectory);
+        if (!rootInfo.Exists)
         {
-            var full = Path.GetFullPath(file);
-            if (!full.StartsWith(destFull, pathComparison))
+            if (_fileSystem.DirectoryExists(destinationDirectory))
             {
-                return (false, $"Extracted file escaped staging destination: {file}");
+                foreach (var file in _fileSystem.GetFiles(destinationDirectory, "*", SearchOption.AllDirectories))
+                {
+                    var full = Path.GetFullPath(file);
+                    if (!full.StartsWith(destFull, pathComparison))
+                    {
+                        return (false, $"Extracted file escaped staging destination: {file}");
+                    }
+                }
             }
-        }
 
-        return ValidateNoReparsePoints(destinationDirectory);
-    }
-
-    private static (bool Success, string? ErrorMessage) ValidateNoReparsePoints(string destinationDirectory)
-    {
-        if (!Directory.Exists(destinationDirectory))
-        {
             return (true, null);
         }
 
-        foreach (var dir in Directory.GetDirectories(destinationDirectory, "*", SearchOption.AllDirectories))
+        if ((rootInfo.Attributes & FileAttributes.ReparsePoint) != 0 || rootInfo.LinkTarget is not null)
         {
-            var info = new DirectoryInfo(dir);
-            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null)
-            {
-                return (
-                    false,
-                    $"Archive contains unsupported symbolic link: {Path.GetRelativePath(destinationDirectory, dir)}"
-                );
-            }
+            return (false, $"Archive contains unsupported symbolic link: {destinationDirectory}");
         }
 
-        foreach (var file in Directory.GetFiles(destinationDirectory, "*", SearchOption.AllDirectories))
+        var directoryQueue = new Queue<DirectoryInfo>();
+        directoryQueue.Enqueue(rootInfo);
+
+        while (directoryQueue.Count > 0)
         {
-            var info = new FileInfo(file);
-            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null)
+            cancellationToken.ThrowIfCancellationRequested();
+            var currentDir = directoryQueue.Dequeue();
+
+            foreach (var entry in currentDir.EnumerateFileSystemInfos())
             {
-                return (
-                    false,
-                    $"Archive contains unsupported symbolic link: {Path.GetRelativePath(destinationDirectory, file)}"
-                );
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0 || entry.LinkTarget is not null)
+                {
+                    return (
+                        false,
+                        $"Archive contains unsupported symbolic link: {Path.GetRelativePath(destinationDirectory, entry.FullName)}"
+                    );
+                }
+
+                var fullPath = Path.GetFullPath(entry.FullName);
+                if (!fullPath.StartsWith(destFull, pathComparison))
+                {
+                    return (false, $"Extracted file escaped staging destination: {entry.FullName}");
+                }
+
+                if (entry is DirectoryInfo subDir)
+                {
+                    directoryQueue.Enqueue(subDir);
+                }
             }
         }
 

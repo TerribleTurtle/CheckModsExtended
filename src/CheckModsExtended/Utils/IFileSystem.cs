@@ -40,14 +40,6 @@ public interface IFileSystem
     void DeleteFile(string path);
 
     /// <summary>
-    /// Asynchronously deletes the specified file.
-    /// </summary>
-    /// <param name="path">The name of the file to be deleted.</param>
-    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
-    /// <returns>A task that represents the asynchronous delete operation.</returns>
-    Task DeleteFileAsync(string path, CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Asynchronously opens a text file, reads all the text in the file into a string, and then closes the file.
     /// </summary>
     /// <param name="path">The file to open for reading.</param>

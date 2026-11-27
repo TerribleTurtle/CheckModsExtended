@@ -210,6 +210,40 @@ public class LoosePlugin {}
         Assert.Equal("com.author.loose", plugins[0].Plugin.Guid);
     }
 
+    [Fact]
+    public async Task Detectmisplacedmodsasync_resolves_parent_plugins_for_custom_server_and_spt_with_stray_empty_plugins()
+    {
+        var misplacedServerRelPath = Path.Combine("BepInEx", "plugins", "wrong-server", "WrongServerSplit.dll");
+        var serverCode =
+            @"
+            using System;
+            public abstract class AbstractModMetadata { }
+            public class ValidModMetadata : AbstractModMetadata
+            {
+                public string ModGuid { get; } = ""Author-WrongSplit"";
+                public string Name { get; } = ""WrongSplit"";
+                public string Author { get; } = ""Author"";
+                public string Version { get; } = ""1.0"";
+            }
+        ";
+        _fixture.CompileDummyDll(misplacedServerRelPath, serverCode);
+        _fixture.FileSystem.Files[Path.Combine(_sptPath, "EscapeFromTarkov.exe")] = [];
+
+        var customServerDir = Path.Combine(_sptPath, "CustomServer");
+        _fixture.FileSystem.CreateDirectory(Path.Combine(customServerDir, "BepInEx", "config"));
+
+        var sptSubDir = Path.Combine(_sptPath, "SPT");
+        _fixture.FileSystem.CreateDirectory(Path.Combine(sptSubDir, "BepInEx", "plugins"));
+
+        var customReport = await _detector.DetectMisplacedModsAsync(customServerDir);
+        var customWrong = Assert.Single(customReport.WrongFolder);
+        Assert.Equal("Author-WrongSplit", customWrong.Guid);
+
+        var sptReport = await _detector.DetectMisplacedModsAsync(sptSubDir);
+        var sptWrong = Assert.Single(sptReport.WrongFolder);
+        Assert.Equal("Author-WrongSplit", sptWrong.Guid);
+    }
+
     public void Dispose()
     {
         _fixture.Dispose();

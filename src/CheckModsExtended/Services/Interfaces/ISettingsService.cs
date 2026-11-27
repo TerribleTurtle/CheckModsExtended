@@ -18,6 +18,13 @@ public interface ISettingsService
     Task<string> GetSettingsAsync(CancellationToken token = default);
 
     /// <summary>
+    /// Gets the persisted <c>appsettings.json</c> contents without falling back to <c>appsettings.example.json</c>.
+    /// </summary>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The persisted settings JSON if <c>appsettings.json</c> exists; otherwise, <c>null</c>.</returns>
+    Task<string?> GetPersistedSettingsAsync(CancellationToken token = default);
+
+    /// <summary>
     /// Validates and updates the application settings JSON.
     /// </summary>
     /// <param name="jsonPayload">The new settings JSON string.</param>

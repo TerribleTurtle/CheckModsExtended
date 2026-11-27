@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Utils;
@@ -14,60 +15,160 @@ public class FakeFileSystem : IFileSystem
     public readonly HashSet<string> Directories = new(StringComparer.OrdinalIgnoreCase);
     public readonly List<Stream> OpenedStreams = [];
 
-    public readonly System.Collections.Generic.HashSet<string> UnauthorizedPaths = new(
-        System.StringComparer.OrdinalIgnoreCase
-    );
-    public readonly System.Collections.Generic.HashSet<string> PathsToThrowIOException = new(
-        System.StringComparer.OrdinalIgnoreCase
-    );
+    public readonly HashSet<string> UnauthorizedPaths = new(StringComparer.OrdinalIgnoreCase);
+    public readonly HashSet<string> PathsToThrowIOException = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool FileExists(string path)
+    private void ThrowIfFaulted(string path)
     {
         if (UnauthorizedPaths.Contains(path))
         {
-            throw new System.UnauthorizedAccessException("Access denied");
-        }
-        if (PathsToThrowIOException.Contains(path))
-        {
-            throw new System.IO.IOException("IO Exception");
+            throw new UnauthorizedAccessException("Access denied");
         }
 
+        if (PathsToThrowIOException.Contains(path))
+        {
+            throw new IOException("IO Exception");
+        }
+    }
+
+    public bool FileExists(string path)
+    {
+        ThrowIfFaulted(path);
         return Files.ContainsKey(path);
     }
 
     public Stream OpenRead(string path)
     {
+        ThrowIfFaulted(path);
+
         if (!Files.TryGetValue(path, out var content))
         {
             throw new FileNotFoundException("File not found.", path);
         }
 
-        var ms = new MemoryStream(content);
+        var ms = new MemoryStream(content, writable: false);
         OpenedStreams.Add(ms);
         return ms;
     }
 
     public Stream Open(string path, FileMode mode, FileAccess access, FileShare share)
     {
-        if (mode == FileMode.Create || mode == FileMode.OpenOrCreate)
+        ThrowIfFaulted(path);
+
+        var canWrite = (access & FileAccess.Write) != 0;
+
+        switch (mode)
         {
-            var ms = new PersistOnDisposeMemoryStream(bytes => Files[path] = bytes);
-            OpenedStreams.Add(ms);
-            return ms;
+            case FileMode.CreateNew:
+                if (Files.ContainsKey(path))
+                {
+                    throw new IOException($"The file '{path}' already exists.");
+                }
+
+                Files[path] = [];
+                return CreateWritableStream(path, initialBytes: null);
+
+            case FileMode.Create:
+                Files[path] = [];
+                return CreateWritableStream(path, initialBytes: null);
+
+            case FileMode.Truncate:
+                if (!Files.ContainsKey(path))
+                {
+                    throw new FileNotFoundException("File not found.", path);
+                }
+
+                Files[path] = [];
+                return CreateWritableStream(path, initialBytes: null);
+
+            case FileMode.OpenOrCreate:
+                if (Files.TryGetValue(path, out var existingOrCreated))
+                {
+                    if (canWrite)
+                    {
+                        return CreateWritableStream(path, existingOrCreated);
+                    }
+
+                    var roStream = new MemoryStream(existingOrCreated, writable: false);
+                    OpenedStreams.Add(roStream);
+                    return roStream;
+                }
+
+                Files[path] = [];
+                if (canWrite)
+                {
+                    return CreateWritableStream(path, initialBytes: null);
+                }
+
+                var emptyRoStream = new MemoryStream([], writable: false);
+                OpenedStreams.Add(emptyRoStream);
+                return emptyRoStream;
+
+            case FileMode.Open:
+                if (!Files.TryGetValue(path, out var existing))
+                {
+                    throw new FileNotFoundException("File not found.", path);
+                }
+
+                if (canWrite)
+                {
+                    return CreateWritableStream(path, existing);
+                }
+
+                var readStream = new MemoryStream(existing, writable: false);
+                OpenedStreams.Add(readStream);
+                return readStream;
+
+            case FileMode.Append:
+                var appendInitial = Files.TryGetValue(path, out var appendExisting) ? appendExisting : null;
+                if (appendInitial is null)
+                {
+                    Files[path] = [];
+                }
+
+                var appendStream = CreateWritableStream(path, appendInitial);
+                appendStream.Position = appendStream.Length;
+                return appendStream;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unsupported FileMode.");
         }
-        return OpenRead(path);
     }
 
-    private sealed class PersistOnDisposeMemoryStream(Action<byte[]> onDispose) : MemoryStream
+    private PersistOnDisposeMemoryStream CreateWritableStream(string path, byte[]? initialBytes)
     {
+        var ms = new PersistOnDisposeMemoryStream(bytes => Files[path] = bytes, initialBytes);
+        OpenedStreams.Add(ms);
+        return ms;
+    }
+
+    private sealed class PersistOnDisposeMemoryStream : MemoryStream
+    {
+        private readonly Action<byte[]> _onDispose;
         private bool _persisted;
+
+        public PersistOnDisposeMemoryStream(Action<byte[]> onDispose, byte[]? initialBytes)
+        {
+            _onDispose = onDispose;
+            if (initialBytes is { Length: > 0 })
+            {
+                Write(initialBytes, 0, initialBytes.Length);
+                Position = 0;
+            }
+        }
+
+        public override void Flush()
+        {
+            base.Flush();
+            _onDispose(ToArray());
+        }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing && !_persisted)
             {
                 _persisted = true;
-                onDispose(ToArray());
+                _onDispose(ToArray());
             }
 
             base.Dispose(disposing);
@@ -76,51 +177,35 @@ public class FakeFileSystem : IFileSystem
 
     public void DeleteFile(string path)
     {
+        ThrowIfFaulted(path);
         Files.Remove(path);
-    }
-
-    public Task DeleteFileAsync(string path, CancellationToken cancellationToken = default)
-    {
-        Files.Remove(path);
-        return Task.CompletedTask;
     }
 
     public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
     {
-        if (UnauthorizedPaths.Contains(path))
-        {
-            throw new System.UnauthorizedAccessException("Access denied");
-        }
-        if (PathsToThrowIOException.Contains(path))
-        {
-            throw new System.IO.IOException("IO Exception");
-        }
+        ThrowIfFaulted(path);
 
         if (!Files.TryGetValue(path, out var content))
         {
             throw new FileNotFoundException("File not found.", path);
         }
 
-        return Task.FromResult(System.Text.Encoding.UTF8.GetString(content));
+        return Task.FromResult(Encoding.UTF8.GetString(content));
     }
 
     public Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken = default)
     {
-        if (UnauthorizedPaths.Contains(path))
-        {
-            throw new System.UnauthorizedAccessException("Access denied");
-        }
-        if (PathsToThrowIOException.Contains(path))
-        {
-            throw new System.IO.IOException("IO Exception");
-        }
+        ThrowIfFaulted(path);
 
-        Files[path] = System.Text.Encoding.UTF8.GetBytes(contents);
+        Files[path] = Encoding.UTF8.GetBytes(contents);
         return Task.CompletedTask;
     }
 
     public void MoveFile(string sourceFileName, string destFileName, bool overwrite)
     {
+        ThrowIfFaulted(sourceFileName);
+        ThrowIfFaulted(destFileName);
+
         if (!Files.TryGetValue(sourceFileName, out var content))
         {
             throw new FileNotFoundException("File not found.", sourceFileName);
@@ -137,6 +222,8 @@ public class FakeFileSystem : IFileSystem
 
     public void CreateDirectory(string path)
     {
+        ThrowIfFaulted(path);
+
         var current = path;
         while (!string.IsNullOrEmpty(current))
         {
@@ -152,6 +239,8 @@ public class FakeFileSystem : IFileSystem
 
     public void DeleteDirectory(string path, bool recursive)
     {
+        ThrowIfFaulted(path);
+
         if (!recursive)
         {
             Directories.Remove(path);
@@ -182,6 +271,8 @@ public class FakeFileSystem : IFileSystem
 
     public string[] GetDirectories(string path)
     {
+        ThrowIfFaulted(path);
+
         var normalizedPath =
             path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         return Directories
@@ -198,6 +289,8 @@ public class FakeFileSystem : IFileSystem
 
     public string[] GetFiles(string path, string searchPattern, SearchOption searchOption)
     {
+        ThrowIfFaulted(path);
+
         var normalizedPath =
             path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         return Files
@@ -222,7 +315,7 @@ public class FakeFileSystem : IFileSystem
                     return true;
                 }
 
-                return true; // Simplified pattern matching
+                return true;
             })
             .ToArray();
     }
@@ -234,13 +327,13 @@ public class FakeFileSystem : IFileSystem
 
     public string GetFileVersion(string path)
     {
-        if (PathsToThrowIOException.Contains(path))
-            throw new System.IO.IOException("IO Error");
+        ThrowIfFaulted(path);
         return "3.10.0";
     }
 
     public long GetFileLength(string path)
     {
+        ThrowIfFaulted(path);
         return Files.TryGetValue(path, out var c) ? c.Length : 0;
     }
 }

@@ -253,8 +253,6 @@ public sealed class Program
                 var services = new ServiceCollection();
                 services.AddCheckModsExtendedServices(configuration, runtimeConfig);
 
-                services.AddSingleton(runtimeConfig);
-
                 var registrar = new TypeRegistrar(services);
                 var app = new CommandApp<CheckModsCommand>(registrar);
                 app.WithDescription("Check installed SPT mods for updates against the Forge API.");

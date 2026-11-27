@@ -1,8 +1,9 @@
 using System;
-using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Utils;
@@ -15,7 +16,13 @@ namespace CheckModsExtended.Services;
 /// </summary>
 public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
 {
-    private static readonly System.Threading.SemaphoreSlim _settingsLock = new(1, 1);
+    private static readonly SemaphoreSlim _settingsLock = new(1, 1);
+
+    private static readonly JsonDocumentOptions s_lenientDocOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
 
     /// <inheritdoc />
     public async Task<string> GetSettingsAsync(CancellationToken token = default)
@@ -24,6 +31,25 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         try
         {
             return await GetSettingsUnlockedAsync(token);
+        }
+        finally
+        {
+            _settingsLock.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetPersistedSettingsAsync(CancellationToken token = default)
+    {
+        await _settingsLock.WaitAsync(token);
+        try
+        {
+            if (!fileSystem.FileExists("appsettings.json"))
+            {
+                return null;
+            }
+
+            return await fileSystem.ReadAllTextAsync("appsettings.json", token);
         }
         finally
         {
@@ -227,7 +253,7 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
 
     /// <inheritdoc />
     public async Task<OneOf<string, ApiError>> UpdateIgnoredUpdateOptionsAsync(
-        System.Action<CheckModsExtended.Configuration.IgnoredUpdateOptions> updateAction,
+        Action<IgnoredUpdateOptions> updateAction,
         CancellationToken token = default
     )
     {
@@ -236,89 +262,30 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         {
             var settingsJson = await GetSettingsUnlockedAsync(token);
 
-            // Parse the current settings dynamically with case-sensitive property keys so
-            // legacy files containing both camelCase and PascalCase keys parse without key collisions.
-            var docOptions = new JsonDocumentOptions
-            {
-                CommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true,
-            };
+            var options = new IgnoredUpdateOptions();
+            var jsonObject = new JsonObject();
 
-            System.Text.Json.Nodes.JsonObject jsonObject = new();
-            try
+            if (!string.IsNullOrWhiteSpace(settingsJson))
             {
-                if (!string.IsNullOrWhiteSpace(settingsJson))
+                try
                 {
-                    var parsedNode = System.Text.Json.Nodes.JsonNode.Parse(settingsJson, null, docOptions);
-                    if (parsedNode is System.Text.Json.Nodes.JsonObject parsedObj)
+                    using var doc = JsonDocument.Parse(settingsJson, s_lenientDocOptions);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
                     {
-                        jsonObject = parsedObj;
+                        ReadIgnoredUpdateOptions(doc.RootElement, out options, out _);
+                        jsonObject = CloneRootExcludingIgnoredOptions(doc.RootElement);
                     }
                 }
-            }
-            catch (JsonException)
-            {
-                // If the file is completely malformed, start fresh
-                jsonObject = new System.Text.Json.Nodes.JsonObject();
-            }
-
-            // Extract or create the IgnoredUpdateOptions block, preferring canonical PascalCase over legacy casing
-            var options = new CheckModsExtended.Configuration.IgnoredUpdateOptions();
-            if (GetPropertyNode(jsonObject, "IgnoredUpdateOptions") is System.Text.Json.Nodes.JsonObject optionsObj)
-            {
-                if (
-                    GetPropertyNode(optionsObj, "FilePath") is { } fp
-                    && fp.GetValueKind() == JsonValueKind.String
-                    && fp.GetValue<string>() is { Length: > 0 } filePath
-                )
+                catch (JsonException)
                 {
-                    options.FilePath = filePath;
-                }
-
-                if (GetPropertyNode(optionsObj, "UseCommunityList") is { } ucl)
-                {
-                    if (ucl.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
-                    {
-                        options.UseCommunityList = ucl.GetValue<bool>();
-                    }
-                }
-
-                if (GetPropertyNode(optionsObj, "RemoteUrl") is { } ru && ru.GetValueKind() == JsonValueKind.String)
-                {
-                    options.RemoteUrl = ru.GetValue<string>();
-                }
-
-                if (GetPropertyNode(optionsObj, "RemoteTimeoutSeconds") is { } rts)
-                {
-                    if (rts.GetValueKind() == JsonValueKind.Number && rts.AsValue().TryGetValue<int>(out var timeout))
-                    {
-                        options.RemoteTimeoutSeconds = timeout;
-                    }
-                    else if (
-                        rts.GetValueKind() == JsonValueKind.String
-                        && int.TryParse(rts.GetValue<string>(), out var parsedTimeout)
-                    )
-                    {
-                        options.RemoteTimeoutSeconds = parsedTimeout;
-                    }
+                    options = new IgnoredUpdateOptions();
+                    jsonObject = new JsonObject();
                 }
             }
 
-            // Apply the requested updates
             updateAction(options);
 
-            // Purge any case-variant IgnoredUpdateOptions keys and write canonical PascalCase properties
-            foreach (
-                var key in jsonObject
-                    .Select(kvp => kvp.Key)
-                    .Where(k => string.Equals(k, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase))
-                    .ToList()
-            )
-            {
-                jsonObject.Remove(key);
-            }
-
-            jsonObject["IgnoredUpdateOptions"] = new System.Text.Json.Nodes.JsonObject
+            jsonObject["IgnoredUpdateOptions"] = new JsonObject
             {
                 ["FilePath"] = options.FilePath,
                 ["UseCommunityList"] = options.UseCommunityList,
@@ -326,7 +293,6 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                 ["RemoteTimeoutSeconds"] = options.RemoteTimeoutSeconds,
             };
 
-            // Validate and write the updated document atomically inside the lock
             var newSettingsJson = jsonObject.ToJsonString(s_serializeOptions);
             var validationError = ValidateSettingsPayload(newSettingsJson);
             if (validationError is not null)
@@ -342,13 +308,218 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         }
     }
 
-    private static System.Text.Json.Nodes.JsonNode? GetPropertyNode(
-        System.Text.Json.Nodes.JsonObject obj,
-        string pascalName
+    internal static bool TryReadIgnoredUpdateOptions(
+        string? settingsJson,
+        out IgnoredUpdateOptions options,
+        out bool hasExplicitUseCommunityList
     )
     {
-        return obj.TryGetPropertyValue(pascalName, out var exact)
-            ? exact
-            : obj.FirstOrDefault(kvp => string.Equals(kvp.Key, pascalName, StringComparison.OrdinalIgnoreCase)).Value;
+        options = new IgnoredUpdateOptions();
+        hasExplicitUseCommunityList = false;
+
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(settingsJson, s_lenientDocOptions);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            ReadIgnoredUpdateOptions(doc.RootElement, out options, out hasExplicitUseCommunityList);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    internal static void ReadIgnoredUpdateOptions(
+        JsonElement root,
+        out IgnoredUpdateOptions options,
+        out bool hasExplicitUseCommunityList
+    )
+    {
+        options = new IgnoredUpdateOptions();
+        hasExplicitUseCommunityList = false;
+
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (
+                prop.Value.ValueKind == JsonValueKind.Object
+                && string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.Ordinal)
+            )
+            {
+                OverlayIgnoredUpdateSection(prop.Value, options, ref hasExplicitUseCommunityList);
+            }
+        }
+
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (
+                prop.Value.ValueKind == JsonValueKind.Object
+                && string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.Ordinal)
+            )
+            {
+                OverlayIgnoredUpdateSection(prop.Value, options, ref hasExplicitUseCommunityList);
+            }
+        }
+    }
+
+    private static void OverlayIgnoredUpdateSection(
+        JsonElement section,
+        IgnoredUpdateOptions options,
+        ref bool hasExplicitUseCommunityList
+    )
+    {
+        foreach (var child in section.EnumerateObject())
+        {
+            ApplyIgnoredUpdateProperty(child, exactOrdinalMatch: false, options, ref hasExplicitUseCommunityList);
+        }
+
+        foreach (var child in section.EnumerateObject())
+        {
+            ApplyIgnoredUpdateProperty(child, exactOrdinalMatch: true, options, ref hasExplicitUseCommunityList);
+        }
+    }
+
+    private static void ApplyIgnoredUpdateProperty(
+        JsonProperty prop,
+        bool exactOrdinalMatch,
+        IgnoredUpdateOptions options,
+        ref bool hasExplicitUseCommunityList
+    )
+    {
+        if (MatchesKey(prop.Name, "FilePath", exactOrdinalMatch))
+        {
+            if (prop.Value.ValueKind == JsonValueKind.String && prop.Value.GetString() is { Length: > 0 } filePath)
+            {
+                options.FilePath = filePath;
+            }
+        }
+        else if (MatchesKey(prop.Name, "UseCommunityList", exactOrdinalMatch))
+        {
+            if (prop.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                options.UseCommunityList = prop.Value.GetBoolean();
+                hasExplicitUseCommunityList = true;
+            }
+            else if (prop.Value.ValueKind == JsonValueKind.Null)
+            {
+                options.UseCommunityList = null;
+                hasExplicitUseCommunityList = true;
+            }
+        }
+        else if (MatchesKey(prop.Name, "RemoteUrl", exactOrdinalMatch))
+        {
+            if (prop.Value.ValueKind == JsonValueKind.String)
+            {
+                options.RemoteUrl = prop.Value.GetString();
+            }
+            else if (prop.Value.ValueKind == JsonValueKind.Null)
+            {
+                options.RemoteUrl = null;
+            }
+        }
+        else if (MatchesKey(prop.Name, "RemoteTimeoutSeconds", exactOrdinalMatch))
+        {
+            if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetInt32(out var timeout))
+            {
+                options.RemoteTimeoutSeconds = timeout;
+            }
+            else if (
+                prop.Value.ValueKind == JsonValueKind.String
+                && int.TryParse(prop.Value.GetString(), out var parsedTimeout)
+            )
+            {
+                options.RemoteTimeoutSeconds = parsedTimeout;
+            }
+        }
+    }
+
+    private static bool MatchesKey(string actualName, string pascalName, bool exactOrdinalMatch)
+    {
+        if (exactOrdinalMatch)
+        {
+            return string.Equals(actualName, pascalName, StringComparison.Ordinal);
+        }
+
+        return string.Equals(actualName, pascalName, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(actualName, pascalName, StringComparison.Ordinal);
+    }
+
+    private static JsonObject CloneRootExcludingIgnoredOptions(JsonElement root)
+    {
+        var obj = new JsonObject();
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            obj[prop.Name] = ConvertElementToNode(prop.Value);
+        }
+
+        return obj;
+    }
+
+    private static JsonNode? ConvertElementToNode(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var obj = new JsonObject();
+                foreach (var prop in element.EnumerateObject())
+                {
+                    obj[prop.Name] = ConvertElementToNode(prop.Value);
+                }
+
+                return obj;
+            case JsonValueKind.Array:
+                var arr = new JsonArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    arr.Add(ConvertElementToNode(item));
+                }
+
+                return arr;
+            case JsonValueKind.String:
+                return JsonValue.Create(element.GetString());
+            case JsonValueKind.True:
+                return JsonValue.Create(true);
+            case JsonValueKind.False:
+                return JsonValue.Create(false);
+            case JsonValueKind.Number:
+                if (element.TryGetInt64(out var l))
+                {
+                    return JsonValue.Create(l);
+                }
+
+                if (element.TryGetUInt64(out var ul))
+                {
+                    return JsonValue.Create(ul);
+                }
+
+                if (element.TryGetDecimal(out var dec))
+                {
+                    return JsonValue.Create(dec);
+                }
+
+                return JsonValue.Create(element.GetDouble());
+            default:
+                return null;
+        }
     }
 }

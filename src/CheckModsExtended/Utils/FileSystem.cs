@@ -34,12 +34,6 @@ public sealed class FileSystem : IFileSystem
     }
 
     /// <inheritdoc />
-    public Task DeleteFileAsync(string path, CancellationToken cancellationToken = default)
-    {
-        return Task.Run(() => File.Delete(path), cancellationToken);
-    }
-
-    /// <inheritdoc />
     public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
     {
         return File.ReadAllTextAsync(path, cancellationToken);

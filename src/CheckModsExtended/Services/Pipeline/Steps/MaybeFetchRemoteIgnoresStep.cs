@@ -1,5 +1,4 @@
 using System;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
@@ -84,66 +83,18 @@ public sealed class MaybeFetchRemoteIgnoresStep(
 
     private async Task<bool?> ResolveUseCommunityListAsync(CancellationToken cancellationToken)
     {
-        var liveValue = await TryReadLiveUseCommunityListAsync(cancellationToken);
-        return liveValue ?? options.Value.UseCommunityList;
-    }
-
-    private async Task<bool?> TryReadLiveUseCommunityListAsync(CancellationToken cancellationToken)
-    {
-        try
+        var persistedJson = await settingsService.GetPersistedSettingsAsync(cancellationToken);
+        if (
+            SettingsService.TryReadIgnoredUpdateOptions(
+                persistedJson,
+                out var persistedOptions,
+                out var hasExplicitUseCommunityList
+            ) && hasExplicitUseCommunityList
+        )
         {
-            var rawJson = await settingsService.GetSettingsAsync(cancellationToken);
-            if (string.IsNullOrWhiteSpace(rawJson))
-            {
-                return null;
-            }
-
-            using var doc = JsonDocument.Parse(
-                rawJson,
-                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
-            );
-
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
-
-            bool? fallbackValue = null;
-            foreach (var prop in doc.RootElement.EnumerateObject())
-            {
-                if (
-                    !string.Equals(prop.Name, "IgnoredUpdateOptions", StringComparison.OrdinalIgnoreCase)
-                    || prop.Value.ValueKind != JsonValueKind.Object
-                )
-                {
-                    continue;
-                }
-
-                foreach (var child in prop.Value.EnumerateObject())
-                {
-                    if (
-                        string.Equals(child.Name, "UseCommunityList", StringComparison.OrdinalIgnoreCase)
-                        && child.Value.ValueKind is JsonValueKind.True or JsonValueKind.False
-                    )
-                    {
-                        var value = child.Value.GetBoolean();
-                        if (string.Equals(child.Name, "UseCommunityList", StringComparison.Ordinal))
-                        {
-                            return value;
-                        }
-
-                        fallbackValue = value;
-                    }
-                }
-            }
-
-            return fallbackValue;
-        }
-        catch (JsonException)
-        {
-            // Fall back to IOptions when persisted settings JSON is malformed
+            return persistedOptions.UseCommunityList;
         }
 
-        return null;
+        return options.Value.UseCommunityList;
     }
 }

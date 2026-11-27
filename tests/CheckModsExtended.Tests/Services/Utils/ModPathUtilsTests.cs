@@ -55,4 +55,26 @@ public sealed class ModPathUtilsTests
         Assert.Equal(gameRoot, ModPathUtils.ResolveClientRoot(serverDir, fs));
         Assert.Null(ModPathUtils.TryResolveClientBepInExRoot(serverDir, fs));
     }
+
+    [Fact]
+    public void ResolveClientRoot_resolves_parent_game_root_for_custom_server_with_non_plugin_bepinex_and_spt_with_stray_plugins()
+    {
+        var gameRoot = Path.Combine(Path.GetTempPath(), "spt-split-edge-cases");
+        var parentPlugins = Path.Combine(gameRoot, "BepInEx", "plugins");
+        var customServerDir = Path.Combine(gameRoot, "CustomServer");
+        var sptServerDir = Path.Combine(gameRoot, "SPT");
+
+        var fs = new FakeFileSystem();
+        fs.CreateDirectory(parentPlugins);
+        fs.CreateDirectory(Path.Combine(customServerDir, "BepInEx", "config"));
+        fs.CreateDirectory(Path.Combine(sptServerDir, "BepInEx", "plugins"));
+        fs.Files[Path.Combine(gameRoot, "EscapeFromTarkov.exe")] = [];
+
+        Assert.Equal(gameRoot, ModPathUtils.ResolveClientRoot(customServerDir, fs));
+        Assert.Equal(Path.Combine(gameRoot, "BepInEx"), ModPathUtils.TryResolveClientBepInExRoot(customServerDir, fs));
+        Assert.Equal(parentPlugins, ModPathUtils.ResolveClientPluginsDirectory(customServerDir, fs));
+        Assert.Equal(gameRoot, ModPathUtils.ResolveClientRoot(sptServerDir, fs));
+        Assert.Equal(Path.Combine(gameRoot, "BepInEx"), ModPathUtils.TryResolveClientBepInExRoot(sptServerDir, fs));
+        Assert.Equal(parentPlugins, ModPathUtils.ResolveClientPluginsDirectory(sptServerDir, fs));
+    }
 }

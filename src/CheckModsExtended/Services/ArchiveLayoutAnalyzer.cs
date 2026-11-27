@@ -57,6 +57,13 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
         if (hasBepInEx || hasUser || hasSpt)
         {
+            var serverModsDir = ModPathUtils.ResolveServerModsDirectory(sptPath, _fileSystem);
+            var isRuntimeServer = ModPathUtils.ArePathsEquivalent(
+                serverModsDir,
+                Path.Combine(sptPath, "SPT_Runtime", "user", "mods")
+            );
+            var serverRoot = isRuntimeServer ? Path.Combine(sptPath, "SPT_Runtime") : sptPath;
+
             foreach (var stagedFile in allStagedFiles)
             {
                 var relToEffective = Path.GetRelativePath(effectiveDir, stagedFile);
@@ -84,45 +91,9 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 {
                     isServerComponent = true;
                     var canonicalUserRel = CanonicalizeUserRelativePath(normalizedRel);
-                    var serverModsDir = ModPathUtils.ResolveServerModsDirectory(sptPath, _fileSystem);
-                    var isRuntimeServer = ModPathUtils.ArePathsEquivalent(
-                        serverModsDir,
-                        Path.Combine(sptPath, "SPT_Runtime", "user", "mods")
+                    targetAbsolutePath = Path.GetFullPath(
+                        Path.Combine(serverRoot, canonicalUserRel.Replace('/', Path.DirectorySeparatorChar))
                     );
-                    if (isRuntimeServer)
-                    {
-                        if (canonicalUserRel.StartsWith("user/mods/", StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetAbsolutePath = Path.GetFullPath(
-                                Path.Combine(
-                                    serverModsDir,
-                                    canonicalUserRel
-                                        .Substring("user/mods/".Length)
-                                        .Replace('/', Path.DirectorySeparatorChar)
-                                )
-                            );
-                        }
-                        else if (canonicalUserRel.Equals("user/mods", StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetAbsolutePath = Path.GetFullPath(serverModsDir);
-                        }
-                        else
-                        {
-                            targetAbsolutePath = Path.GetFullPath(
-                                Path.Combine(
-                                    sptPath,
-                                    "SPT_Runtime",
-                                    canonicalUserRel.Replace('/', Path.DirectorySeparatorChar)
-                                )
-                            );
-                        }
-                    }
-                    else
-                    {
-                        targetAbsolutePath = Path.GetFullPath(
-                            Path.Combine(sptPath, canonicalUserRel.Replace('/', Path.DirectorySeparatorChar))
-                        );
-                    }
                 }
                 else if (normalizedRel.StartsWith("SPT/user/", StringComparison.OrdinalIgnoreCase))
                 {

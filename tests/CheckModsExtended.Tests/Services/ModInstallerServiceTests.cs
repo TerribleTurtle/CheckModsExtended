@@ -24,6 +24,7 @@ public sealed class ModInstallerServiceTests : IDisposable
     private readonly string _appDataDir;
     private readonly string _sptDir;
     private readonly IOptions<AppPaths> _appPathsOptions;
+    private readonly IFileSystem _fileSystem;
     private readonly ArchiveLayoutAnalyzer _layoutAnalyzer;
     private readonly FakeProcessRunner _processRunner;
 
@@ -37,7 +38,8 @@ public sealed class ModInstallerServiceTests : IDisposable
         Directory.CreateDirectory(_sptDir);
 
         _appPathsOptions = Options.Create(new AppPaths { AppDataDirectory = _appDataDir });
-        _layoutAnalyzer = new ArchiveLayoutAnalyzer(NullLogger<ArchiveLayoutAnalyzer>.Instance);
+        _fileSystem = new FileSystem();
+        _layoutAnalyzer = new ArchiveLayoutAnalyzer(NullLogger<ArchiveLayoutAnalyzer>.Instance, _fileSystem);
         _processRunner = new FakeProcessRunner();
     }
 
@@ -110,7 +112,7 @@ public sealed class ModInstallerServiceTests : IDisposable
     {
         var mod = CreateTestMod(downloadLink: null);
         var downloader = new FakeModArchiveDownloader();
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
 
         var service = new ModInstallerService(
@@ -150,7 +152,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
 
         var service = new ModInstallerService(
@@ -203,7 +205,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
         // Scanner returns the updated mod at version 1.1.0
         scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.1.0" } });
@@ -254,7 +256,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
         scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.1.0" } });
 
@@ -321,7 +323,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
         scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "2.0.0" } });
 
@@ -365,7 +367,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
         scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.1.0" } });
 
@@ -400,7 +402,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
         // Author forgot to bump version; scanner still detects 1.0.0
         scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.0.0" } });
@@ -436,7 +438,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
         // Scanner returns empty list: mod disappeared!
 
@@ -520,7 +522,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipPath);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scannerService = new FakeModScannerService();
         var pluginCache = new PluginScanCache();
         pluginCache.AddPlugins(Path.Combine(_sptDir, "BepInEx", "plugins", "MyClientMod"), []);
@@ -613,7 +615,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService
+        var backupService = new FakeModBackupService(_fileSystem)
         {
             RestoreBackupResult = new BackupRestoreError("RollbackFailureMod", "Backup archive not found at fake.zip"),
         };
@@ -649,7 +651,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipPath);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scannerService = new FakeModScannerService();
 
         var mod = CreateTestMod("LeadingVMod", "1.1.0", "1.2.0");
@@ -839,7 +841,7 @@ public sealed class ModInstallerServiceTests : IDisposable
 
         var mod = CreateTestMod("CancelMod", "1.0.0", "2.0.0");
         var downloader = new FakeModArchiveDownloader(zipPath);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scannerService = new FakeModScannerService();
 
         using var cts = new CancellationTokenSource();
@@ -875,7 +877,7 @@ public sealed class ModInstallerServiceTests : IDisposable
 
         var mod = CreateTestMod("SevenZipMod", "1.0.0", "2.0.0");
         var downloader = new FakeSevenZipArchiveDownloader(sevenZipFile);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scannerService = new FakeModScannerService();
         var trackingRunner = new TrackingNullProcessRunner();
 
@@ -911,7 +913,7 @@ public sealed class ModInstallerServiceTests : IDisposable
 
         var mod = CreateTestMod("OnlyServerMod", "1.0.0", "2.0.0");
         var downloader = new FakeModArchiveDownloader(zipPath);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scannerService = new FakeModScannerService();
 
         var service = new ModInstallerService(
@@ -948,7 +950,7 @@ public sealed class ModInstallerServiceTests : IDisposable
 
         var mod = CreateTestMod("BackslashMod", "1.0.0", "2.0.0");
         var downloader = new FakeModArchiveDownloader(zipPath);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scannerService = new FakeModScannerService();
         scannerService.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "2.0.0" } });
 
@@ -1002,7 +1004,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         }
     }
 
-    private sealed class FakeModBackupService : IModBackupService
+    private sealed class FakeModBackupService(IFileSystem fileSystem) : IModBackupService
     {
         public int CreateBackupCallCount { get; private set; }
         public int RestoreBackupCallCount { get; private set; }
@@ -1057,7 +1059,7 @@ public sealed class ModInstallerServiceTests : IDisposable
 
         public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
         {
-            return ModBackupService.CollectModRelativePathsCore(mod, sptPath, new FileSystem());
+            return ModBackupService.CollectModRelativePathsCore(mod, sptPath, fileSystem);
         }
     }
 
@@ -1156,7 +1158,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         CreateZipArchive(zipSource, new Dictionary<string, string> { ["package.json"] = "{\"version\":\"1.1.0\"}" });
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService
+        var backupService = new FakeModBackupService(_fileSystem)
         {
             RestoreBackupResult = new BackupRestoreError("BrokenRollbackMod", "disk full"),
         };
@@ -1215,7 +1217,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         );
 
         var downloader = new FakeModArchiveDownloader(zipSource);
-        var backupService = new FakeModBackupService();
+        var backupService = new FakeModBackupService(_fileSystem);
         var scanner = new FakeModScannerService();
         // Scanner ONLY sees an unrelated sibling DLL in BepInEx/patchers/
         scanner.ScannedMods.Add(
@@ -1311,7 +1313,7 @@ public sealed class ModInstallerServiceTests : IDisposable
         var service = new ModInstallerService(
             new FakeModArchiveDownloader(virtualArchive, fakeFs),
             new ArchiveLayoutAnalyzer(fileSystem: fakeFs),
-            new FakeModBackupService(),
+            new FakeModBackupService(fakeFs),
             new FakeModScannerService(),
             new FakeProcessRunner(),
             Options.Create(new AppPaths { AppDataDirectory = virtualAppData }),
@@ -1325,5 +1327,128 @@ public sealed class ModInstallerServiceTests : IDisposable
         Assert.Equal(2, result.ConfigNotices.Count);
         Assert.Contains(result.ConfigNotices, n => n.AddedKeysOrSections.Contains("newJsonKey"));
         Assert.Contains(result.ConfigNotices, n => n.AddedKeysOrSections.Contains("[General]/NewIniKey"));
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_SevenZipWithDirectoryReparsePoint_RejectsTopDownWithoutTraversingTarget()
+    {
+        var sevenZipFile = Path.Combine(_testRoot, "reparse-mod.7z");
+        await File.WriteAllBytesAsync(sevenZipFile, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04]);
+
+        var externalTargetDir = Path.Combine(_testRoot, "ExternalSecretDir");
+        Directory.CreateDirectory(externalTargetDir);
+        var canaryFile = Path.Combine(externalTargetDir, "canary.txt");
+        await File.WriteAllTextAsync(canaryFile, "do-not-touch");
+        CreateDirectoryReparsePoint(Path.Combine(externalTargetDir, "infinite_cycle"), externalTargetDir);
+
+        var extractorRunner = new SimulatingExtractorProcessRunner(destDir =>
+        {
+            var subDir = Path.Combine(destDir, "user", "mods", "EvilMod");
+            Directory.CreateDirectory(subDir);
+            CreateDirectoryReparsePoint(Path.Combine(subDir, "escaped_link"), externalTargetDir);
+        });
+
+        var mod = CreateTestMod("EvilMod", "1.0.0", "2.0.0", "https://sp-mod.com/files/evil.7z");
+        var service = new ModInstallerService(
+            new FakeSevenZipArchiveDownloader(sevenZipFile),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            extractorRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(DryRun: true));
+
+        try
+        {
+            Assert.False(result.Success);
+            Assert.NotNull(result.ErrorMessage);
+            Assert.Contains("Archive contains unsupported symbolic link", result.ErrorMessage);
+            Assert.Contains("escaped_link", result.ErrorMessage);
+            Assert.True(File.Exists(canaryFile));
+            Assert.Equal("do-not-touch", await File.ReadAllTextAsync(canaryFile));
+        }
+        finally
+        {
+            var cyclePath = Path.Combine(externalTargetDir, "infinite_cycle");
+            if (Directory.Exists(cyclePath))
+            {
+                Directory.Delete(cyclePath, recursive: false);
+            }
+        }
+    }
+
+    private static void CreateDirectoryReparsePoint(string linkPath, string targetPath)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var mklink = Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c mklink /J \"{linkPath}\" \"{targetPath}\"",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                }
+            )!;
+            mklink.WaitForExit();
+            if (mklink.ExitCode != 0)
+            {
+                throw new IOException($"mklink /J failed with exit code {mklink.ExitCode}");
+            }
+
+            return;
+        }
+
+        Directory.CreateSymbolicLink(linkPath, targetPath);
+    }
+
+    private sealed class SimulatingExtractorProcessRunner(Action<string> populateDestination) : IProcessRunner
+    {
+        public Process? Start(ProcessStartInfo startInfo)
+        {
+            var destDir = ExtractDestinationArgument(startInfo.Arguments);
+            populateDestination(destDir);
+
+            return Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = "dotnet",
+                    Arguments = "--version",
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                }
+            );
+        }
+
+        private static string ExtractDestinationArgument(string arguments)
+        {
+            const string tarMarker = "-C \"";
+            var tarIdx = arguments.IndexOf(tarMarker, StringComparison.Ordinal);
+            if (tarIdx >= 0)
+            {
+                var start = tarIdx + tarMarker.Length;
+                var end = arguments.IndexOf('"', start);
+                return arguments.Substring(start, end - start);
+            }
+
+            const string sevenZipMarker = "-o\"";
+            var szIdx = arguments.IndexOf(sevenZipMarker, StringComparison.Ordinal);
+            if (szIdx >= 0)
+            {
+                var start = szIdx + sevenZipMarker.Length;
+                var end = arguments.IndexOf('"', start);
+                return arguments.Substring(start, end - start);
+            }
+
+            throw new InvalidOperationException($"Could not parse destination directory from: {arguments}");
+        }
     }
 }

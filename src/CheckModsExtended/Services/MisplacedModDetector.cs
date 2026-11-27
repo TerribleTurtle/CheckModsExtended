@@ -34,22 +34,7 @@ public sealed class MisplacedModDetector(
         var serverModsDir = ModPathUtils.ResolveServerModsDirectory(sptPath, fileSystem);
         var clientModsInServerTask = CheckClientModsInServerDirAsync(serverModsDir, cancellationToken);
 
-        var pluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
-
-        // Parent-directory fallback for split installations where the SPT server is
-        // nested inside the game directory.
-        if (!fileSystem.DirectoryExists(pluginsDir))
-        {
-            var bepInExRoot = ModPathUtils.TryResolveClientBepInExRoot(sptPath, fileSystem);
-            if (bepInExRoot is not null)
-            {
-                var resolvedPluginsDir = Path.Combine(bepInExRoot, "plugins");
-                if (fileSystem.DirectoryExists(resolvedPluginsDir))
-                {
-                    pluginsDir = resolvedPluginsDir;
-                }
-            }
-        }
+        var pluginsDir = ModPathUtils.ResolveClientPluginsDirectory(sptPath, fileSystem);
 
         var crossInstalled = await CheckCrossInstalledDirectoriesAsync(pluginsDir, cancellationToken);
         var serverModsInClient = await CheckServerModsInClientDirAsync(pluginsDir, sptPath, cancellationToken);

@@ -130,24 +130,13 @@ public sealed class ModScannerService(
         sptPath = ModPathUtils.TrimTrailingSeparators(sptPath);
         logger.LogDebug("Scanning client mods at: {SptPath}", sptPath);
 
-        var pluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
+        var localPluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
+        var pluginsDir = ModPathUtils.ResolveClientPluginsDirectory(sptPath, fileSystem);
         List<Mod> mods = [];
 
-        // If BepInEx/plugins isn't at the resolved path, check the resolved client root.
-        // This handles split installations where the SPT server is nested inside the
-        // game directory (e.g. Game/SPT/ has the server, but Game/ has BepInEx/).
-        if (!fileSystem.DirectoryExists(pluginsDir))
+        if (!ModPathUtils.ArePathsEquivalent(pluginsDir, localPluginsDir) && fileSystem.DirectoryExists(pluginsDir))
         {
-            var bepInExRoot = ModPathUtils.TryResolveClientBepInExRoot(sptPath, fileSystem);
-            if (bepInExRoot is not null)
-            {
-                var resolvedPluginsDir = Path.Combine(bepInExRoot, "plugins");
-                if (fileSystem.DirectoryExists(resolvedPluginsDir))
-                {
-                    logger.LogInformation("BepInEx plugins found in client root: {PluginsDir}", resolvedPluginsDir);
-                    pluginsDir = resolvedPluginsDir;
-                }
-            }
+            logger.LogInformation("BepInEx plugins found in client root: {PluginsDir}", pluginsDir);
         }
 
         if (!fileSystem.DirectoryExists(pluginsDir))
