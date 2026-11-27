@@ -247,7 +247,7 @@ export function createModManager() {
                     const guidKey = (diskMod.localGuid || '').toLowerCase();
                     const nameKey = (diskMod.localName || diskMod.name || '').toLowerCase();
                     const prev = (guidKey && existingByGuid.get(guidKey)) || (nameKey && existingByName.get(nameKey));
-                    if (!prev || (!prev.id && (!prev.status || prev.status === 'Unknown'))) {
+                    if (!prev || (!prev.id && !prev.needsConfirmation)) {
                         return diskMod;
                     }
                     const localVersion = diskMod.localVersion || prev.localVersion;
@@ -259,30 +259,35 @@ export function createModManager() {
                     let nextStatus = prev.status;
                     if (diskMod.status === 'Incompatible') {
                         nextStatus = 'Incompatible';
-                    } else if (
-                        versionChanged &&
-                        prev.latestVersion &&
-                        prev.latestVersion !== 'Unknown' &&
-                        !prev.needsConfirmation
-                    ) {
-                        const cmp = compareSemVer(localVersion, prev.latestVersion);
-                        if (cmp === 0) {
-                            nextStatus = 'UpToDate';
-                        } else if (cmp > 0) {
-                            nextStatus = 'NewerInstalled';
+                    } else if (prev.needsConfirmation) {
+                        nextStatus = diskMod.status || 'Unknown';
+                    } else if (versionChanged) {
+                        if (prev.latestVersion && prev.latestVersion !== 'Unknown') {
+                            const cmp = compareSemVer(localVersion, prev.latestVersion);
+                            if (cmp === 0) {
+                                nextStatus = 'UpToDate';
+                            } else if (cmp > 0) {
+                                nextStatus = 'NewerInstalled';
+                            } else {
+                                nextStatus = (prev.blockReason || (prev.blockingMods && prev.blockingMods.length > 0))
+                                    ? 'UpdateBlocked'
+                                    : 'UpdateAvailable';
+                            }
                         } else {
-                            nextStatus = (prev.blockReason || (prev.blockingMods && prev.blockingMods.length > 0))
-                                ? 'UpdateBlocked'
-                                : 'UpdateAvailable';
+                            nextStatus = 'Unknown';
                         }
                     }
+                    const clearCompatibleVersion = diskMod.status !== 'Incompatible' && (
+                        prev.needsConfirmation ||
+                        (versionChanged && ['UpToDate', 'NewerInstalled', 'Unknown'].includes(nextStatus))
+                    );
                     return {
                         ...prev,
                         localName: diskMod.localName || prev.localName,
                         localVersion,
                         localGuid: diskMod.localGuid || prev.localGuid,
                         localDirectory: diskMod.localDirectory || prev.localDirectory,
-                        localSptVersion: diskMod.localSptVersion || prev.localSptVersion,
+                        localSptVersion: diskMod.localSptVersion !== undefined ? diskMod.localSptVersion : prev.localSptVersion,
                         author: diskMod.author || prev.author,
                         isServerMod: diskMod.isServerMod,
                         isPaired: diskMod.isPaired,
@@ -297,10 +302,10 @@ export function createModManager() {
                         removedDependencies: versionChanged ? null : prev.removedDependencies,
                         incompatibilityReason: diskMod.status === 'Incompatible'
                             ? (diskMod.incompatibilityReason || prev.incompatibilityReason)
-                            : (versionChanged ? null : prev.incompatibilityReason),
+                            : ((prev.needsConfirmation || versionChanged) ? null : prev.incompatibilityReason),
                         compatibleVersion: diskMod.status === 'Incompatible'
                             ? (diskMod.compatibleVersion || prev.compatibleVersion)
-                            : prev.compatibleVersion
+                            : (clearCompatibleVersion ? null : prev.compatibleVersion)
                     };
                 });
                 this.misplacedMods = this.normalizeMisplacedMods(localData.misplacedMods || localData.MisplacedMods);

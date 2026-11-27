@@ -1538,6 +1538,355 @@ public sealed class GuiFrontendEndToEndTests
         }
     }
 
+    [Fact]
+    public async Task WebManager_local_scan_clears_incompatible_and_stale_compatible_version()
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_ui_3d_" + Guid.NewGuid().ToString("N"));
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        Directory.CreateDirectory(sptRoot);
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, "SPT.Server.exe"), "dummy");
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, ".spt_version_test"), "4.0.0");
+
+        var modsRoot = Path.Combine(sptRoot, "user", "mods");
+        var diskManifests = new (string Name, string Version, string Author)[]
+        {
+            ("UnmatchedMod", "1.0.0", "AuthorU"),
+            ("UnknownLatestMod", "2.0.0", "AuthorK"),
+            ("StaleCompatMod", "2.1.0", "AuthorS"),
+            ("ConfirmMod", "1.0.0", "AuthorC"),
+        };
+
+        foreach (var (name, version, author) in diskManifests)
+        {
+            var modDir = Path.Combine(modsRoot, name);
+            Directory.CreateDirectory(modDir);
+            await File.WriteAllTextAsync(
+                Path.Combine(modDir, "package.json"),
+                $$"""
+                {
+                  "name": "{{name}}",
+                  "version": "{{version}}",
+                  "author": "{{author}}"
+                }
+                """
+            );
+        }
+
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+            fakeFs.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+                """{"IgnoredUpdateOptions":{"UseCommunityList":false}}"""
+            );
+            var settingsService = new CheckModsExtended.Services.SettingsService(fakeFs);
+
+            var fakeCache = new FakeScanCacheService();
+            await fakeCache.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
+                    sptRoot,
+                    new ScanResponse(
+                        [
+                            new ModDto(
+                                Id: null,
+                                Name: "UnmatchedMod",
+                                LocalName: "UnmatchedMod",
+                                Author: "AuthorU",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "Unknown",
+                                Status: "Incompatible",
+                                IsServerMod: true,
+                                ModUrl: null,
+                                DownloadUrl: null,
+                                IncompatibilityReason: "Requires SPT ~3.9.0",
+                                LocalSptVersion: "~3.9.0"
+                            ),
+                            new ModDto(
+                                Id: 201,
+                                Name: "UnknownLatestMod",
+                                LocalName: "UnknownLatestMod",
+                                Author: "AuthorK",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "Unknown",
+                                Status: "Incompatible",
+                                IsServerMod: true,
+                                ModUrl: "https://forge.sp-tarkov.com/mod/201",
+                                DownloadUrl: null,
+                                IncompatibilityReason: "Requires SPT ~3.9.0",
+                                CompatibleVersion: "1.5.0",
+                                LocalSptVersion: "~3.9.0"
+                            ),
+                            new ModDto(
+                                Id: 202,
+                                Name: "StaleCompatMod",
+                                LocalName: "StaleCompatMod",
+                                Author: "AuthorS",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "2.1.0",
+                                Status: "Incompatible",
+                                IsServerMod: true,
+                                ModUrl: "https://forge.sp-tarkov.com/mod/202",
+                                DownloadUrl: "https://forge.sp-tarkov.com/dl/202.zip",
+                                IncompatibilityReason: "Requires SPT ~3.9.0",
+                                CompatibleVersion: "1.9.0",
+                                LocalSptVersion: "~3.9.0"
+                            ),
+                            new ModDto(
+                                Id: null,
+                                Name: "ConfirmMod",
+                                LocalName: "ConfirmMod",
+                                Author: "AuthorC",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "Unknown",
+                                Status: "Incompatible",
+                                IsServerMod: true,
+                                ModUrl: null,
+                                DownloadUrl: null,
+                                IncompatibilityReason: "Requires SPT ~3.9.0",
+                                CompatibleVersion: "1.2.0",
+                                LocalSptVersion: "~3.9.0",
+                                NeedsConfirmation: true,
+                                ConfidenceScore: 80,
+                                CandidateApiModId: 203,
+                                CandidateApiName: "ConfirmMod Forge",
+                                CandidateApiAuthor: "AuthorC"
+                            ),
+                        ],
+                        null,
+                        "4.0.0"
+                    )
+                )
+            );
+
+            var launcher = new TestBrowserLauncher();
+            using var cts = new CancellationTokenSource();
+
+            var runTask = WebManagerHost.RunAsync(
+                [sptRoot],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
+                    services.AddSingleton<IScanCacheService>(fakeCache);
+                    services.AddSingleton<ISettingsService>(settingsService);
+                    services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                    services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                    services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
+                    services.AddSingleton<ISptInstallationService>(
+                        new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) }
+                    );
+                }
+            );
+
+            var url = await launcher.WaitForUrlAsync();
+
+            try
+            {
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
+                var page = await browser.NewPageAsync(
+                    new BrowserNewPageOptions
+                    {
+                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
+                    }
+                );
+
+                var externalRequests = new List<string>();
+                var pageErrors = new List<string>();
+                page.Request += (_, req) =>
+                {
+                    if (
+                        Uri.TryCreate(req.Url, UriKind.Absolute, out var reqUri)
+                        && (reqUri.Scheme == "http" || reqUri.Scheme == "https")
+                        && !reqUri.IsLoopback
+                    )
+                    {
+                        externalRequests.Add(req.Url);
+                    }
+                };
+                page.PageError += (_, err) => pageErrors.Add(err);
+                page.Console += (_, msg) =>
+                {
+                    if (msg.Type == "error")
+                    {
+                        pageErrors.Add(msg.Text);
+                    }
+                };
+
+                await page.GotoAsync(url);
+
+                var unmatchedRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "UnmatchedMod" }
+                );
+                var unknownLatestRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "UnknownLatestMod" }
+                );
+                var staleCompatRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "StaleCompatMod" }
+                );
+                var confirmRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "ConfirmMod" }
+                );
+                await unmatchedRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await unknownLatestRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await staleCompatRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await confirmRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Verify initial cached incompatible state before LOCAL SCAN
+                Assert.Equal("INCOMPATIBLE", (await unmatchedRow.Locator(".status-pill").InnerTextAsync()).Trim());
+                Assert.Equal("INCOMPATIBLE", (await unknownLatestRow.Locator(".status-pill").InnerTextAsync()).Trim());
+                Assert.Equal(
+                    "v1.5.0",
+                    (await unknownLatestRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
+                );
+                Assert.Equal("SPT UPDATE", (await staleCompatRow.Locator(".status-pill").InnerTextAsync()).Trim());
+                Assert.Equal(
+                    "v1.9.0",
+                    (await staleCompatRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
+                );
+                Assert.Equal("CONFIRM?", (await confirmRow.Locator(".status-pill").InnerTextAsync()).Trim());
+                Assert.Equal(
+                    "v1.2.0",
+                    (await confirmRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
+                );
+
+                var incompatibleChip = page.Locator(
+                    ".filter-chips .chip",
+                    new PageLocatorOptions { HasText = "Incompatible" }
+                );
+                var updatesReadyChip = page.Locator(
+                    ".filter-chips .chip",
+                    new PageLocatorOptions { HasText = "Updates Ready" }
+                );
+                var upToDateChip = page.Locator(
+                    ".filter-chips .chip",
+                    new PageLocatorOptions { HasText = "Up to Date" }
+                );
+                var unknownChip = page.Locator(".filter-chips .chip", new PageLocatorOptions { HasText = "Unknown" });
+                var confirmChip = page.Locator(
+                    ".filter-chips .chip",
+                    new PageLocatorOptions { HasText = "Needs Confirmation" }
+                );
+                Assert.Equal("3", (await incompatibleChip.Locator(".chip-count").InnerTextAsync()).Trim());
+                Assert.Equal("1", (await updatesReadyChip.Locator(".chip-count").InnerTextAsync()).Trim());
+
+                // Execute LOCAL SCAN against the updated on-disk manifests
+                await page.Locator(".header-controls button", new PageLocatorOptions { HasText = "LOCAL SCAN" })
+                    .ClickAsync();
+                await page.Locator("#toast-container")
+                    .Filter(new LocatorFilterOptions { HasText = "Local offline scan complete." })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Filter chip counts reflect cleared incompatibility across all 4 mods
+                Assert.Equal("0", (await incompatibleChip.Locator(".chip-count").InnerTextAsync()).Trim());
+                Assert.Equal("0", (await updatesReadyChip.Locator(".chip-count").InnerTextAsync()).Trim());
+                Assert.Equal("1", (await upToDateChip.Locator(".chip-count").InnerTextAsync()).Trim());
+                Assert.Equal("2", (await unknownChip.Locator(".chip-count").InnerTextAsync()).Trim());
+                Assert.Equal("1", (await confirmChip.Locator(".chip-count").InnerTextAsync()).Trim());
+
+                var inspectorDock = page.Locator("aside.inspector-dock");
+
+                // 1. Unmatched (!id, !needsConfirmation) mod returns diskMod directly -> Unknown & null localSptVersion
+                Assert.Equal("UNKNOWN", (await unmatchedRow.Locator(".status-pill").InnerTextAsync()).Trim());
+                await unmatchedRow.ClickAsync();
+                await inspectorDock.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(0, await inspectorDock.Locator(".alert-box.alert-error").CountAsync());
+                Assert.DoesNotContain("~3.9.0", await inspectorDock.InnerTextAsync());
+
+                // 2. Matched mod with latestVersion === 'Unknown' + versionChanged -> Unknown, cleared compatibleVersion & null localSptVersion
+                Assert.Equal("UNKNOWN", (await unknownLatestRow.Locator(".status-pill").InnerTextAsync()).Trim());
+                Assert.Equal(
+                    "v2.0.0",
+                    (await unknownLatestRow.Locator("td.col-installed .col-version").InnerTextAsync()).Trim()
+                );
+                Assert.Equal(
+                    "—",
+                    (await unknownLatestRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
+                );
+                await unknownLatestRow.ClickAsync();
+                Assert.Equal(0, await inspectorDock.Locator(".alert-box.alert-error").CountAsync());
+                Assert.DoesNotContain("~3.9.0", await inspectorDock.InnerTextAsync());
+
+                // 3. Matched incompatible mod upgraded to latestVersion -> UpToDate, stale compatibleVersion cleared (shows v2.1.0, not v1.9.0)
+                Assert.Equal("UP TO DATE", (await staleCompatRow.Locator(".status-pill").InnerTextAsync()).Trim());
+                Assert.Equal(
+                    "v2.1.0",
+                    (await staleCompatRow.Locator("td.col-installed .col-version").InnerTextAsync()).Trim()
+                );
+                Assert.Equal(
+                    "v2.1.0",
+                    (await staleCompatRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
+                );
+                await staleCompatRow.ClickAsync();
+                Assert.Equal(0, await inspectorDock.Locator(".alert-box.alert-error").CountAsync());
+                Assert.DoesNotContain("SPT Version Update Available", await inspectorDock.InnerTextAsync());
+                Assert.DoesNotContain("~3.9.0", await inspectorDock.InnerTextAsync());
+                var updaterTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Updater" }
+                );
+                Assert.True(await updaterTab.IsDisabledAsync());
+
+                // 4. needsConfirmation mod with cleared local incompatibility -> preserves CONFIRM?, clears status/incompatibilityReason/compatibleVersion & null localSptVersion
+                Assert.Equal("CONFIRM?", (await confirmRow.Locator(".status-pill").InnerTextAsync()).Trim());
+                Assert.Equal("—", (await confirmRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim());
+                await confirmRow.ClickAsync();
+                await inspectorDock
+                    .Locator("text='Match Confirmation Required'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(0, await inspectorDock.Locator(".alert-box.alert-error").CountAsync());
+                Assert.DoesNotContain("~3.9.0", await inspectorDock.InnerTextAsync());
+
+                Assert.Empty(externalRequests);
+                Assert.Empty(pageErrors);
+                await browser.CloseAsync();
+            }
+            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
+            {
+                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
+                return;
+            }
+            finally
+            {
+                cts.Cancel();
+                try
+                {
+                    await runTask;
+                }
+                catch (TaskCanceledException) { }
+                catch (OperationCanceledException) { }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
     private sealed class Wave3FakeBackupService(string sptRoot) : IModBackupService
     {
         private readonly List<ModBackupEntry> _entries =
