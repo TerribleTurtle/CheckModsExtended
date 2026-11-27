@@ -82,6 +82,10 @@ public sealed class BackupEndpointsTests
             services =>
             {
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -124,6 +128,10 @@ public sealed class BackupEndpointsTests
             services =>
             {
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -165,6 +173,10 @@ public sealed class BackupEndpointsTests
             services =>
             {
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -227,6 +239,10 @@ public sealed class BackupEndpointsTests
             services =>
             {
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -275,6 +291,10 @@ public sealed class BackupEndpointsTests
             services =>
             {
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -319,6 +339,10 @@ public sealed class BackupEndpointsTests
             services =>
             {
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -368,6 +392,10 @@ public sealed class BackupEndpointsTests
             services =>
             {
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -970,6 +998,7 @@ public sealed class BackupEndpointsTests
             services =>
             {
                 services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
                 services.AddSingleton<IInitializationService>(initService);
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
@@ -1234,6 +1263,73 @@ public sealed class BackupEndpointsTests
             Assert.Null(body2.UpdatedMod.IgnoreSource);
             var addedDep = Assert.Single(body2.UpdatedMod.AddedDependencies!);
             Assert.Equal("FreshDep", addedDep.Name);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Restore_backup_backfills_fallback_spt_version_when_pending_state_version_is_null()
+    {
+        var sptPath = @"C:\SPT_FallbackVer";
+        var zipPath = @"C:\backups\FallbackMod-1.0.0.zip";
+        var backup = CreateBackupEntry("FallbackMod", "1.0.0", zipPath, 808);
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backup] };
+        var mod = CreateTestMod("FallbackMod", apiModId: 808, guid: "com.test.fallback", localVersion: "2.0.0") with
+        {
+            Status = ModStatus.Verified,
+            Update = new ModUpdateState { LatestVersion = "2.0.0", UpdateStatus = UpdateStatus.UpToDate },
+        };
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([mod], [], sptVersion: null);
+
+        var cacheService = new FakeScanCacheService();
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var sptInstall = new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(3, 11, 0) };
+        var fakeIgnoredStore = new FakeIgnoredUpdateStore();
+        var fakeDepService = new FakeModDependencyService();
+        var fakeUpdateClient = new FakeModUpdateClient();
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [sptPath],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<ISptInstallationService>(sptInstall);
+                services.AddSingleton<IIgnoredUpdateStore>(fakeIgnoredStore);
+                services.AddSingleton<IModDependencyService>(fakeDepService);
+                services.AddSingleton<IModUpdateClient>(fakeUpdateClient);
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/backups/restore",
+                new RestoreBackupRequest(BackupZipPath: zipPath),
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(new SemanticVersioning.Version(3, 11, 0), pendingState.SptVersion);
+            Assert.NotNull(cacheService.SavedRecord);
+            Assert.Equal("3.11.0", cacheService.SavedRecord!.Response.SptVersion);
         }
         finally
         {

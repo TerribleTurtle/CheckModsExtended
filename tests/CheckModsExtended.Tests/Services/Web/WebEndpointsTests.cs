@@ -1622,6 +1622,7 @@ public class WebEndpointsTests
             Assert.Equal(HttpStatusCode.OK, cacheResp.StatusCode);
             Assert.Equal(HttpStatusCode.OK, confirmedResp.StatusCode);
             Assert.Equal(1, progressTracker.StartNewRunCallCount);
+            Assert.Equal(1, progressTracker.CompleteRunCallCount);
             Assert.Equal(WebScanPhase.Validating, progressTracker.LastReportedPhase);
         }
         finally

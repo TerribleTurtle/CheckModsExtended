@@ -288,4 +288,27 @@ public sealed class WebProgressTrackerTests
 
         cts.Cancel();
     }
+
+    [Fact]
+    public async Task Complete_run_marks_snapshot_completed_for_new_subscribers_until_next_run()
+    {
+        var tracker = new WebProgressTracker();
+        tracker.StartNewRun("validating", "Validating SPT installation...");
+        tracker.ReportStep("dependencies", "Scan complete", current: 5, total: 5, progress: 100.0);
+        tracker.CompleteRun();
+
+        using var cts = new CancellationTokenSource();
+        var lateSubscriber = tracker.SubscribeAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        Assert.True(await lateSubscriber.MoveNextAsync());
+        Assert.Equal(1, lateSubscriber.Current.RunId);
+        Assert.True(lateSubscriber.Current.IsCompleted);
+
+        tracker.StartNewRun("updating", "Installing mod updates...");
+        Assert.True(await lateSubscriber.MoveNextAsync());
+        Assert.Equal(2, lateSubscriber.Current.RunId);
+        Assert.False(lateSubscriber.Current.IsCompleted);
+        Assert.Equal(0, lateSubscriber.Current.Progress);
+
+        cts.Cancel();
+    }
 }

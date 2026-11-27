@@ -1449,7 +1449,7 @@ public sealed class GuiFrontendEndToEndTests
                     Assert.True(savedIgnored.GetProperty("UseCommunityList").GetBoolean());
                 }
 
-                // 4. SSE runId reset & structured phase ('updating') + idle runId===0 ignore
+                // 4. SSE runId reset & structured phase ('updating') + idle runId===0 and completed-run replay ignore
                 var sseCheck = await page.EvaluateAsync<string>(
                     """
                     async () => {
@@ -1463,11 +1463,16 @@ public sealed class GuiFrontendEndToEndTests
                         const afterRun2 = `${comp.loaderRunId}:${comp.loaderProgress}:${comp.ui.scanPhase}`;
                         mapScanProgress(comp, { runId: 1, phase: 'dependencies', progress: 100, text: 'Stale replay' });
                         const afterStale = `${comp.loaderRunId}:${comp.loaderProgress}`;
-                        return [afterIdle, afterRun1, afterRun2, afterStale].join('|');
+                        const reloaded = { loaderProgress: 2, loaderPhase: 0, loaderRunId: 0, loaderText: '', ui: {} };
+                        mapScanProgress(reloaded, { runId: 2, phase: 'dependencies', progress: 100, isCompleted: true, text: 'Completed prior run' });
+                        const afterReloadCompleted = `${reloaded.loaderRunId}:${reloaded.loaderProgress}`;
+                        mapScanProgress(reloaded, { runId: 3, phase: 'validating', progress: 0, isCompleted: false, text: 'Validating...' });
+                        const afterReloadNextRun = `${reloaded.loaderRunId}:${reloaded.loaderProgress}`;
+                        return [afterIdle, afterRun1, afterRun2, afterStale, afterReloadCompleted, afterReloadNextRun].join('|');
                     }
                     """
                 );
-                Assert.Equal("0:2|1:99|2:10:updating|2:10", sseCheck);
+                Assert.Equal("0:2|1:99|2:10:updating|2:10|2:2|3:5", sseCheck);
 
                 // 5. Rollback syncs from RestoreBackupResponse.updatedMod (clears StaleDep and updates version/status)
                 await safeRow.ClickAsync();

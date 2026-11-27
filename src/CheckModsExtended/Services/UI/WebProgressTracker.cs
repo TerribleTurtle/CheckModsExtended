@@ -21,6 +21,7 @@ public sealed class WebProgressTracker : IWebProgressTracker
     private bool _isRateLimited;
     private int? _rateLimitRetrySeconds;
     private long _runId;
+    private bool _isCompleted;
     private readonly object _lock = new object();
 
     private readonly List<Channel<ScanProgress>> _subscribers = new();
@@ -31,6 +32,7 @@ public sealed class WebProgressTracker : IWebProgressTracker
         lock (_lock)
         {
             _runId++;
+            _isCompleted = false;
             _currentPhase = phase;
             _currentText = text;
             _currentProgress = 0;
@@ -41,6 +43,15 @@ public sealed class WebProgressTracker : IWebProgressTracker
             _rateLimitRetrySeconds = null;
             BroadcastUnlocked(CreateStateSnapshot());
             return _runId;
+        }
+    }
+
+    /// <inheritdoc />
+    public void CompleteRun()
+    {
+        lock (_lock)
+        {
+            _isCompleted = true;
         }
     }
 
@@ -123,7 +134,8 @@ public sealed class WebProgressTracker : IWebProgressTracker
             _activeItem,
             _isRateLimited,
             _rateLimitRetrySeconds,
-            _runId
+            _runId,
+            _isCompleted
         );
     }
 

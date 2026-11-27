@@ -80,11 +80,22 @@ public sealed class FakeWebProgressTracker : IWebProgressTracker
     /// </summary>
     public int StartNewRunCallCount { get; private set; }
 
+    /// <summary>
+    /// Gets the number of times the active run was marked completed.
+    /// </summary>
+    public int CompleteRunCallCount { get; private set; }
+
+    /// <summary>
+    /// Gets whether the current run is marked completed.
+    /// </summary>
+    public bool IsCurrentRunCompleted { get; private set; }
+
     /// <inheritdoc />
     public long StartNewRun(string phase, string text)
     {
         CurrentRunId++;
         StartNewRunCallCount++;
+        IsCurrentRunCompleted = false;
         LastReportedPhase = phase;
         LastReportedStatus = text;
         LastReportedProgress = 0;
@@ -94,6 +105,13 @@ public sealed class FakeWebProgressTracker : IWebProgressTracker
         LastReportedIsRateLimited = false;
         LastReportedRateLimitRetrySeconds = null;
         return CurrentRunId;
+    }
+
+    /// <inheritdoc />
+    public void CompleteRun()
+    {
+        CompleteRunCallCount++;
+        IsCurrentRunCompleted = true;
     }
 
     /// <inheritdoc />

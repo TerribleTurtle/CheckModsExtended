@@ -137,78 +137,84 @@ public static class UpdateEndpoints
                 WebScanPhase.Updating,
                 dryRun ? "Planning mod updates..." : "Installing mod updates..."
             );
-
-            var results = new List<ModInstallResult>();
-            for (var i = 0; i < targetMods.Count; i++)
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var mod = targetMods[i];
-                var currentStep = i + 1;
-                var totalSteps = targetMods.Count;
-                var actionVerb = dryRun ? "Planning update for" : "Updating";
+                var results = new List<ModInstallResult>();
+                for (var i = 0; i < targetMods.Count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var mod = targetMods[i];
+                    var currentStep = i + 1;
+                    var totalSteps = targetMods.Count;
+                    var actionVerb = dryRun ? "Planning update for" : "Updating";
+
+                    progressTracker.ReportStep(
+                        phase: WebScanPhase.Updating,
+                        text: $"{actionVerb} {mod.DisplayName} ({currentStep}/{totalSteps})",
+                        current: currentStep,
+                        total: totalSteps,
+                        activeItem: mod.DisplayName,
+                        progress: (double)i / totalSteps * 100.0
+                    );
+
+                    var result = await installerService.InstallModUpdateAsync(mod, sptPath, options, cancellationToken);
+                    results.Add(result);
+
+                    if (!dryRun && result.Success)
+                    {
+                        var installedCompat =
+                            mod.Update.IsLocalSptIncompatible
+                            && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
+                            && string.Equals(
+                                result.NewVersion,
+                                mod.Update.CompatibleVersionString,
+                                StringComparison.OrdinalIgnoreCase
+                            );
+                        var updatedMod = mod with
+                        {
+                            Local = mod.Local with { LocalVersion = result.NewVersion },
+                            Update = mod.Update with
+                            {
+                                LatestVersion = installedCompat ? result.NewVersion : mod.Update.LatestVersion,
+                                CompatibleVersionString = installedCompat ? null : mod.Update.CompatibleVersionString,
+                                UpdateStatus = UpdateStatus.UpToDate,
+                                IsLocalSptIncompatible = false,
+                                IncompatibilityReason = null,
+                                UpdateDependencyChanges = null,
+                                UpdateSuppressed = false,
+                                UpdateSuppressedSource = null,
+                            },
+                        };
+                        pendingScanState.UpdateMod(updatedMod);
+                    }
+                }
+
+                if (!dryRun && results.Any(r => r.Success))
+                {
+                    await WebEndpoints.SavePendingStateToCacheAsync(
+                        pendingScanState,
+                        cacheService,
+                        cmdArgs,
+                        sptPath,
+                        cancellationToken
+                    );
+                }
 
                 progressTracker.ReportStep(
                     phase: WebScanPhase.Updating,
-                    text: $"{actionVerb} {mod.DisplayName} ({currentStep}/{totalSteps})",
-                    current: currentStep,
-                    total: totalSteps,
-                    activeItem: mod.DisplayName,
-                    progress: (double)i / totalSteps * 100.0
+                    text: dryRun ? "Update planning complete." : "Updates complete.",
+                    current: targetMods.Count,
+                    total: targetMods.Count,
+                    activeItem: null,
+                    progress: 100.0
                 );
 
-                var result = await installerService.InstallModUpdateAsync(mod, sptPath, options, cancellationToken);
-                results.Add(result);
-
-                if (!dryRun && result.Success)
-                {
-                    var installedCompat =
-                        mod.Update.IsLocalSptIncompatible
-                        && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
-                        && string.Equals(
-                            result.NewVersion,
-                            mod.Update.CompatibleVersionString,
-                            StringComparison.OrdinalIgnoreCase
-                        );
-                    var updatedMod = mod with
-                    {
-                        Local = mod.Local with { LocalVersion = result.NewVersion },
-                        Update = mod.Update with
-                        {
-                            LatestVersion = installedCompat ? result.NewVersion : mod.Update.LatestVersion,
-                            CompatibleVersionString = installedCompat ? null : mod.Update.CompatibleVersionString,
-                            UpdateStatus = UpdateStatus.UpToDate,
-                            IsLocalSptIncompatible = false,
-                            IncompatibilityReason = null,
-                            UpdateDependencyChanges = null,
-                            UpdateSuppressed = false,
-                            UpdateSuppressedSource = null,
-                        },
-                    };
-                    pendingScanState.UpdateMod(updatedMod);
-                }
+                return Results.Ok(new UpdateModsResponse(results));
             }
-
-            if (!dryRun && results.Any(r => r.Success))
+            finally
             {
-                await WebEndpoints.SavePendingStateToCacheAsync(
-                    pendingScanState,
-                    cacheService,
-                    cmdArgs,
-                    sptPath,
-                    cancellationToken
-                );
+                progressTracker.CompleteRun();
             }
-
-            progressTracker.ReportStep(
-                phase: WebScanPhase.Updating,
-                text: dryRun ? "Update planning complete." : "Updates complete.",
-                current: targetMods.Count,
-                total: targetMods.Count,
-                activeItem: null,
-                progress: 100.0
-            );
-
-            return Results.Ok(new UpdateModsResponse(results));
         }
         finally
         {

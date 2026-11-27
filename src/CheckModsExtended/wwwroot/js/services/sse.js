@@ -11,7 +11,19 @@
 export function mapScanProgress(component, data) {
     if (!component || !data) return;
 
+    const isCompleted = Boolean(data.isCompleted !== undefined ? data.isCompleted : (data.IsCompleted !== undefined ? data.IsCompleted : false));
     const rawRunId = data.runId !== undefined ? data.runId : (data.RunId !== undefined ? data.RunId : null);
+    if (isCompleted) {
+        if (rawRunId !== null && rawRunId !== undefined) {
+            const numericRunId = Number(rawRunId);
+            const currentRunId = Number(component.loaderRunId) || 0;
+            if (numericRunId > currentRunId) {
+                component.loaderRunId = numericRunId;
+            }
+        }
+        return;
+    }
+
     if (rawRunId !== null && rawRunId !== undefined) {
         const numericRunId = Number(rawRunId);
         if (numericRunId === 0) {
@@ -124,12 +136,21 @@ export function subscribeScanProgress(component) {
     eventSource.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data);
+            const isCompleted = Boolean(data?.isCompleted !== undefined ? data.isCompleted : (data?.IsCompleted !== undefined ? data.IsCompleted : false));
             const rawRunId = data?.runId !== undefined ? data.runId : (data?.RunId !== undefined ? data.RunId : null);
             if (rawRunId !== null && rawRunId !== undefined) {
                 const numericRunId = Number(rawRunId);
                 if (numericRunId === 0 || (previousRunId > 0 && numericRunId <= previousRunId)) {
                     return;
                 }
+                if (isCompleted) {
+                    if (numericRunId > (Number(component.loaderRunId) || 0)) {
+                        component.loaderRunId = numericRunId;
+                    }
+                    return;
+                }
+            } else if (isCompleted) {
+                return;
             }
             mapScanProgress(component, data);
         } catch (e) {

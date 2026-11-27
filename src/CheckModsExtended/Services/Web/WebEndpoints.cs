@@ -481,27 +481,35 @@ public static class WebEndpoints
             pluginScanCache.Clear();
             cacheManager.Clear();
             progressTracker.StartNewRun(WebScanPhase.Validating, "Validating SPT installation...");
-
-            var activeArgs = ResolveActiveArgs(cmdArgs, pendingScanState);
-            var activePathBefore = pendingScanState.ActiveSptPath;
-            var context = await orchestrator.RunPipelineAsync(activeArgs, token);
-            if (context.IsInvalidSptInstallation)
+            try
             {
-                return Results.BadRequest(new ErrorResponse("The active directory is not a valid SPT installation."));
-            }
+                var activeArgs = ResolveActiveArgs(cmdArgs, pendingScanState);
+                var activePathBefore = pendingScanState.ActiveSptPath;
+                var context = await orchestrator.RunPipelineAsync(activeArgs, token);
+                if (context.IsInvalidSptInstallation)
+                {
+                    return Results.BadRequest(
+                        new ErrorResponse("The active directory is not a valid SPT installation.")
+                    );
+                }
 
-            if (string.Equals(pendingScanState.ActiveSptPath, activePathBefore, StringComparison.Ordinal))
+                if (string.Equals(pendingScanState.ActiveSptPath, activePathBefore, StringComparison.Ordinal))
+                {
+                    pendingScanState.UpdateState(
+                        context.Mods,
+                        context.PendingConfirmations,
+                        context.SptVersion,
+                        context.MisplacedReport
+                    );
+                }
+
+                var response = ScanResponseMapper.Map(context);
+                return Results.Ok(response);
+            }
+            finally
             {
-                pendingScanState.UpdateState(
-                    context.Mods,
-                    context.PendingConfirmations,
-                    context.SptVersion,
-                    context.MisplacedReport
-                );
+                progressTracker.CompleteRun();
             }
-
-            var response = ScanResponseMapper.Map(context);
-            return Results.Ok(response);
         }
         finally
         {

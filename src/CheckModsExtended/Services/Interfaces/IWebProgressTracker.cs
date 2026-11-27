@@ -19,6 +19,11 @@ public interface IWebProgressTracker
     long StartNewRun(string phase, string text);
 
     /// <summary>
+    /// Marks the current tracked operation run as completed so newly connected subscribers do not replay it as active.
+    /// </summary>
+    void CompleteRun();
+
+    /// <summary>
     /// Reports a textual status update.
     /// </summary>
     /// <param name="text">The status message.</param>

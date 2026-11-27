@@ -187,6 +187,15 @@ public static class BackupEndpoints
                     if (sptVer == null && sptInstall != null)
                     {
                         sptVer = await sptInstall.GetAndValidateSptVersionAsync(sptPath, token);
+                        if (sptVer != null)
+                        {
+                            pendingScanState.UpdateState(
+                                pendingScanState.Mods,
+                                pendingScanState.PendingConfirmations,
+                                sptVer,
+                                pendingScanState.MisplacedReport
+                            );
+                        }
                     }
 
                     if (compatibilityService != null && sptVer != null)

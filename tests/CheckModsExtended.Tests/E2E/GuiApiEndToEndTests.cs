@@ -232,6 +232,7 @@ public sealed class GuiApiEndToEndTests
             Assert.NotNull(sseLine);
             Assert.StartsWith("data: ", sseLine);
             Assert.Contains("\"runId\":1", sseLine);
+            Assert.Contains("\"isCompleted\":true", sseLine);
             Assert.Contains("\"phase\":", sseLine);
 
             // Verify retired browse endpoint is no longer mapped

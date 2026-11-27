@@ -88,6 +88,7 @@ public sealed class UpdateEndpointsTests
             services =>
             {
                 services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
                 services.AddSingleton<IModInstallerService>(fakeInstaller);
                 services.AddSingleton<IWebProgressTracker>(progressTracker);
                 services.AddSingleton<IBrowserLauncher>(launcher);
@@ -152,6 +153,7 @@ public sealed class UpdateEndpointsTests
             services =>
             {
                 services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
                 services.AddSingleton<IModInstallerService>(fakeInstaller);
                 services.AddSingleton<IWebProgressTracker>(progressTracker);
                 services.AddSingleton<IBrowserLauncher>(launcher);
@@ -208,6 +210,7 @@ public sealed class UpdateEndpointsTests
             services =>
             {
                 services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
                 services.AddSingleton<IModInstallerService>(fakeInstaller);
                 services.AddSingleton<IWebProgressTracker>(progressTracker);
                 services.AddSingleton<IBrowserLauncher>(launcher);
@@ -263,6 +266,7 @@ public sealed class UpdateEndpointsTests
             services =>
             {
                 services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
                 services.AddSingleton<IModInstallerService>(fakeInstaller);
                 services.AddSingleton<IWebProgressTracker>(progressTracker);
                 services.AddSingleton<IBrowserLauncher>(launcher);
@@ -324,6 +328,7 @@ public sealed class UpdateEndpointsTests
             services =>
             {
                 services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
                 services.AddSingleton<IModInstallerService>(fakeInstaller);
                 services.AddSingleton<IWebProgressTracker>(progressTracker);
                 services.AddSingleton<IBrowserLauncher>(launcher);
@@ -353,6 +358,8 @@ public sealed class UpdateEndpointsTests
         Assert.Equal(2, fakeInstaller.Calls.Count);
         Assert.True(progressTracker.ReportStepCallCount >= 2);
         Assert.Equal(1, progressTracker.StartNewRunCallCount);
+        Assert.Equal(1, progressTracker.CompleteRunCallCount);
+        Assert.True(progressTracker.IsCurrentRunCompleted);
         Assert.Equal(WebScanPhase.Updating, progressTracker.LastReportedPhase);
 
         cts.Cancel();
@@ -421,6 +428,7 @@ public sealed class UpdateEndpointsTests
             services =>
             {
                 services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
                 services.AddSingleton<IModInstallerService>(fakeInstaller);
                 services.AddSingleton<IWebProgressTracker>(progressTracker);
                 services.AddSingleton<IBrowserLauncher>(launcher);
