@@ -101,14 +101,12 @@ public sealed class UpdateEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/updates/plan",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            WebJsonSerializerContext.Default.UpdateModsRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.UpdateModsResponse);
 
         Assert.NotNull(result);
         var installResult = Assert.Single(result.Results);
@@ -165,14 +163,12 @@ public sealed class UpdateEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/updates/install",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            WebJsonSerializerContext.Default.UpdateModsRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.UpdateModsResponse);
 
         Assert.NotNull(result);
         var installed = Assert.Single(result.Results);
@@ -221,14 +217,12 @@ public sealed class UpdateEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/updates/install",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            WebJsonSerializerContext.Default.UpdateModsRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.UpdateModsResponse);
 
         Assert.NotNull(result);
         var installed = Assert.Single(result.Results);
@@ -276,14 +270,12 @@ public sealed class UpdateEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/updates/install",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            WebJsonSerializerContext.Default.UpdateModsRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.UpdateModsResponse);
 
         Assert.NotNull(result);
         var installed = Assert.Single(result.Results);
@@ -337,14 +329,12 @@ public sealed class UpdateEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/updates/install",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            WebJsonSerializerContext.Default.UpdateModsRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.UpdateModsResponse);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Results.Count);
@@ -390,7 +380,7 @@ public sealed class UpdateEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/updates/plan",
             new UpdateModsRequest(),
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            WebJsonSerializerContext.Default.UpdateModsRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -433,7 +423,7 @@ public sealed class UpdateEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/updates/install",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            WebJsonSerializerContext.Default.UpdateModsRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -477,7 +467,7 @@ public sealed class UpdateEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/updates/plan",
             new UpdateModsRequest(ModIds: [101]),
-            CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            WebJsonSerializerContext.Default.UpdateModsRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -567,7 +557,7 @@ public sealed class UpdateEndpointsTests
             var response = await client.PostAsJsonAsync(
                 $"{url}/api/updates/install",
                 new UpdateModsRequest(ModIds: [101, 202]),
-                CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+                WebJsonSerializerContext.Default.UpdateModsRequest
             );
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -649,7 +639,7 @@ public sealed class UpdateEndpointsTests
             var response = await client.PostAsJsonAsync(
                 $"{url}/api/updates/install",
                 new UpdateModsRequest(ModIds: [303]),
-                CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+                WebJsonSerializerContext.Default.UpdateModsRequest
             );
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -710,7 +700,7 @@ public sealed class UpdateEndpointsTests
             var installTask = client.PostAsJsonAsync(
                 $"{url}/api/updates/install",
                 new UpdateModsRequest(ModIds: [505]),
-                CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+                WebJsonSerializerContext.Default.UpdateModsRequest
             );
 
             await installStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -719,7 +709,7 @@ public sealed class UpdateEndpointsTests
             var switchTask = client.PostAsJsonAsync(
                 $"{url}/api/system/path",
                 new SetSptPathRequest(sptPathB),
-                CheckModsExtendedJsonSerializerContext.Default.SetSptPathRequest
+                WebJsonSerializerContext.Default.SetSptPathRequest
             );
 
             // Path switch must NOT complete while install is still running

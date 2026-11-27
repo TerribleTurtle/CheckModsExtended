@@ -64,14 +64,6 @@ public sealed class Program
     private static bool _wasCancelled;
 
     /// <summary>
-    /// Exposes the global cancellation token for commands.
-    /// </summary>
-    public static CancellationToken CancellationToken
-    {
-        get { return _cts?.Token ?? CancellationToken.None; }
-    }
-
-    /// <summary>
     /// Sets up dependency injection, determines the execution mode (CLI or Web GUI),
     /// runs the application, and handles any unhandled exceptions globally.
     /// </summary>
@@ -254,7 +246,7 @@ public sealed class Program
                     args.Length > 0 && args[0].Equals("gui", StringComparison.OrdinalIgnoreCase)
                         ? args.Skip(1).ToArray()
                         : args;
-                await WebManagerHost.RunAsync(webArgs, CancellationToken);
+                await WebManagerHost.RunAsync(webArgs, _cts.Token);
             }
             else
             {
@@ -349,13 +341,13 @@ public sealed class Program
                     config.PropagateExceptions(); // Let the try-catch block handle exceptions
                 });
 
-                exitCode = await app.RunAsync(cliArgs, CancellationToken);
+                exitCode = await app.RunAsync(cliArgs, _cts.Token);
 
                 if (exitCode == ExitCodes.LaunchWebGui)
                 {
                     AnsiConsole.MarkupLine("[grey]Switching to Web GUI mode...[/]");
                     var guiArgs = cliArgs.Append("--from-cli").ToArray();
-                    await WebManagerHost.RunAsync(guiArgs, CancellationToken);
+                    await WebManagerHost.RunAsync(guiArgs, _cts.Token);
                     runGui = true;
                     exitCode = ExitCodes.Success;
                 }

@@ -90,10 +90,7 @@ public static class SystemEndpoints
         {
             try
             {
-                req = await httpRequest.ReadFromJsonAsync(
-                    CheckModsExtendedJsonSerializerContext.Default.PickFolderRequest,
-                    token
-                );
+                req = await httpRequest.ReadFromJsonAsync(WebJsonSerializerContext.Default.PickFolderRequest, token);
             }
             catch (OperationCanceledException)
             {
@@ -189,10 +186,7 @@ public static class SystemEndpoints
         {
             try
             {
-                req = await httpRequest.ReadFromJsonAsync(
-                    CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest,
-                    token
-                );
+                req = await httpRequest.ReadFromJsonAsync(WebJsonSerializerContext.Default.DiagExportRequest, token);
             }
             catch (OperationCanceledException)
             {

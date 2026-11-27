@@ -328,7 +328,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
 
         foreach (var mod in targetMods)
         {
-            var relPaths = ModBackupService.CollectModRelativePaths(mod, sptPath, _fileSystem);
+            var relPaths = _backupService.CollectModRelativePaths(mod, sptPath);
             if (relPaths.Count == 0 && !string.IsNullOrWhiteSpace(mod.Local?.FilePath))
             {
                 relPaths = [Path.GetRelativePath(sptPath, mod.Local.FilePath)];
@@ -429,8 +429,8 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
             return candidateMods;
         }
 
-        var byGuid = new Dictionary<string, Services.Web.ModDto>(StringComparer.OrdinalIgnoreCase);
-        var byName = new Dictionary<string, Services.Web.ModDto>(StringComparer.OrdinalIgnoreCase);
+        var byGuid = new Dictionary<string, ModDto>(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, ModDto>(StringComparer.OrdinalIgnoreCase);
         foreach (var dto in cachedMods)
         {
             if (dto.Id is not > 0)
@@ -458,7 +458,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
                 continue;
             }
 
-            Services.Web.ModDto? match = null;
+            ModDto? match = null;
             if (!string.IsNullOrWhiteSpace(mod.Local.Guid))
             {
                 byGuid.TryGetValue(mod.Local.Guid, out match);

@@ -28,10 +28,12 @@ public sealed class ModInstallerService(
     IProcessRunner processRunner,
     IOptions<AppPaths> appPaths,
     ILogger<ModInstallerService>? logger = null,
-    IPluginScanCache? pluginScanCache = null
+    IPluginScanCache? pluginScanCache = null,
+    IFileSystem? fileSystem = null
 ) : IModInstallerService
 {
     private readonly ILogger<ModInstallerService> _logger = logger ?? NullLogger<ModInstallerService>.Instance;
+    private readonly IFileSystem _fileSystem = fileSystem ?? new FileSystem();
 
     /// <inheritdoc />
     public async Task<ModInstallResult> InstallModUpdateAsync(
@@ -65,8 +67,8 @@ public sealed class ModInstallerService(
         var downloadDir = Path.Combine(workDir, "download");
         var extractDir = Path.Combine(workDir, "extract");
 
-        Directory.CreateDirectory(downloadDir);
-        Directory.CreateDirectory(extractDir);
+        _fileSystem.CreateDirectory(downloadDir);
+        _fileSystem.CreateDirectory(extractDir);
 
         ModBackupEntry? backupEntry = null;
         string? backupPath = null;
@@ -264,10 +266,10 @@ public sealed class ModInstallerService(
                 var parentDir = Path.GetDirectoryName(destFile);
                 if (!string.IsNullOrEmpty(parentDir))
                 {
-                    Directory.CreateDirectory(parentDir);
+                    _fileSystem.CreateDirectory(parentDir);
                 }
 
-                if (action.IsConfigFile && File.Exists(destFile))
+                if (action.IsConfigFile && _fileSystem.FileExists(destFile))
                 {
                     if (AreFilesByteIdentical(sourceFile, destFile))
                     {
@@ -446,9 +448,9 @@ public sealed class ModInstallerService(
         {
             try
             {
-                if (Directory.Exists(workDir))
+                if (_fileSystem.DirectoryExists(workDir))
                 {
-                    Directory.Delete(workDir, true);
+                    _fileSystem.DeleteDirectory(workDir, true);
                 }
             }
             catch (Exception cleanupEx)
@@ -600,12 +602,12 @@ public sealed class ModInstallerService(
 
         foreach (var candidate in candidates)
         {
-            if (Directory.Exists(destinationDirectory))
+            if (_fileSystem.DirectoryExists(destinationDirectory))
             {
-                Directory.Delete(destinationDirectory, true);
+                _fileSystem.DeleteDirectory(destinationDirectory, true);
             }
 
-            Directory.CreateDirectory(destinationDirectory);
+            _fileSystem.CreateDirectory(destinationDirectory);
 
             var startInfo = new ProcessStartInfo
             {
@@ -700,7 +702,7 @@ public sealed class ModInstallerService(
             return (false, (lastError ?? "Could not start archive extraction process (tar/bsdtar/7z).") + hint);
         }
 
-        var files = Directory.GetFiles(destinationDirectory, "*", SearchOption.AllDirectories);
+        var files = _fileSystem.GetFiles(destinationDirectory, "*", SearchOption.AllDirectories);
         foreach (var file in files)
         {
             var full = Path.GetFullPath(file);
@@ -748,7 +750,7 @@ public sealed class ModInstallerService(
 
         foreach (var action in plan.Actions)
         {
-            if (action.IsConfigFile && File.Exists(action.TargetAbsolutePath))
+            if (action.IsConfigFile && _fileSystem.FileExists(action.TargetAbsolutePath))
             {
                 var sourceFile = Path.Combine(extractDir, action.SourceRelativePath);
                 if (AreFilesByteIdentical(sourceFile, action.TargetAbsolutePath))
@@ -768,15 +770,15 @@ public sealed class ModInstallerService(
         return notices;
     }
 
-    internal static IReadOnlyList<string> CollectRelativePathsToBackup(Mod mod, ModUpdatePlan plan, string sptPath)
+    internal IReadOnlyList<string> CollectRelativePathsToBackup(Mod mod, ModUpdatePlan plan, string sptPath)
     {
         var relativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var dir in plan.TargetDirectoriesToClean)
         {
-            if (Directory.Exists(dir))
+            if (_fileSystem.DirectoryExists(dir))
             {
-                var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
+                var files = _fileSystem.GetFiles(dir, "*", SearchOption.AllDirectories);
                 foreach (var file in files)
                 {
                     relativePaths.Add(Path.GetRelativePath(sptPath, file));
@@ -784,123 +786,20 @@ public sealed class ModInstallerService(
             }
         }
 
-        AddPathToBackup(sptPath, mod.Local.FilePath, relativePaths);
-        AddPathToBackup(sptPath, mod.Local.PairedComponentPath, relativePaths);
-
-        foreach (var path in ModBackupService.CollectModRelativePaths(mod, sptPath))
+        foreach (var path in backupService.CollectModRelativePaths(mod, sptPath))
         {
             relativePaths.Add(path);
         }
 
         foreach (var action in plan.Actions)
         {
-            if (File.Exists(action.TargetAbsolutePath))
+            if (_fileSystem.FileExists(action.TargetAbsolutePath))
             {
                 relativePaths.Add(Path.GetRelativePath(sptPath, action.TargetAbsolutePath));
             }
         }
 
         return relativePaths.ToList();
-    }
-
-    private static void AddPathToBackup(string sptPath, string? rawPath, HashSet<string> relativePaths)
-    {
-        if (string.IsNullOrWhiteSpace(rawPath) || string.Equals(rawPath, "paired", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        var normalizedRawPath = rawPath
-            .Replace('\\', Path.DirectorySeparatorChar)
-            .Replace('/', Path.DirectorySeparatorChar);
-
-        var fullPath = Path.IsPathRooted(normalizedRawPath)
-            ? Path.GetFullPath(normalizedRawPath)
-            : Path.GetFullPath(Path.Combine(sptPath, normalizedRawPath));
-
-        if (File.Exists(fullPath))
-        {
-            relativePaths.Add(Path.GetRelativePath(sptPath, fullPath));
-
-            var serverModsRoot =
-                Path.GetFullPath(Path.Combine(sptPath, "user", "mods"))
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-
-            var sptServerModsRoot =
-                Path.GetFullPath(Path.Combine(sptPath, "SPT", "user", "mods"))
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-
-            var runtimeModsRoot =
-                Path.GetFullPath(Path.Combine(sptPath, "SPT_Runtime", "user", "mods"))
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-
-            if (fullPath.StartsWith(serverModsRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                var rel = fullPath.Substring(serverModsRoot.Length);
-                var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
-                {
-                    var modDir = Path.Combine(sptPath, "user", "mods", segments[0]);
-                    if (Directory.Exists(modDir))
-                    {
-                        foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories))
-                        {
-                            relativePaths.Add(Path.GetRelativePath(sptPath, file));
-                        }
-                    }
-                }
-            }
-            else if (fullPath.StartsWith(sptServerModsRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                var rel = fullPath.Substring(sptServerModsRoot.Length);
-                var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
-                {
-                    var modDir = Path.Combine(sptPath, "SPT", "user", "mods", segments[0]);
-                    if (Directory.Exists(modDir))
-                    {
-                        foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories))
-                        {
-                            relativePaths.Add(Path.GetRelativePath(sptPath, file));
-                        }
-                    }
-                }
-            }
-            else if (fullPath.StartsWith(runtimeModsRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                var rel = fullPath.Substring(runtimeModsRoot.Length);
-                var segments = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
-                {
-                    var modDir = Path.Combine(sptPath, "SPT_Runtime", "user", "mods", segments[0]);
-                    if (Directory.Exists(modDir))
-                    {
-                        foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories))
-                        {
-                            relativePaths.Add(Path.GetRelativePath(sptPath, file));
-                        }
-                    }
-                }
-            }
-            else if (Path.GetFileName(fullPath).Equals("package.json", StringComparison.OrdinalIgnoreCase))
-            {
-                var dir = Path.GetDirectoryName(fullPath);
-                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-                {
-                    foreach (var file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
-                    {
-                        relativePaths.Add(Path.GetRelativePath(sptPath, file));
-                    }
-                }
-            }
-        }
-        else if (Directory.Exists(fullPath))
-        {
-            foreach (var file in Directory.GetFiles(fullPath, "*", SearchOption.AllDirectories))
-            {
-                relativePaths.Add(Path.GetRelativePath(sptPath, file));
-            }
-        }
     }
 
     private void CleanStaleLooseComponentFiles(Mod mod, ModUpdatePlan plan, string sptPath)
@@ -931,7 +830,7 @@ public sealed class ModInstallerService(
                 ? Path.GetFullPath(normalizedRawPath)
                 : Path.GetFullPath(Path.Combine(sptPath, normalizedRawPath));
 
-            if (!File.Exists(fullPath) || plannedTargets.Contains(fullPath))
+            if (!_fileSystem.FileExists(fullPath) || plannedTargets.Contains(fullPath))
             {
                 continue;
             }
@@ -941,7 +840,7 @@ public sealed class ModInstallerService(
             {
                 try
                 {
-                    File.Delete(fullPath);
+                    _fileSystem.DeleteFile(fullPath);
                 }
                 catch (OperationCanceledException)
                 {
@@ -957,18 +856,18 @@ public sealed class ModInstallerService(
 
     private void CleanDirectoryPreservingConfigs(string dir)
     {
-        if (!Directory.Exists(dir))
+        if (!_fileSystem.DirectoryExists(dir))
         {
             return;
         }
 
-        foreach (var file in Directory.GetFiles(dir))
+        foreach (var file in _fileSystem.GetFiles(dir, "*", SearchOption.TopDirectoryOnly))
         {
             if (!ArchiveLayoutAnalyzer.IsConfigFile(file))
             {
                 try
                 {
-                    File.Delete(file);
+                    _fileSystem.DeleteFile(file);
                 }
                 catch (OperationCanceledException)
                 {
@@ -981,14 +880,18 @@ public sealed class ModInstallerService(
             }
         }
 
-        foreach (var subDir in Directory.GetDirectories(dir))
+        foreach (var subDir in _fileSystem.GetDirectories(dir))
         {
             CleanDirectoryPreservingConfigs(subDir);
-            if (Directory.Exists(subDir) && Directory.GetFileSystemEntries(subDir).Length == 0)
+            if (
+                _fileSystem.DirectoryExists(subDir)
+                && _fileSystem.GetFiles(subDir, "*", SearchOption.TopDirectoryOnly).Length == 0
+                && _fileSystem.GetDirectories(subDir).Length == 0
+            )
             {
                 try
                 {
-                    Directory.Delete(subDir);
+                    _fileSystem.DeleteDirectory(subDir, recursive: false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -1002,18 +905,15 @@ public sealed class ModInstallerService(
         }
     }
 
-    private static bool AreFilesByteIdentical(string path1, string path2)
+    private bool AreFilesByteIdentical(string path1, string path2)
     {
-        var info1 = new FileInfo(path1);
-        var info2 = new FileInfo(path2);
-
-        if (info1.Length != info2.Length)
+        if (_fileSystem.GetFileLength(path1) != _fileSystem.GetFileLength(path2))
         {
             return false;
         }
 
-        using var s1 = new FileStream(path1, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var s2 = new FileStream(path2, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var s1 = _fileSystem.OpenRead(path1);
+        using var s2 = _fileSystem.OpenRead(path2);
 
         var buf1 = new byte[8192];
         var buf2 = new byte[8192];

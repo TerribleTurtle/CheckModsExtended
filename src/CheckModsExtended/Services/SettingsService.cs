@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using CheckModsExtended.Services.Web;
 using CheckModsExtended.Utils;
 using OneOf;
 
@@ -45,12 +44,6 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         return await fileSystem.ReadAllTextAsync(path, token);
     }
 
-    private static readonly JsonSerializerOptions s_deserializeOptions = new JsonSerializerOptions
-    {
-        PropertyNameCaseInsensitive = true,
-        TypeInfoResolver = CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default,
-    };
-
     private static readonly JsonSerializerOptions s_serializeOptions = new JsonSerializerOptions
     {
         WriteIndented = true,
@@ -58,7 +51,7 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
     };
 
     /// <inheritdoc />
-    public async Task<OneOf<MessageResponse, ApiError>> UpdateSettingsAsync(
+    public async Task<OneOf<string, ApiError>> UpdateSettingsAsync(
         string jsonPayload,
         CancellationToken token = default
     )
@@ -114,19 +107,14 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         return null;
     }
 
-    private async Task<OneOf<MessageResponse, ApiError>> WriteSettingsUnlockedAsync(
-        string jsonPayload,
-        CancellationToken token
-    )
+    private async Task<OneOf<string, ApiError>> WriteSettingsUnlockedAsync(string jsonPayload, CancellationToken token)
     {
         var tempPath = "appsettings.json.tmp";
         try
         {
             await fileSystem.WriteAllTextAsync(tempPath, jsonPayload, token);
             fileSystem.MoveFile(tempPath, "appsettings.json", overwrite: true);
-            return new MessageResponse(
-                "Settings saved successfully. A restart may be required for some settings to take effect."
-            );
+            return "Settings saved successfully. A restart may be required for some settings to take effect.";
         }
         finally
         {
@@ -238,7 +226,7 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
     }
 
     /// <inheritdoc />
-    public async Task<OneOf<MessageResponse, ApiError>> UpdateIgnoredUpdateOptionsAsync(
+    public async Task<OneOf<string, ApiError>> UpdateIgnoredUpdateOptionsAsync(
         System.Action<CheckModsExtended.Configuration.IgnoredUpdateOptions> updateAction,
         CancellationToken token = default
     )
@@ -248,8 +236,8 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         {
             var settingsJson = await GetSettingsUnlockedAsync(token);
 
-            // Parse the current settings dynamically
-            var nodeOptions = new System.Text.Json.Nodes.JsonNodeOptions { PropertyNameCaseInsensitive = true };
+            // Parse the current settings dynamically with case-sensitive property keys so
+            // legacy files containing both camelCase and PascalCase keys parse without key collisions.
             var docOptions = new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
@@ -261,7 +249,7 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
             {
                 if (!string.IsNullOrWhiteSpace(settingsJson))
                 {
-                    var parsedNode = System.Text.Json.Nodes.JsonNode.Parse(settingsJson, nodeOptions, docOptions);
+                    var parsedNode = System.Text.Json.Nodes.JsonNode.Parse(settingsJson, null, docOptions);
                     if (parsedNode is System.Text.Json.Nodes.JsonObject parsedObj)
                     {
                         jsonObject = parsedObj;
@@ -273,29 +261,32 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                 // If the file is completely malformed, start fresh
                 jsonObject = new System.Text.Json.Nodes.JsonObject();
             }
-            var jsonNode = jsonObject;
 
-            // Extract or create the IgnoredUpdateOptions block
-            CheckModsExtended.Configuration.IgnoredUpdateOptions options = new();
-            if (jsonNode.TryGetPropertyValue("IgnoredUpdateOptions", out var optionsNode) && optionsNode is not null)
+            // Extract or create the IgnoredUpdateOptions block, preferring canonical PascalCase over legacy camelCase
+            var options = new CheckModsExtended.Configuration.IgnoredUpdateOptions();
+            if (
+                TryGetCanonicalOrLegacyProperty(jsonObject, "IgnoredUpdateOptions", out var optionsNode)
+                && optionsNode is System.Text.Json.Nodes.JsonObject optionsObj
+            )
             {
-                options =
-                    JsonSerializer.Deserialize<CheckModsExtended.Configuration.IgnoredUpdateOptions>(
-                        optionsNode.ToJsonString(),
-                        s_deserializeOptions
-                    ) ?? new();
+                options = ReadIgnoredUpdateOptions(optionsObj);
             }
 
             // Apply the requested updates
             updateAction(options);
 
-            // Save back into the JSON node
-            jsonNode["IgnoredUpdateOptions"] = System.Text.Json.Nodes.JsonNode.Parse(
-                JsonSerializer.Serialize(options, s_serializeOptions)
-            );
+            // Purge any case-variant IgnoredUpdateOptions keys and write canonical PascalCase properties
+            RemovePropertiesIgnoreCase(jsonObject, "IgnoredUpdateOptions");
+            jsonObject["IgnoredUpdateOptions"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["FilePath"] = options.FilePath,
+                ["UseCommunityList"] = options.UseCommunityList,
+                ["RemoteUrl"] = options.RemoteUrl,
+                ["RemoteTimeoutSeconds"] = options.RemoteTimeoutSeconds,
+            };
 
             // Validate and write the updated document atomically inside the lock
-            var newSettingsJson = jsonNode.ToJsonString(s_serializeOptions);
+            var newSettingsJson = jsonObject.ToJsonString(s_serializeOptions);
             var validationError = ValidateSettingsPayload(newSettingsJson);
             if (validationError is not null)
             {
@@ -307,6 +298,98 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
         finally
         {
             _settingsLock.Release();
+        }
+    }
+
+    private static CheckModsExtended.Configuration.IgnoredUpdateOptions ReadIgnoredUpdateOptions(
+        System.Text.Json.Nodes.JsonObject optionsObj
+    )
+    {
+        var options = new CheckModsExtended.Configuration.IgnoredUpdateOptions();
+
+        if (
+            TryGetCanonicalOrLegacyProperty(optionsObj, "FilePath", out var filePathNode)
+            && filePathNode?.GetValueKind() == JsonValueKind.String
+            && filePathNode.GetValue<string>() is { } filePath
+        )
+        {
+            options.FilePath = filePath;
+        }
+
+        if (TryGetCanonicalOrLegacyProperty(optionsObj, "UseCommunityList", out var useCommunityNode))
+        {
+            if (useCommunityNode is null || useCommunityNode.GetValueKind() == JsonValueKind.Null)
+            {
+                options.UseCommunityList = null;
+            }
+            else if (useCommunityNode.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+            {
+                options.UseCommunityList = useCommunityNode.GetValue<bool>();
+            }
+        }
+
+        if (TryGetCanonicalOrLegacyProperty(optionsObj, "RemoteUrl", out var remoteUrlNode))
+        {
+            if (remoteUrlNode is null || remoteUrlNode.GetValueKind() == JsonValueKind.Null)
+            {
+                options.RemoteUrl = null;
+            }
+            else if (remoteUrlNode.GetValueKind() == JsonValueKind.String)
+            {
+                options.RemoteUrl = remoteUrlNode.GetValue<string>();
+            }
+        }
+
+        if (
+            TryGetCanonicalOrLegacyProperty(optionsObj, "RemoteTimeoutSeconds", out var timeoutNode)
+            && timeoutNode?.GetValueKind() == JsonValueKind.Number
+            && timeoutNode.AsValue().TryGetValue<int>(out var timeoutSeconds)
+        )
+        {
+            options.RemoteTimeoutSeconds = timeoutSeconds;
+        }
+
+        return options;
+    }
+
+    private static bool TryGetCanonicalOrLegacyProperty(
+        System.Text.Json.Nodes.JsonObject obj,
+        string pascalName,
+        out System.Text.Json.Nodes.JsonNode? value
+    )
+    {
+        if (obj.TryGetPropertyValue(pascalName, out value))
+        {
+            return true;
+        }
+
+        foreach (var kvp in obj)
+        {
+            if (string.Equals(kvp.Key, pascalName, StringComparison.OrdinalIgnoreCase))
+            {
+                value = kvp.Value;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static void RemovePropertiesIgnoreCase(System.Text.Json.Nodes.JsonObject obj, string propertyName)
+    {
+        var keysToRemove = new System.Collections.Generic.List<string>();
+        foreach (var kvp in obj)
+        {
+            if (string.Equals(kvp.Key, propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                keysToRemove.Add(kvp.Key);
+            }
+        }
+
+        foreach (var key in keysToRemove)
+        {
+            obj.Remove(key);
         }
     }
 }

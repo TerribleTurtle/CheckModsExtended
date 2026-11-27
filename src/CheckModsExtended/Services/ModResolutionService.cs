@@ -112,7 +112,7 @@ public sealed class ModResolutionService(IModLookupStrategy modLookupStrategy) :
 
         var lookupResult = await modLookupStrategy.LookupModAsync(mod, sptVersion, null, cancellationToken);
 
-        if (lookupResult is null)
+        if (lookupResult is null || lookupResult.Value.ConfidenceScore < MatchingConstants.NameSearchFuzzyThreshold)
         {
             return mod;
         }
@@ -154,7 +154,7 @@ public sealed class ModResolutionService(IModLookupStrategy modLookupStrategy) :
             cancellationToken
         );
 
-        if (lookupResult is null)
+        if (lookupResult is null || lookupResult.Value.ConfidenceScore < MatchingConstants.NameSearchFuzzyThreshold)
         {
             return (pair, []);
         }
@@ -177,11 +177,25 @@ public sealed class ModResolutionService(IModLookupStrategy modLookupStrategy) :
             finalUpdatedMods.Add(finalUpdatedClientMod);
         }
 
+        var resolvedSelectedMod = pair.SelectedMod.Local.IsServerMod
+            ? (finalUpdatedServerMod ?? pair.SelectedMod.WithApiMatch(match))
+            : (finalUpdatedClientMod ?? pair.SelectedMod.WithApiMatch(match));
+
+        resolvedSelectedMod = resolvedSelectedMod with
+        {
+            Local = resolvedSelectedMod.Local with
+            {
+                AlternateGuids = pair.SelectedMod.Local.AlternateGuids,
+                PairedComponentPath =
+                    pair.SelectedMod.Local.PairedComponentPath ?? resolvedSelectedMod.Local.PairedComponentPath,
+            },
+        };
+
         var finalUpdatedPair = new ModPair
         {
             ServerMod = finalUpdatedServerMod,
             ClientMod = finalUpdatedClientMod,
-            SelectedMod = pair.SelectedMod == pair.ServerMod ? finalUpdatedServerMod! : finalUpdatedClientMod!,
+            SelectedMod = resolvedSelectedMod,
             Notes = pair.Notes,
         };
 

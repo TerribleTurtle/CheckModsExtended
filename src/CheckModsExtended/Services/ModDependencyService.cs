@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -82,7 +83,7 @@ public sealed class ModDependencyService(IModUpdateClient forgeApiService, ILogg
             .Where(m =>
                 m.IsMatched
                 && m.Api.ApiModId.HasValue
-                && m.IsEligibleForInstall()
+                && m.HasUpdateCandidate()
                 && !string.IsNullOrWhiteSpace(m.Update.CompatibleVersionString ?? m.Update.LatestVersion)
             )
             .GroupBy(m => m.Api.ApiModId!.Value)

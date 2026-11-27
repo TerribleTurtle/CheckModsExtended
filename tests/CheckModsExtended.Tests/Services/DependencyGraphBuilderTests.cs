@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using Xunit;
 
 namespace CheckModsExtended.Tests.Services;

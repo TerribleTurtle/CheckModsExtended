@@ -60,20 +60,6 @@ public readonly record struct CorruptArchive(string Path, string Reason);
 public readonly record struct AmbiguousArchiveLayout(string ModName, string Reason);
 
 /// <summary>
-/// Represents a failure during verification of an installed mod's version or structure.
-/// </summary>
-/// <param name="ModName">The name of the mod that failed verification.</param>
-/// <param name="ExpectedVersion">The version expected to be installed.</param>
-/// <param name="ActualVersion">The actual version detected after extraction, if any.</param>
-/// <param name="Reason">A description of the verification failure.</param>
-public readonly record struct InstallVerificationFailed(
-    string ModName,
-    string ExpectedVersion,
-    string? ActualVersion,
-    string Reason
-);
-
-/// <summary>
 /// Represents an error encountered while creating, reading, or restoring a mod backup.
 /// </summary>
 /// <param name="ModName">The name of the mod involved in the backup or restore operation.</param>

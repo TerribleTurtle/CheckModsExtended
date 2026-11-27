@@ -76,4 +76,12 @@ public interface IModBackupService
         string sptPath,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Collects relative paths under the SPT installation directory for all files belonging to the specified mod.
+    /// </summary>
+    /// <param name="mod">The mod whose files to collect.</param>
+    /// <param name="sptPath">The SPT installation directory path.</param>
+    /// <returns>A read-only collection of relative paths under <paramref name="sptPath"/>.</returns>
+    IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath);
 }

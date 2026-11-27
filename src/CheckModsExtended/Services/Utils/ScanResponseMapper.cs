@@ -1,15 +1,19 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
 
-namespace CheckModsExtended.Services.Web;
+namespace CheckModsExtended.Services.Utils;
 
 /// <summary>
-/// Maps the update workflow context to the web API scan response DTO.
+/// Maps the update workflow context to scan snapshot DTOs and back to domain models.
 /// </summary>
 public static class ScanResponseMapper
 {
+    /// <summary>
+    /// Maps an <see cref="UpdateWorkflowContext"/> to a <see cref="ScanResponse"/> snapshot.
+    /// </summary>
     public static ScanResponse Map(UpdateWorkflowContext context)
     {
         var response = context.Mods.Select(m => m.ToDto(context.PendingConfirmations)).ToList();
@@ -100,15 +104,18 @@ public static class ScanResponseMapper
         return new MisplacedModReport(wrongFolder, crossInstalled);
     }
 
+    /// <summary>
+    /// Maps a <see cref="MisplacedMod"/> domain object to its DTO representation.
+    /// </summary>
     public static MisplacedModDto ToDto(this MisplacedMod m)
     {
         return new MisplacedModDto(Name: m.Name, Version: m.Version, FilePath: m.FilePath, IsServerMod: m.IsServerMod);
     }
 
-    public static ModDto ToDto(
-        this Mod m,
-        System.Collections.Generic.IReadOnlyList<PendingConfirmation>? pendingConfirmations = null
-    )
+    /// <summary>
+    /// Maps a <see cref="Mod"/> domain object to a <see cref="ModDto"/>.
+    /// </summary>
+    public static ModDto ToDto(this Mod m, IReadOnlyList<PendingConfirmation>? pendingConfirmations = null)
     {
         var confirmation = pendingConfirmations?.FirstOrDefault(c =>
             (
@@ -187,6 +194,9 @@ public static class ScanResponseMapper
         );
     }
 
+    /// <summary>
+    /// Reconstructs a <see cref="Mod"/> domain object from its cached <see cref="ModDto"/>.
+    /// </summary>
     public static Mod ToDomain(this ModDto dto)
     {
         return new Mod
@@ -221,7 +231,7 @@ public static class ScanResponseMapper
             {
                 ApiModId = dto.Id,
                 ApiName = dto.Name,
-                ApiAuthor = new CheckModsExtended.Models.ModAuthor(0, dto.Author, null),
+                ApiAuthor = new ModAuthor(0, dto.Author, null),
                 ApiUrl = dto.ModUrl,
                 ApiSourceCodeUrl = dto.SourceCodeUrl,
             },
@@ -239,10 +249,7 @@ public static class ScanResponseMapper
                 IsLocalSptIncompatible =
                     status == UpdateStatus.Incompatible || !string.IsNullOrWhiteSpace(dto.IncompatibilityReason),
                 UpdateSuppressed = dto.IsIgnored,
-                UpdateSuppressedSource = Enum.TryParse<CheckModsExtended.Models.IgnoreSource>(
-                    dto.IgnoreSource,
-                    out var igSource
-                )
+                UpdateSuppressedSource = Enum.TryParse<IgnoreSource>(dto.IgnoreSource, out var igSource)
                     ? igSource
                     : null,
                 UpdateDependencyChanges =
@@ -283,6 +290,9 @@ public static class ScanResponseMapper
         };
     }
 
+    /// <summary>
+    /// Reconstructs a <see cref="PendingConfirmation"/> from a cached <see cref="ModDto"/> when confirmation is pending.
+    /// </summary>
     public static PendingConfirmation? ToPendingConfirmation(this ModDto dto, Mod? domainMod = null)
     {
         if (!dto.NeedsConfirmation || dto.CandidateApiModId is not > 0)

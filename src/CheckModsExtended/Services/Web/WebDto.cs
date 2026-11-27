@@ -27,85 +27,6 @@ public sealed record StatusResponse(
 public sealed record LocalScanResponse(List<ModDto> Mods, MisplacedModReportDto? MisplacedMods = null);
 
 /// <summary>
-/// Response returned from the scan API endpoint.
-/// </summary>
-public sealed record ScanResponse(
-    List<ModDto> Mods,
-    MisplacedModReportDto? MisplacedMods,
-    string? SptVersion,
-    int PendingConfirmationCount = 0
-);
-
-/// <summary>
-/// Represents a required or removed dependency for a mod update.
-/// </summary>
-public sealed record DependencyChangeDto(
-    int ModId,
-    string Slug,
-    string Name,
-    string RecommendedVersion,
-    string? InstalledVersion,
-    string InstallState,
-    bool Conflict,
-    string? DownloadLink
-);
-
-/// <summary>
-/// Represents a mod that is blocking an update.
-/// </summary>
-public sealed record BlockingModDto(int ModId, string Name, string Constraint);
-
-/// <summary>
-/// Data transfer object representing a mod and its update status.
-/// </summary>
-public sealed record ModDto(
-    int? Id,
-    string Name,
-    string LocalName,
-    string Author,
-    string LocalVersion,
-    string LatestVersion,
-    string Status,
-    bool IsServerMod,
-    string? ModUrl,
-    string? DownloadUrl,
-    string? IncompatibilityReason = null,
-    string? CompatibleVersion = null,
-    string? BlockReason = null,
-    List<BlockingModDto>? BlockingMods = null,
-    List<DependencyChangeDto>? AddedDependencies = null,
-    List<DependencyChangeDto>? RemovedDependencies = null,
-    string? SourceCodeUrl = null,
-    string? LocalSptVersion = null,
-    bool HasWarnings = false,
-    bool IsDuplicate = false,
-    IReadOnlyList<string>? LoadWarnings = null,
-    bool IsIgnored = false,
-    bool IsPaired = false,
-    string? LocalDirectory = null,
-    string? IgnoreSource = null,
-    bool NeedsConfirmation = false,
-    int? ConfidenceScore = null,
-    int? CandidateApiModId = null,
-    string? CandidateApiName = null,
-    string? CandidateApiAuthor = null,
-    string? CandidateApiSlug = null,
-    string? LocalGuid = null,
-    string? FilePath = null,
-    string? PairedComponentPath = null,
-    IReadOnlyList<string>? AlternateGuids = null
-);
-
-public sealed record MisplacedModDto(string Name, string Version, string FilePath, bool IsServerMod);
-
-public sealed record CrossInstalledDirectoryDto(string Directory, IReadOnlyList<MisplacedModDto> Mods, bool Ambiguous);
-
-public sealed record MisplacedModReportDto(
-    IReadOnlyList<MisplacedModDto> WrongFolder,
-    IReadOnlyList<CrossInstalledDirectoryDto> CrossInstalled
-);
-
-/// <summary>
 /// Request payload for ignoring a mod update.
 /// </summary>
 public sealed record IgnoreRequest(
@@ -255,30 +176,6 @@ public sealed record DiagExportRequest(string? OutputDirectory = null);
 /// <param name="ArchivePath">The path to the exported diagnostic zip archive.</param>
 /// <param name="Message">Status message describing the exported archive.</param>
 public sealed record DiagExportResponse(string ArchivePath, string Message);
-
-/// <summary>
-/// Represents a single subdirectory entry returned when browsing local folders.
-/// </summary>
-/// <param name="Name">The folder display name.</param>
-/// <param name="Path">The full absolute path to the folder.</param>
-/// <param name="IsSptRoot">Whether this folder appears to contain an SPT installation.</param>
-public sealed record DirectoryEntryDto(string Name, string Path, bool IsSptRoot);
-
-/// <summary>
-/// Response returned from the directory browsing API endpoint.
-/// </summary>
-/// <param name="CurrentPath">The normalized absolute path currently being browsed.</param>
-/// <param name="ParentPath">The parent directory path, or null if at the filesystem root.</param>
-/// <param name="IsCurrentSptRoot">Whether the current directory appears to contain an SPT installation.</param>
-/// <param name="Drives">Available local drive roots on the host system.</param>
-/// <param name="Directories">Immediate subdirectories within the current directory.</param>
-public sealed record DirectoryBrowseResponse(
-    string CurrentPath,
-    string? ParentPath,
-    bool IsCurrentSptRoot,
-    IReadOnlyList<string> Drives,
-    IReadOnlyList<DirectoryEntryDto> Directories
-);
 
 /// <summary>
 /// Request payload for opening the native OS folder picker dialog.

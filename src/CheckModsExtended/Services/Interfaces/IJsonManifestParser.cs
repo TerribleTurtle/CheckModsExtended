@@ -1,9 +1,8 @@
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Models;
 
 namespace CheckModsExtended.Services.Interfaces;
-
-public record ServerModManifestInfo(string? Name, string? Author, string? Version, string? SptVersion, string? Url);
 
 public interface IJsonManifestParser
 {

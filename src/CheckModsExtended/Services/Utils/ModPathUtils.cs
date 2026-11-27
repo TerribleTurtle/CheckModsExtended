@@ -9,6 +9,136 @@ namespace CheckModsExtended.Services.Utils;
 public static class ModPathUtils
 {
     /// <summary>
+    /// Core SPT server executable and DLL names checked when validating an SPT installation directory.
+    /// </summary>
+    public static readonly IReadOnlyList<string> SptServerExecutables =
+    [
+        "SPT.Server.exe",
+        "SPTarkov.Server.Core.dll",
+        "SPT.Server.Linux",
+        "SPT.Server",
+        "Aki.Server.exe",
+        "Aki.Server",
+    ];
+
+    /// <summary>
+    /// Nested SPT server subfolder names used in split SPT 4.x installations.
+    /// </summary>
+    public static readonly IReadOnlyList<string> SptServerSubfolderNames = ["SPT", "SPT_Runtime"];
+
+    /// <summary>
+    /// Determines whether the specified directory name represents an SPT server subfolder (e.g. <c>SPT</c> or <c>SPT_Runtime</c>).
+    /// </summary>
+    public static bool IsSptServerSubfolderName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        foreach (var candidate in SptServerSubfolderNames)
+        {
+            if (name.Equals(candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns the full path to the first recognized SPT server executable or core DLL present in <paramref name="directory"/>,
+    /// or <c>null</c> when none is found.
+    /// </summary>
+    public static string? FindFirstSptServerExecutable(string directory, IFileSystem fileSystem)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return null;
+        }
+
+        foreach (var exe in SptServerExecutables)
+        {
+            var candidate = Path.Combine(directory, exe);
+            if (fileSystem.FileExists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="directory"/> contains any recognized SPT server executable or core DLL.
+    /// </summary>
+    public static bool ContainsSptServerExecutable(string directory, IFileSystem fileSystem)
+    {
+        return FindFirstSptServerExecutable(directory, fileSystem) is not null;
+    }
+
+    /// <summary>
+    /// Resolves the client game root directory for standard and split SPT installations.
+    /// Returns the parent directory when <paramref name="sptPath"/> is a nested server subfolder (or lacks a local <c>BepInEx</c>)
+    /// and its parent contains <c>BepInEx</c> or <c>EscapeFromTarkov.exe</c>; otherwise returns the trimmed <paramref name="sptPath"/>.
+    /// </summary>
+    public static string ResolveClientRoot(string sptPath, IFileSystem fileSystem)
+    {
+        var trimmed = TrimTrailingSeparators(sptPath);
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return trimmed;
+        }
+
+        var folderName = Path.GetFileName(trimmed);
+        if (IsSptServerSubfolderName(folderName) || !fileSystem.DirectoryExists(Path.Combine(trimmed, "BepInEx")))
+        {
+            var parentDir = Path.GetDirectoryName(trimmed);
+            if (
+                !string.IsNullOrEmpty(parentDir)
+                && (
+                    fileSystem.DirectoryExists(Path.Combine(parentDir, "BepInEx"))
+                    || fileSystem.FileExists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
+                )
+            )
+            {
+                return parentDir;
+            }
+        }
+
+        return trimmed;
+    }
+
+    /// <summary>
+    /// Resolves the existing <c>BepInEx</c> root directory for standard and split SPT installations,
+    /// returning <c>null</c> if no <c>BepInEx</c> directory exists at the resolved client root or <paramref name="sptPath"/>.
+    /// </summary>
+    public static string? TryResolveClientBepInExRoot(string sptPath, IFileSystem fileSystem)
+    {
+        var trimmed = TrimTrailingSeparators(sptPath);
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return null;
+        }
+
+        var clientRoot = ResolveClientRoot(trimmed, fileSystem);
+        var clientBepInEx = Path.Combine(clientRoot, "BepInEx");
+        if (fileSystem.DirectoryExists(clientBepInEx))
+        {
+            return clientBepInEx;
+        }
+
+        var localBepInEx = Path.Combine(trimmed, "BepInEx");
+        if (!ArePathsEquivalent(clientRoot, trimmed) && fileSystem.DirectoryExists(localBepInEx))
+        {
+            return localBepInEx;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Trims trailing directory separators while preserving filesystem roots (e.g. <c>C:\</c> or <c>/</c>).
     /// </summary>
     public static string TrimTrailingSeparators(string path)

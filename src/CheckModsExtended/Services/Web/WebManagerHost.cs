@@ -65,7 +65,8 @@ public static class WebManagerHost
         // Configure JSON for Native AOT
         builder.Services.Configure<JsonOptions>(options =>
         {
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, CheckModsExtendedJsonSerializerContext.Default);
+            options.SerializerOptions.TypeInfoResolverChain.Insert(0, WebJsonSerializerContext.Default);
+            options.SerializerOptions.TypeInfoResolverChain.Insert(1, CheckModsExtendedJsonSerializerContext.Default);
         });
 
         var listenAddress = ResolveListenAddress(hostOption);

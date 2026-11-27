@@ -108,6 +108,7 @@ public sealed class MaybeFetchRemoteIgnoresStep(
                 return null;
             }
 
+            bool? fallbackValue = null;
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
                 if (
@@ -115,9 +116,10 @@ public sealed class MaybeFetchRemoteIgnoresStep(
                     && prop.Value.ValueKind == JsonValueKind.Object
                 )
                 {
+                    bool? sectionFallback = null;
                     foreach (var child in prop.Value.EnumerateObject())
                     {
-                        if (string.Equals(child.Name, "UseCommunityList", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(child.Name, "UseCommunityList", StringComparison.Ordinal))
                         {
                             if (child.Value.ValueKind == JsonValueKind.True)
                             {
@@ -129,9 +131,27 @@ public sealed class MaybeFetchRemoteIgnoresStep(
                                 return false;
                             }
                         }
+                        else if (string.Equals(child.Name, "UseCommunityList", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (child.Value.ValueKind == JsonValueKind.True)
+                            {
+                                sectionFallback = true;
+                            }
+                            else if (child.Value.ValueKind == JsonValueKind.False)
+                            {
+                                sectionFallback = false;
+                            }
+                        }
+                    }
+
+                    if (sectionFallback.HasValue)
+                    {
+                        fallbackValue = sectionFallback;
                     }
                 }
             }
+
+            return fallbackValue;
         }
         catch (JsonException)
         {

@@ -116,9 +116,9 @@ public class IgnoreServiceTests
             new ScanCacheRecord(
                 DateTimeOffset.UtcNow,
                 @"C:\SPT",
-                new CheckModsExtended.Services.Web.ScanResponse(
+                new ScanResponse(
                     [
-                        new CheckModsExtended.Services.Web.ModDto(
+                        new ModDto(
                             Id: 200,
                             Name: "Cached Mod Name",
                             LocalName: "cachedmod",

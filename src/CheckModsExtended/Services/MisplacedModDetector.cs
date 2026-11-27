@@ -40,20 +40,13 @@ public sealed class MisplacedModDetector(
         // nested inside the game directory.
         if (!fileSystem.DirectoryExists(pluginsDir))
         {
-            var parentDir = Path.GetDirectoryName(sptPath);
-            if (parentDir is not null)
+            var bepInExRoot = ModPathUtils.TryResolveClientBepInExRoot(sptPath, fileSystem);
+            if (bepInExRoot is not null)
             {
-                var isGameRoot =
-                    fileSystem.FileExists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
-                    || fileSystem.DirectoryExists(Path.Combine(parentDir, "BepInEx"));
-
-                if (isGameRoot)
+                var resolvedPluginsDir = Path.Combine(bepInExRoot, "plugins");
+                if (fileSystem.DirectoryExists(resolvedPluginsDir))
                 {
-                    var parentPluginsDir = Path.Combine(parentDir, "BepInEx", "plugins");
-                    if (fileSystem.DirectoryExists(parentPluginsDir))
-                    {
-                        pluginsDir = parentPluginsDir;
-                    }
+                    pluginsDir = resolvedPluginsDir;
                 }
             }
         }

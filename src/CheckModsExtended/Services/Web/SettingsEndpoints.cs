@@ -85,10 +85,10 @@ public static class SettingsEndpoints
         }
 
         var content = sb.ToString();
-        OneOf<MessageResponse, ApiError> result = await settingsService.UpdateSettingsAsync(content, token);
+        OneOf<string, ApiError> result = await settingsService.UpdateSettingsAsync(content, token);
 
         return result.Match(
-            success => Results.Ok(success),
+            success => Results.Ok(new MessageResponse(success)),
             apiError => Results.BadRequest(new ErrorResponse(apiError.Message))
         );
     }

@@ -156,6 +156,11 @@ public sealed class GuiFrontendEndToEndTests
         {
             return Task.FromResult<OneOf<Success, BackupRestoreError>>(new Success());
         }
+
+        public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
+        {
+            return [];
+        }
     }
 
     private sealed class E2EFakeDiagnosticService : IDiagnosticService
@@ -311,7 +316,8 @@ public sealed class GuiFrontendEndToEndTests
                                     },
                                     "recommended_version": {
                                       "mod_id": 1,
-                                      "version": "1.0.1"
+                                      "version": "1.0.1",
+                                      "link": "https://sp-mod.com/mod/download/1/fakemod/1.0.1"
                                     }
                                   }
                                 ]

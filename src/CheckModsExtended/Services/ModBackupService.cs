@@ -231,7 +231,7 @@ public sealed class ModBackupService(
         try
         {
             var fullSptPath = Path.GetFullPath(sptPath);
-            var clientRoot = ResolveClientRoot(fullSptPath);
+            var clientRoot = ModPathUtils.ResolveClientRoot(fullSptPath, fileSystem);
 
             using var zipStream = fileSystem.OpenRead(backup.BackupZipPath);
             using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read);
@@ -366,49 +366,16 @@ public sealed class ModBackupService(
         }
     }
 
-    private static string ResolveClientRoot(string fullSptPath, IFileSystem fileSystem)
+    /// <inheritdoc />
+    public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
     {
-        var trimmed = fullSptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var folderName = Path.GetFileName(trimmed);
-
-        if (
-            ArchiveLayoutAnalyzer.IsSptServerSubfolderName(folderName)
-            || !fileSystem.DirectoryExists(Path.Combine(trimmed, "BepInEx"))
-        )
-        {
-            var parentDir = Path.GetDirectoryName(trimmed);
-            if (
-                !string.IsNullOrEmpty(parentDir)
-                && (
-                    fileSystem.DirectoryExists(Path.Combine(parentDir, "BepInEx"))
-                    || fileSystem.FileExists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
-                )
-            )
-            {
-                return parentDir;
-            }
-        }
-
-        return fullSptPath;
+        return CollectModRelativePathsCore(mod, sptPath, fileSystem);
     }
 
-    private string ResolveClientRoot(string fullSptPath)
+    internal static IReadOnlyList<string> CollectModRelativePathsCore(Mod mod, string sptPath, IFileSystem fs)
     {
-        return ResolveClientRoot(fullSptPath, fileSystem);
-    }
-
-    /// <summary>
-    /// Collects relative paths under the SPT installation directory for all files belonging to the specified mod.
-    /// </summary>
-    /// <param name="mod">The mod whose files to collect.</param>
-    /// <param name="sptPath">The SPT installation directory path.</param>
-    /// <param name="fileSystem">Optional file system abstraction.</param>
-    /// <returns>A read-only collection of relative paths under <paramref name="sptPath"/>.</returns>
-    public static IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath, IFileSystem? fileSystem = null)
-    {
-        var fs = fileSystem ?? new FileSystem();
         var fullSptPath = Path.GetFullPath(sptPath);
-        var clientRoot = ResolveClientRoot(fullSptPath, fs);
+        var clientRoot = ModPathUtils.ResolveClientRoot(fullSptPath, fs);
         var relativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var serverModsRoot =

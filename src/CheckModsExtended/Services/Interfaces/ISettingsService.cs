@@ -1,7 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Models;
-using CheckModsExtended.Services.Web;
 using OneOf;
 
 namespace CheckModsExtended.Services.Interfaces;
@@ -23,15 +22,16 @@ public interface ISettingsService
     /// </summary>
     /// <param name="jsonPayload">The new settings JSON string.</param>
     /// <param name="token">Cancellation token.</param>
-    /// <returns>A message response on success, or an API error if validation fails.</returns>
-    Task<OneOf<MessageResponse, ApiError>> UpdateSettingsAsync(string jsonPayload, CancellationToken token = default);
+    /// <returns>A status message on success, or an <see cref="ApiError"/> if validation fails.</returns>
+    Task<OneOf<string, ApiError>> UpdateSettingsAsync(string jsonPayload, CancellationToken token = default);
 
     /// <summary>
     /// Helper to programmatically update the ignored updates options.
     /// </summary>
     /// <param name="updateAction">Action to modify the options object.</param>
     /// <param name="token">Cancellation token.</param>
-    Task<OneOf<MessageResponse, ApiError>> UpdateIgnoredUpdateOptionsAsync(
+    /// <returns>A status message on success, or an <see cref="ApiError"/> if validation fails.</returns>
+    Task<OneOf<string, ApiError>> UpdateIgnoredUpdateOptionsAsync(
         System.Action<CheckModsExtended.Configuration.IgnoredUpdateOptions> updateAction,
         CancellationToken token = default
     );

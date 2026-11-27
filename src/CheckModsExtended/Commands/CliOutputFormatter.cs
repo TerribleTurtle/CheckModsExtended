@@ -1,8 +1,8 @@
 using System;
-using CheckModsExtended.Commands;
 using CheckModsExtended.Configuration;
+using CheckModsExtended.Utils;
 
-namespace CheckModsExtended.Utils;
+namespace CheckModsExtended.Commands;
 
 /// <summary>
 /// Helper utilities for consistent structured output formatting (<c>json</c>/<c>csv</c>) across CLI commands.
@@ -75,17 +75,7 @@ public static class CliOutputFormatter
     /// <returns>A CSV-safe representation.</returns>
     public static string EscapeCsv(string? value)
     {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        if (value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n'))
-        {
-            return $"\"{value.Replace("\"", "\"\"")}\"";
-        }
-
-        return value;
+        return CsvFormatter.Escape(value);
     }
 
     /// <summary>

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Services.Web;
 using CheckModsExtended.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
@@ -636,7 +637,7 @@ public sealed class ConfirmEndpointTests
         var listResp = await client.GetAsync($"{url}/api/confirmed-matches");
         Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
         var confirmedList = await listResp.Content.ReadFromJsonAsync(
-            CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ListConfirmedMatchDto
+            WebJsonSerializerContext.Default.ListConfirmedMatchDto
         );
         Assert.NotNull(confirmedList);
         Assert.Single(confirmedList);

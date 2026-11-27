@@ -15,9 +15,11 @@ namespace CheckModsExtended.Services;
 /// <summary>
 /// Analyzes extracted archive contents in a staging directory and generates an execution plan for deployment.
 /// </summary>
-public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger = null) : IArchiveLayoutAnalyzer
+public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger = null, IFileSystem? fileSystem = null)
+    : IArchiveLayoutAnalyzer
 {
     private readonly ILogger<ArchiveLayoutAnalyzer> _logger = logger ?? NullLogger<ArchiveLayoutAnalyzer>.Instance;
+    private readonly IFileSystem _fileSystem = fileSystem ?? new FileSystem();
 
     /// <inheritdoc />
     public OneOf<ModUpdatePlan, AmbiguousArchiveLayout, CorruptArchive> AnalyzeStagingDirectory(
@@ -27,22 +29,22 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         string componentFilter = "all"
     )
     {
-        if (!Directory.Exists(stagingDirectory))
+        if (!_fileSystem.DirectoryExists(stagingDirectory))
         {
             return new AmbiguousArchiveLayout(mod.DisplayName, "Staging directory does not exist.");
         }
 
         var effectiveDir = UnwrapSingleWrapperFolders(stagingDirectory);
 
-        var allStagedFiles = Directory.GetFiles(effectiveDir, "*", SearchOption.AllDirectories);
+        var allStagedFiles = _fileSystem.GetFiles(effectiveDir, "*", SearchOption.AllDirectories);
         if (allStagedFiles.Length == 0)
         {
             return new AmbiguousArchiveLayout(mod.DisplayName, "Archive contains no files.");
         }
 
         sptPath = ModPathUtils.TrimTrailingSeparators(sptPath);
-        var clientRoot = ResolveClientRoot(sptPath);
-        var isSptSubfolder = IsSptServerSubfolderName(
+        var clientRoot = ModPathUtils.ResolveClientRoot(sptPath, _fileSystem);
+        var isSptSubfolder = ModPathUtils.IsSptServerSubfolderName(
             Path.GetFileName(sptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
         );
 
@@ -82,7 +84,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 {
                     isServerComponent = true;
                     var canonicalUserRel = CanonicalizeUserRelativePath(normalizedRel);
-                    var serverSubPath = ResolveServerModsSubPath(sptPath);
+                    var serverSubPath = ResolveServerModsSubPath(sptPath, _fileSystem);
                     string targetRel;
                     if (serverSubPath.StartsWith("SPT_Runtime", StringComparison.OrdinalIgnoreCase))
                     {
@@ -169,7 +171,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
                 var sourceRel = Path.GetRelativePath(stagingDirectory, stagedFile);
                 var isConfig = IsConfigFile(targetAbsolutePath);
-                var willWriteDotNew = isConfig && File.Exists(targetAbsolutePath);
+                var willWriteDotNew = isConfig && _fileSystem.FileExists(targetAbsolutePath);
 
                 rawActions.Add(
                     new PlannedFileAction(sourceRel, targetAbsolutePath, isServerComponent, isConfig, willWriteDotNew)
@@ -187,7 +189,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 var targetAbsolutePath = Path.GetFullPath(Path.Combine(targetServerModDir, relToEffective));
                 var sourceRel = Path.GetRelativePath(stagingDirectory, stagedFile);
                 var isConfig = IsConfigFile(targetAbsolutePath);
-                var willWriteDotNew = isConfig && File.Exists(targetAbsolutePath);
+                var willWriteDotNew = isConfig && _fileSystem.FileExists(targetAbsolutePath);
 
                 rawActions.Add(new PlannedFileAction(sourceRel, targetAbsolutePath, true, isConfig, willWriteDotNew));
             }
@@ -203,7 +205,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 var targetAbsolutePath = Path.GetFullPath(Path.Combine(targetPluginDir, relToEffective));
                 var sourceRel = Path.GetRelativePath(stagingDirectory, stagedFile);
                 var isConfig = IsConfigFile(targetAbsolutePath);
-                var willWriteDotNew = isConfig && File.Exists(targetAbsolutePath);
+                var willWriteDotNew = isConfig && _fileSystem.FileExists(targetAbsolutePath);
 
                 rawActions.Add(new PlannedFileAction(sourceRel, targetAbsolutePath, false, isConfig, willWriteDotNew));
             }
@@ -278,14 +280,14 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         return new ModUpdatePlan(mod, sptPath, filteredActions, targetDirectoriesToClean);
     }
 
-    private static string UnwrapSingleWrapperFolders(string stagingDirectory)
+    private string UnwrapSingleWrapperFolders(string stagingDirectory)
     {
         var effectiveDir = stagingDirectory;
 
         while (true)
         {
-            var files = Directory.GetFiles(effectiveDir);
-            var dirs = Directory.GetDirectories(effectiveDir);
+            var files = _fileSystem.GetFiles(effectiveDir, "*", SearchOption.TopDirectoryOnly);
+            var dirs = _fileSystem.GetDirectories(effectiveDir);
 
             if (dirs.Length == 1)
             {
@@ -293,7 +295,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
                 if (
                     dirName.Equals("BepInEx", StringComparison.OrdinalIgnoreCase)
                     || dirName.Equals("user", StringComparison.OrdinalIgnoreCase)
-                    || IsSptServerSubfolderName(dirName)
+                    || ModPathUtils.IsSptServerSubfolderName(dirName)
                 )
                 {
                     break;
@@ -316,37 +318,12 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         return effectiveDir;
     }
 
-    private static string ResolveClientRoot(string sptPath)
-    {
-        var trimmed = sptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var sptFolderName = Path.GetFileName(trimmed);
-
-        if (IsSptServerSubfolderName(sptFolderName) || !Directory.Exists(Path.Combine(trimmed, "BepInEx")))
-        {
-            var parentDir = Path.GetDirectoryName(trimmed);
-
-            if (
-                !string.IsNullOrEmpty(parentDir)
-                && (
-                    Directory.Exists(Path.Combine(parentDir, "BepInEx"))
-                    || File.Exists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
-                )
-            )
-            {
-                return parentDir;
-            }
-        }
-
-        return sptPath;
-    }
-
     /// <summary>
     /// Determines whether the specified directory name represents an SPT server subfolder (e.g. "SPT" or "SPT_Runtime").
     /// </summary>
     public static bool IsSptServerSubfolderName(string name)
     {
-        return name.Equals("SPT", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("SPT_Runtime", StringComparison.OrdinalIgnoreCase);
+        return ModPathUtils.IsSptServerSubfolderName(name);
     }
 
     /// <summary>
@@ -389,9 +366,9 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         return false;
     }
 
-    private static bool IsDirectServerModLayout(string effectiveDir, Mod mod, string[] allStagedFiles)
+    private bool IsDirectServerModLayout(string effectiveDir, Mod mod, string[] allStagedFiles)
     {
-        if (File.Exists(Path.Combine(effectiveDir, "package.json")))
+        if (_fileSystem.FileExists(Path.Combine(effectiveDir, "package.json")))
         {
             return true;
         }
@@ -418,12 +395,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         return allStagedFiles.Any(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string ResolveServerModDirectory(
-        Mod mod,
-        string sptPath,
-        string effectiveDir,
-        string stagingDirectory
-    )
+    private string ResolveServerModDirectory(Mod mod, string sptPath, string effectiveDir, string stagingDirectory)
     {
         if (!string.IsNullOrWhiteSpace(mod.Local.FilePath))
         {
@@ -469,7 +441,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
             folderName = SanitizeFolderName(Path.GetFileName(effectiveDir));
         }
 
-        return Path.Combine(sptPath, ResolveServerModsSubPath(sptPath), folderName);
+        return Path.Combine(sptPath, ResolveServerModsSubPath(sptPath, _fileSystem), folderName);
     }
 
     /// <summary>
@@ -795,14 +767,14 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         return new string(chars).Trim();
     }
 
-    private static string? FindSubdirectoryIgnoreCase(string parentDir, string targetName)
+    private string? FindSubdirectoryIgnoreCase(string parentDir, string targetName)
     {
-        if (!Directory.Exists(parentDir))
+        if (!_fileSystem.DirectoryExists(parentDir))
         {
             return null;
         }
 
-        foreach (var dir in Directory.GetDirectories(parentDir))
+        foreach (var dir in _fileSystem.GetDirectories(parentDir))
         {
             if (string.Equals(Path.GetFileName(dir), targetName, StringComparison.OrdinalIgnoreCase))
             {
@@ -813,12 +785,12 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
         return null;
     }
 
-    private static bool HasSubdirectoryIgnoreCase(string parentDir, string targetName)
+    private bool HasSubdirectoryIgnoreCase(string parentDir, string targetName)
     {
         return FindSubdirectoryIgnoreCase(parentDir, targetName) is not null;
     }
 
-    private static bool HasSptWrapperDirectory(string effectiveDir)
+    private bool HasSptWrapperDirectory(string effectiveDir)
     {
         var sptSub = FindSubdirectoryIgnoreCase(effectiveDir, "SPT");
         if (

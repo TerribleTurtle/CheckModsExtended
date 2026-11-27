@@ -7,8 +7,9 @@ using System.Runtime.Versioning;
 using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
+using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using CheckModsExtended.Services.Web;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -20,18 +21,6 @@ namespace CheckModsExtended.Services;
 public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPickerService> logger)
     : IFolderPickerService
 {
-    private static readonly string[] _sptCoreExecutableNames =
-    [
-        "SPT.Server.exe",
-        "SPTarkov.Server.Core.dll",
-        "SPT.Server.Linux",
-        "SPT.Server",
-        "Aki.Server.exe",
-        "Aki.Server",
-    ];
-
-    private static readonly string[] _nestedSptFolderNames = ["SPT", "SPT_Runtime"];
-
     /// <inheritdoc />
     public bool IsNativeDialogSupported
     {
@@ -153,23 +142,16 @@ public sealed class FolderPickerService(IFileSystem fileSystem, ILogger<FolderPi
     {
         try
         {
-            foreach (var exe in _sptCoreExecutableNames)
+            if (ModPathUtils.ContainsSptServerExecutable(dirPath, fileSystem))
             {
-                if (fileSystem.FileExists(Path.Combine(dirPath, exe)))
-                {
-                    return true;
-                }
+                return true;
             }
 
-            foreach (var nested in _nestedSptFolderNames)
+            foreach (var nested in ModPathUtils.SptServerSubfolderNames)
             {
-                var nestedDir = Path.Combine(dirPath, nested);
-                foreach (var exe in _sptCoreExecutableNames)
+                if (ModPathUtils.ContainsSptServerExecutable(Path.Combine(dirPath, nested), fileSystem))
                 {
-                    if (fileSystem.FileExists(Path.Combine(nestedDir, exe)))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
         }

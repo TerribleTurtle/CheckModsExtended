@@ -1,29 +1,8 @@
 using System.Collections.Generic;
 using System.Threading;
+using CheckModsExtended.Models;
 
-namespace CheckModsExtended.Services.UI;
-
-/// <summary>
-/// Represents the progress of a scan operation for web subscribers.
-/// </summary>
-/// <param name="Text">The human-readable description of current activity.</param>
-/// <param name="Progress">The overall percentage of completion, if known.</param>
-/// <param name="Phase">The high-level phase of the scan (e.g. validating, scanning, querying, dependencies).</param>
-/// <param name="Current">The current step or item index within the active phase.</param>
-/// <param name="Total">The total number of steps or items in the active phase.</param>
-/// <param name="ActiveItem">The name or identifier of the active item being processed.</param>
-/// <param name="IsRateLimited">Whether the scan is currently paused due to an API rate limit.</param>
-/// <param name="RateLimitRetrySeconds">The cooldown duration in seconds before retrying.</param>
-public sealed record ScanProgress(
-    string Text,
-    double? Progress,
-    string? Phase = null,
-    int? Current = null,
-    int? Total = null,
-    string? ActiveItem = null,
-    bool IsRateLimited = false,
-    int? RateLimitRetrySeconds = null
-);
+namespace CheckModsExtended.Services.Interfaces;
 
 /// <summary>
 /// Tracks and broadcasts scan progress updates to web clients.

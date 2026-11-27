@@ -2,6 +2,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -92,7 +93,7 @@ public sealed class InitializationService(
             }
         }
 
-        basePath = CheckModsExtended.Services.Utils.ModPathUtils.TrimTrailingSeparators(basePath);
+        basePath = ModPathUtils.TrimTrailingSeparators(basePath);
 
         if (!fileSystem.DirectoryExists(basePath))
         {
@@ -103,9 +104,7 @@ public sealed class InitializationService(
             return null;
         }
 
-        var resolvedPath = CheckModsExtended.Services.Utils.ModPathUtils.TrimTrailingSeparators(
-            ResolveNestedSptPath(basePath, silent)
-        );
+        var resolvedPath = ModPathUtils.TrimTrailingSeparators(ResolveNestedSptPath(basePath, silent));
 
         if (!silent)
         {
@@ -116,23 +115,10 @@ public sealed class InitializationService(
 
     private string ResolveNestedSptPath(string basePath, bool silent)
     {
-        var possibleExecutables = new[]
-        {
-            "SPT.Server.exe",
-            "SPTarkov.Server.Core.dll",
-            "SPT.Server.Linux",
-            "SPT.Server",
-            "Aki.Server.exe",
-            "Aki.Server",
-        };
-
         // First check the base path for executables
-        foreach (var exe in possibleExecutables)
+        if (ModPathUtils.ContainsSptServerExecutable(basePath, fileSystem))
         {
-            if (fileSystem.FileExists(Path.Combine(basePath, exe)))
-            {
-                return basePath;
-            }
+            return basePath;
         }
 
         // If not found, check immediate subdirectories (depth 1)
@@ -141,16 +127,13 @@ public sealed class InitializationService(
             var subDirs = fileSystem.GetDirectories(basePath);
             foreach (var dir in subDirs)
             {
-                foreach (var exe in possibleExecutables)
+                if (ModPathUtils.ContainsSptServerExecutable(dir, fileSystem))
                 {
-                    if (fileSystem.FileExists(Path.Combine(dir, exe)))
+                    if (!silent)
                     {
-                        if (!silent)
-                        {
-                            reporter.Warning($"Auto-detected nested SPT folder: {Path.GetFileName(dir)}");
-                        }
-                        return dir;
+                        reporter.Warning($"Auto-detected nested SPT folder: {Path.GetFileName(dir)}");
                     }
+                    return dir;
                 }
             }
         }

@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
-using CheckModsExtended.Services.Web;
 using OneOf;
 
 namespace CheckModsExtended.Tests.Fakes;
@@ -19,16 +18,13 @@ public class FakeSettingsService : ISettingsService
         return Task.FromResult(SettingsJson);
     }
 
-    public Task<OneOf<MessageResponse, ApiError>> UpdateSettingsAsync(
-        string jsonPayload,
-        CancellationToken token = default
-    )
+    public Task<OneOf<string, ApiError>> UpdateSettingsAsync(string jsonPayload, CancellationToken token = default)
     {
         SettingsJson = jsonPayload;
-        return Task.FromResult<OneOf<MessageResponse, ApiError>>(new MessageResponse("OK"));
+        return Task.FromResult<OneOf<string, ApiError>>("OK");
     }
 
-    public Task<OneOf<MessageResponse, ApiError>> UpdateIgnoredUpdateOptionsAsync(
+    public Task<OneOf<string, ApiError>> UpdateIgnoredUpdateOptionsAsync(
         System.Action<IgnoredUpdateOptions> updateAction,
         CancellationToken token = default
     )
@@ -37,6 +33,6 @@ public class FakeSettingsService : ISettingsService
         var opts = new IgnoredUpdateOptions();
         updateAction(opts);
         LastUpdatedUseCommunityList = opts.UseCommunityList;
-        return Task.FromResult<OneOf<MessageResponse, ApiError>>(new MessageResponse("OK"));
+        return Task.FromResult<OneOf<string, ApiError>>("OK");
     }
 }

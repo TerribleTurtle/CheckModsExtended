@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
-using CheckModsExtended.Services.UI;
+using CheckModsExtended.Models;
+using CheckModsExtended.Services.Interfaces;
 
 namespace CheckModsExtended.Tests.Fakes;
 

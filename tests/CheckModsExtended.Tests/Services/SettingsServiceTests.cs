@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
 using CheckModsExtended.Services;
-using CheckModsExtended.Services.Web;
 using CheckModsExtended.Tests.Fixtures;
 using Xunit;
 
@@ -45,10 +44,10 @@ public sealed class SettingsServiceTests
     {
         string validJson = "{\"setting\": \"new value\"}";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(validJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(validJson);
 
         Assert.True(result.IsT0);
-        Assert.NotNull(result.AsT0.Message);
+        Assert.NotNull(result.AsT0);
 
         string writtenContent = await _fileSystem.ReadAllTextAsync("appsettings.json");
         Assert.Equal(validJson, writtenContent);
@@ -59,7 +58,7 @@ public sealed class SettingsServiceTests
     {
         string invalidJson = "{ invalid json";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(invalidJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(invalidJson);
 
         Assert.True(result.IsT1);
         Assert.IsType<ApiError>(result.AsT1);
@@ -71,7 +70,7 @@ public sealed class SettingsServiceTests
     {
         string largePayload = "{\"key\": \"" + new string('x', 70000) + "\"}";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(largePayload);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(largePayload);
 
         Assert.True(result.IsT1);
         Assert.False(_fileSystem.FileExists("appsettings.json"));
@@ -82,7 +81,7 @@ public sealed class SettingsServiceTests
     {
         string arrayJson = "[1, 2, 3]";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(arrayJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(arrayJson);
 
         Assert.True(result.IsT1);
         Assert.False(_fileSystem.FileExists("appsettings.json"));
@@ -93,7 +92,7 @@ public sealed class SettingsServiceTests
     {
         string traversalJson = "{\"AppPaths\": {\"AppDataDirectory\": \"../escape/path\"}}";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(traversalJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(traversalJson);
 
         Assert.True(result.IsT1);
         Assert.False(_fileSystem.FileExists("appsettings.json"));
@@ -104,7 +103,7 @@ public sealed class SettingsServiceTests
     {
         string invalidPathJson = "{\"AppPaths\": {\"AppDataDirectory\": \"invalid\0path\"}}";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(invalidPathJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(invalidPathJson);
 
         Assert.True(result.IsT1);
         Assert.False(_fileSystem.FileExists("appsettings.json"));
@@ -115,7 +114,7 @@ public sealed class SettingsServiceTests
     {
         string validJson = "{\"AppPaths\": {\"AppDataDirectory\": \"C:\\\\Valid\\\\AppData\"}}";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(validJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(validJson);
 
         Assert.True(result.IsT0);
         Assert.True(_fileSystem.FileExists("appsettings.json"));
@@ -157,7 +156,7 @@ public sealed class SettingsServiceTests
     {
         string traversalJson = "{\"LoggingOptions\": {\"LogFilePath\": \"../escape/log.txt\"}}";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(traversalJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(traversalJson);
 
         Assert.True(result.IsT1);
         Assert.False(_fileSystem.FileExists("appsettings.json"));
@@ -168,7 +167,7 @@ public sealed class SettingsServiceTests
     {
         string uncJson = "{\"LoggingOptions\": {\"LogFilePath\": \"\\\\\\\\remote\\\\share\\\\log.txt\"}}";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(uncJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(uncJson);
 
         Assert.True(result.IsT1);
         Assert.False(_fileSystem.FileExists("appsettings.json"));
@@ -179,7 +178,7 @@ public sealed class SettingsServiceTests
     {
         string validJson = "{\"LoggingOptions\": {\"LogFilePath\": \"C:\\\\Valid\\\\log.txt\"}}";
 
-        OneOf.OneOf<MessageResponse, ApiError> result = await _settingsService.UpdateSettingsAsync(validJson);
+        OneOf.OneOf<string, ApiError> result = await _settingsService.UpdateSettingsAsync(validJson);
 
         Assert.True(result.IsT0);
         Assert.True(_fileSystem.FileExists("appsettings.json"));
@@ -270,6 +269,111 @@ public sealed class SettingsServiceTests
         var ignored = doc.RootElement.GetProperty("IgnoredUpdateOptions");
         Assert.True(ignored.GetProperty("UseCommunityList").GetBoolean());
         Assert.Equal("custom-ignores.json", ignored.GetProperty("FilePath").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateIgnoredUpdateOptionsAsync_writes_canonical_pascal_case_and_purges_legacy_camel_case_keys()
+    {
+        _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+            """
+            {
+              "ignoredUpdateOptions": {
+                "filePath": "legacy-ignores.json",
+                "useCommunityList": false,
+                "remoteUrl": "https://example.com/community-ignores.json",
+                "remoteTimeoutSeconds": 25
+              }
+            }
+            """
+        );
+
+        var result = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
+        {
+            o.UseCommunityList = true;
+        });
+
+        Assert.True(result.IsT0);
+
+        var savedJson = await _fileSystem.ReadAllTextAsync("appsettings.json");
+        using var doc = JsonDocument.Parse(savedJson);
+        Assert.False(doc.RootElement.TryGetProperty("ignoredUpdateOptions", out _));
+        var ignored = doc.RootElement.GetProperty("IgnoredUpdateOptions");
+        Assert.Equal("legacy-ignores.json", ignored.GetProperty("FilePath").GetString());
+        Assert.True(ignored.GetProperty("UseCommunityList").GetBoolean());
+        Assert.Equal("https://example.com/community-ignores.json", ignored.GetProperty("RemoteUrl").GetString());
+        Assert.Equal(25, ignored.GetProperty("RemoteTimeoutSeconds").GetInt32());
+        Assert.False(ignored.TryGetProperty("filePath", out _));
+        Assert.False(ignored.TryGetProperty("useCommunityList", out _));
+        Assert.False(ignored.TryGetProperty("remoteUrl", out _));
+        Assert.False(ignored.TryGetProperty("remoteTimeoutSeconds", out _));
+    }
+
+    [Fact]
+    public async Task UpdateIgnoredUpdateOptionsAsync_handles_duplicate_camel_and_pascal_keys_preferring_pascal_case()
+    {
+        _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+            """
+            {
+              "IgnoredUpdateOptions": {
+                "useCommunityList": false,
+                "UseCommunityList": true,
+                "remoteUrl": "https://old.example/ignores.json",
+                "RemoteUrl": "https://new.example/ignores.json",
+                "remoteTimeoutSeconds": 5
+              }
+            }
+            """
+        );
+
+        var result = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
+        {
+            o.RemoteTimeoutSeconds = 30;
+        });
+
+        Assert.True(result.IsT0);
+
+        var savedJson = await _fileSystem.ReadAllTextAsync("appsettings.json");
+        using var doc = JsonDocument.Parse(savedJson);
+        var ignored = doc.RootElement.GetProperty("IgnoredUpdateOptions");
+        Assert.True(ignored.GetProperty("UseCommunityList").GetBoolean());
+        Assert.Equal("https://new.example/ignores.json", ignored.GetProperty("RemoteUrl").GetString());
+        Assert.Equal(30, ignored.GetProperty("RemoteTimeoutSeconds").GetInt32());
+        Assert.False(ignored.TryGetProperty("useCommunityList", out _));
+        Assert.False(ignored.TryGetProperty("remoteUrl", out _));
+        Assert.False(ignored.TryGetProperty("remoteTimeoutSeconds", out _));
+    }
+
+    [Fact]
+    public async Task UpdateIgnoredUpdateOptionsAsync_prefers_pascal_case_even_when_camel_case_appears_last()
+    {
+        _fileSystem.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+            """
+            {
+              "IgnoredUpdateOptions": {
+                "UseCommunityList": true,
+                "useCommunityList": false,
+                "RemoteUrl": "https://canonical.example/ignores.json",
+                "remoteUrl": "https://legacy.example/ignores.json"
+              }
+            }
+            """
+        );
+
+        var result = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
+        {
+            o.RemoteTimeoutSeconds = 15;
+        });
+
+        Assert.True(result.IsT0);
+
+        var savedJson = await _fileSystem.ReadAllTextAsync("appsettings.json");
+        using var doc = JsonDocument.Parse(savedJson);
+        var ignored = doc.RootElement.GetProperty("IgnoredUpdateOptions");
+        Assert.True(ignored.GetProperty("UseCommunityList").GetBoolean());
+        Assert.Equal("https://canonical.example/ignores.json", ignored.GetProperty("RemoteUrl").GetString());
+        Assert.Equal(15, ignored.GetProperty("RemoteTimeoutSeconds").GetInt32());
+        Assert.False(ignored.TryGetProperty("useCommunityList", out _));
+        Assert.False(ignored.TryGetProperty("remoteUrl", out _));
     }
 
     private sealed class DelayedReadFileSystem(FakeFileSystem inner, int delayMs) : CheckModsExtended.Utils.IFileSystem

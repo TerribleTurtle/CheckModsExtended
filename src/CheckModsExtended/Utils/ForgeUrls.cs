@@ -1,3 +1,5 @@
+using CheckModsExtended.Configuration;
+
 namespace CheckModsExtended.Utils;
 
 /// <summary>
@@ -5,7 +7,7 @@ namespace CheckModsExtended.Utils;
 /// </summary>
 public static class ForgeUrls
 {
-    private const string BaseUrl = "https://sp-mod.com";
+    private const string BaseUrl = ForgeApiOptions.DefaultSiteBaseUrl;
 
     /// <summary>
     /// Builds the URL of a mod's detail page on the Forge.

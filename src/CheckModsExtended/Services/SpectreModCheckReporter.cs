@@ -485,7 +485,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             foreach (var ignore in filtered)
             {
                 Console.WriteLine(
-                    $"{ignore.ApiModId},{CliOutputFormatter.EscapeCsv(ignore.Name ?? "Unknown")},{CliOutputFormatter.EscapeCsv(ignore.LocalVersion)},{CliOutputFormatter.EscapeCsv(ignore.IgnoredLatestVersion)},{ignore.Source}"
+                    $"{ignore.ApiModId},{CsvFormatter.Escape(ignore.Name ?? "Unknown")},{CsvFormatter.Escape(ignore.LocalVersion)},{CsvFormatter.Escape(ignore.IgnoredLatestVersion)},{ignore.Source}"
                 );
             }
 #pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console
@@ -524,7 +524,7 @@ public sealed class SpectreModCheckReporter : IModCheckReporter
             foreach (var item in filtered)
             {
                 Console.WriteLine(
-                    $"{CliOutputFormatter.EscapeCsv(item.Mod.DisplayName)},{CliOutputFormatter.EscapeCsv(item.Mod.DisplayAuthor ?? "Unknown")},{CliOutputFormatter.EscapeCsv(item.Mod.Local.LocalVersion)},{item.Type}"
+                    $"{CsvFormatter.Escape(item.Mod.DisplayName)},{CsvFormatter.Escape(item.Mod.DisplayAuthor ?? "Unknown")},{CsvFormatter.Escape(item.Mod.Local.LocalVersion)},{item.Type}"
                 );
             }
 #pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console

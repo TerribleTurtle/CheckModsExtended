@@ -41,7 +41,7 @@ public sealed class CheckModDependenciesStep(
             .Mods.Where(m =>
                 m.IsMatched
                 && m.Api.ApiModId.HasValue
-                && m.IsEligibleForInstall()
+                && m.HasUpdateCandidate()
                 && !string.IsNullOrWhiteSpace(m.Update.CompatibleVersionString ?? m.Update.LatestVersion)
             )
             .Select(m => m.Api.ApiModId!.Value)

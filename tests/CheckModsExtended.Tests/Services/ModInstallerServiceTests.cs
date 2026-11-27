@@ -486,8 +486,20 @@ public sealed class ModInstallerServiceTests : IDisposable
         File.WriteAllText(Path.Combine(clientDir, "plugin.dll"), "binary");
 
         var plan = new ModUpdatePlan(mod, _sptDir, Actions: [], TargetDirectoriesToClean: []);
+        var service = new ModInstallerService(
+            new FakeModArchiveDownloader(string.Empty),
+            new ArchiveLayoutAnalyzer(),
+            new ModBackupService(
+                Options.Create(new AppPaths { AppDataDirectory = _appDataDir }),
+                new FileSystem(),
+                NullLogger<ModBackupService>.Instance
+            ),
+            new FakeModScannerService(),
+            new FakeProcessRunner(),
+            Options.Create(new AppPaths { AppDataDirectory = _appDataDir })
+        );
 
-        var relativePaths = ModInstallerService.CollectRelativePathsToBackup(mod, plan, _sptDir);
+        var relativePaths = service.CollectRelativePathsToBackup(mod, plan, _sptDir);
 
         var normalized = new HashSet<string>(
             relativePaths.Select(p => p.Replace('\\', '/')),
@@ -559,8 +571,20 @@ public sealed class ModInstallerServiceTests : IDisposable
         File.WriteAllText(Path.Combine(subDir, "helper.dll"), "helper");
 
         var plan = new ModUpdatePlan(mod, _sptDir, Actions: [], TargetDirectoriesToClean: []);
+        var service = new ModInstallerService(
+            new FakeModArchiveDownloader(string.Empty),
+            new ArchiveLayoutAnalyzer(),
+            new ModBackupService(
+                Options.Create(new AppPaths { AppDataDirectory = _appDataDir }),
+                new FileSystem(),
+                NullLogger<ModBackupService>.Instance
+            ),
+            new FakeModScannerService(),
+            new FakeProcessRunner(),
+            Options.Create(new AppPaths { AppDataDirectory = _appDataDir })
+        );
 
-        var relativePaths = ModInstallerService.CollectRelativePathsToBackup(mod, plan, _sptDir);
+        var relativePaths = service.CollectRelativePathsToBackup(mod, plan, _sptDir);
 
         var normalized = new HashSet<string>(
             relativePaths.Select(p => p.Replace('\\', '/')),
@@ -1022,6 +1046,11 @@ public sealed class ModInstallerServiceTests : IDisposable
         {
             RestoreBackupCallCount++;
             return Task.FromResult(RestoreBackupResult);
+        }
+
+        public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
+        {
+            return ModBackupService.CollectModRelativePathsCore(mod, sptPath, new FileSystem());
         }
     }
 

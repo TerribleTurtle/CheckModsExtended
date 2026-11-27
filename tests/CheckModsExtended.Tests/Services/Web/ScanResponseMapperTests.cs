@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
-using CheckModsExtended.Services.Web;
+using CheckModsExtended.Services.Utils;
 using Xunit;
 
 namespace CheckModsExtended.Tests.Services.Web;

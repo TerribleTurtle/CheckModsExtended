@@ -51,7 +51,7 @@ public sealed class DisplayResultsStep(
                 var latestVersion = mod.Update.LatestVersion ?? string.Empty;
 
                 Console.WriteLine(
-                    $"{CliOutputFormatter.EscapeCsv(mod.DisplayName)},{CliOutputFormatter.EscapeCsv(mod.Update.UpdateStatus.ToString())},{CliOutputFormatter.EscapeCsv(mod.Local.LocalVersion)},{CliOutputFormatter.EscapeCsv(latestVersion)},{isClientMod},{isServerMod},{apiModId}"
+                    $"{CsvFormatter.Escape(mod.DisplayName)},{CsvFormatter.Escape(mod.Update.UpdateStatus.ToString())},{CsvFormatter.Escape(mod.Local.LocalVersion)},{CsvFormatter.Escape(latestVersion)},{isClientMod},{isServerMod},{apiModId}"
                 );
             }
 #pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console

@@ -88,9 +88,7 @@ public sealed class BackupEndpointsTests
         var response = await client.GetAsync($"{url}/api/backups");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.BackupsResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.BackupsResponse);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Backups.Count);
@@ -130,9 +128,7 @@ public sealed class BackupEndpointsTests
         var response = await client.GetAsync($"{url}/api/backups?mod=AlphaMod");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.BackupsResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.BackupsResponse);
 
         Assert.NotNull(result);
         var entry = Assert.Single(result.Backups);
@@ -172,14 +168,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/restore",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            WebJsonSerializerContext.Default.RestoreBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.RestoreBackupResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.RestoreBackupResponse);
 
         Assert.NotNull(result);
         Assert.Equal("AlphaMod", result.ModName);
@@ -234,14 +228,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/restore",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            WebJsonSerializerContext.Default.RestoreBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.RestoreBackupResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.RestoreBackupResponse);
 
         Assert.NotNull(result);
         Assert.Equal("AlphaMod", result.ModName);
@@ -282,14 +274,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/restore",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            WebJsonSerializerContext.Default.RestoreBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
-        );
+        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
 
         Assert.NotNull(error);
         Assert.Equal("No matching backup archive found.", error.Error);
@@ -326,14 +316,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/restore",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            WebJsonSerializerContext.Default.RestoreBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
-        );
+        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
 
         Assert.NotNull(error);
         Assert.Equal("Either BackupZipPath or ModIdOrName must be specified.", error.Error);
@@ -375,14 +363,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/restore",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            WebJsonSerializerContext.Default.RestoreBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
-        );
+        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
 
         Assert.NotNull(error);
         Assert.Equal("Archive is corrupt or unreadable.", error.Error);
@@ -422,14 +408,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/restore",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            WebJsonSerializerContext.Default.RestoreBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
-        );
+        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
 
         Assert.NotNull(error);
         Assert.Equal("SPT installation path could not be resolved.", error.Error);
@@ -474,14 +458,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/create",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+            WebJsonSerializerContext.Default.CreateBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.CreateBackupResponse);
 
         Assert.NotNull(result);
         Assert.Single(result.Created);
@@ -531,14 +513,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/create",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+            WebJsonSerializerContext.Default.CreateBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.CreateBackupResponse);
 
         Assert.NotNull(result);
         Assert.Single(result.Created);
@@ -587,14 +567,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/create",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+            WebJsonSerializerContext.Default.CreateBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.CreateBackupResponse);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Created.Count);
@@ -640,14 +618,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/create",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+            WebJsonSerializerContext.Default.CreateBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.CreateBackupResponse);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Created.Count);
@@ -692,14 +668,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/create",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+            WebJsonSerializerContext.Default.CreateBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
-        );
+        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
 
         Assert.NotNull(error);
         Assert.Equal("SPT installation path could not be resolved.", error.Error);
@@ -743,14 +717,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/create",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+            WebJsonSerializerContext.Default.CreateBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        var error = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.ErrorResponse
-        );
+        var error = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.ErrorResponse);
 
         Assert.NotNull(error);
         Assert.Equal("No matching mods found to back up.", error.Error);
@@ -800,14 +772,12 @@ public sealed class BackupEndpointsTests
         var response = await client.PostAsJsonAsync(
             $"{url}/api/backups/create",
             request,
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+            WebJsonSerializerContext.Default.CreateBackupRequest
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var result = await response.Content.ReadFromJsonAsync(
-            CheckModsExtendedJsonSerializerContext.Default.CreateBackupResponse
-        );
+        var result = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.CreateBackupResponse);
 
         Assert.NotNull(result);
         Assert.Empty(result.Created);
@@ -877,7 +847,7 @@ public sealed class BackupEndpointsTests
             var resp1 = await client.PostAsJsonAsync(
                 $"{url}/api/backups/restore",
                 new RestoreBackupRequest(ModIdOrName: "101"),
-                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+                WebJsonSerializerContext.Default.RestoreBackupRequest
             );
             Assert.Equal(HttpStatusCode.OK, resp1.StatusCode);
 
@@ -892,7 +862,7 @@ public sealed class BackupEndpointsTests
                     BackupZipPath: "C:/spt/backups/unmatched-1.0.0.zip",
                     ModIdOrName: "UnmatchedMod"
                 ),
-                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+                WebJsonSerializerContext.Default.RestoreBackupRequest
             );
             Assert.Equal(HttpStatusCode.OK, resp2.StatusCode);
             var updatedUnmatched = pendingState.Mods.Single(m => m.Local.Guid == "com.author.unmatched");
@@ -962,9 +932,7 @@ public sealed class BackupEndpointsTests
 
             var listResp = await client.GetAsync($"{url}/api/backups");
             Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
-            var list = await listResp.Content.ReadFromJsonAsync(
-                CheckModsExtendedJsonSerializerContext.Default.BackupsResponse
-            );
+            var list = await listResp.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.BackupsResponse);
             Assert.NotNull(list);
             Assert.Equal(2, list.Backups.Count);
             Assert.Contains(list.Backups, b => b.BackupZipPath == "C:/spt_a/backup.zip");
@@ -974,7 +942,7 @@ public sealed class BackupEndpointsTests
             var restoreB = await client.PostAsJsonAsync(
                 $"{url}/api/backups/restore",
                 new RestoreBackupRequest(BackupZipPath: "C:/spt_b/backup.zip"),
-                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+                WebJsonSerializerContext.Default.RestoreBackupRequest
             );
             Assert.False(restoreB.IsSuccessStatusCode);
             Assert.Empty(fakeBackup.RestoreCalls);
@@ -1061,7 +1029,7 @@ public sealed class BackupEndpointsTests
             var response = await client.PostAsJsonAsync(
                 $"{url}/api/backups/restore",
                 new RestoreBackupRequest(BackupZipPath: zipPath),
-                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+                WebJsonSerializerContext.Default.RestoreBackupRequest
             );
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -1172,6 +1140,11 @@ public sealed class BackupEndpointsTests
             }
 
             return Task.FromResult<OneOf<Success, BackupRestoreError>>(new Success());
+        }
+
+        public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
+        {
+            return ModBackupService.CollectModRelativePathsCore(mod, sptPath, new CheckModsExtended.Utils.FileSystem());
         }
     }
 }

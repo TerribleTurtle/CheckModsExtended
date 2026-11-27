@@ -283,7 +283,7 @@ public static class BackupEndpoints
 
             foreach (var mod in targetMods)
             {
-                var relPaths = ModBackupService.CollectModRelativePaths(mod, sptPath, fileSystem);
+                var relPaths = backupService.CollectModRelativePaths(mod, sptPath);
                 if (relPaths.Count == 0 && !string.IsNullOrWhiteSpace(mod.Local?.FilePath))
                 {
                     relPaths = [Path.GetRelativePath(sptPath, mod.Local.FilePath)];

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
+using CheckModsExtended.Services.Interfaces;
 using SemanticVersioning;
 using Spectre.Console;
 

@@ -133,15 +133,20 @@ public sealed class ModScannerService(
         var pluginsDir = Path.Combine(sptPath, "BepInEx", "plugins");
         List<Mod> mods = [];
 
-        // If BepInEx/plugins isn't at the resolved path, check the parent directory.
+        // If BepInEx/plugins isn't at the resolved path, check the resolved client root.
         // This handles split installations where the SPT server is nested inside the
         // game directory (e.g. Game/SPT/ has the server, but Game/ has BepInEx/).
         if (!fileSystem.DirectoryExists(pluginsDir))
         {
-            var parentPluginsDir = ResolveParentPluginsDir(sptPath);
-            if (parentPluginsDir is not null)
+            var bepInExRoot = ModPathUtils.TryResolveClientBepInExRoot(sptPath, fileSystem);
+            if (bepInExRoot is not null)
             {
-                pluginsDir = parentPluginsDir;
+                var resolvedPluginsDir = Path.Combine(bepInExRoot, "plugins");
+                if (fileSystem.DirectoryExists(resolvedPluginsDir))
+                {
+                    logger.LogInformation("BepInEx plugins found in client root: {PluginsDir}", resolvedPluginsDir);
+                    pluginsDir = resolvedPluginsDir;
+                }
             }
         }
 
@@ -237,18 +242,9 @@ public sealed class ModScannerService(
             return fileSystem.ReadAllTextAsync(testVersionFile).GetAwaiter().GetResult().Trim();
         }
 
-        var possiblePaths = new[]
+        foreach (var exe in ModPathUtils.SptServerExecutables)
         {
-            Path.Combine(sptPath, "SPT.Server.exe"),
-            Path.Combine(sptPath, "SPTarkov.Server.Core.dll"),
-            Path.Combine(sptPath, "SPT.Server.Linux"),
-            Path.Combine(sptPath, "SPT.Server"),
-            Path.Combine(sptPath, "Aki.Server.exe"),
-            Path.Combine(sptPath, "Aki.Server"),
-        };
-
-        foreach (var path in possiblePaths)
-        {
+            var path = Path.Combine(sptPath, exe);
             try
             {
                 if (fileSystem.FileExists(path))
@@ -270,41 +266,6 @@ public sealed class ModScannerService(
             {
                 reporter.CouldNotReadSptVersion(ex.Message);
             }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Checks whether the parent of <paramref name="sptPath"/> contains a BepInEx/plugins
-    /// directory and is itself a plausible SPT game root (contains EscapeFromTarkov.exe or
-    /// a BepInEx folder). Returns the resolved plugins path, or <c>null</c> if the parent
-    /// is not a valid game root.
-    /// </summary>
-    private string? ResolveParentPluginsDir(string sptPath)
-    {
-        var trimmed = ModPathUtils.TrimTrailingSeparators(sptPath);
-        var parentDir = Path.GetDirectoryName(trimmed);
-        if (parentDir is null)
-        {
-            return null;
-        }
-
-        // Safety check: only use the parent if it looks like a real SPT/game root.
-        var isGameRoot =
-            fileSystem.FileExists(Path.Combine(parentDir, "EscapeFromTarkov.exe"))
-            || fileSystem.DirectoryExists(Path.Combine(parentDir, "BepInEx"));
-
-        if (!isGameRoot)
-        {
-            return null;
-        }
-
-        var parentPluginsDir = Path.Combine(parentDir, "BepInEx", "plugins");
-        if (fileSystem.DirectoryExists(parentPluginsDir))
-        {
-            logger.LogInformation("BepInEx plugins found in parent directory: {PluginsDir}", parentPluginsDir);
-            return parentPluginsDir;
         }
 
         return null;

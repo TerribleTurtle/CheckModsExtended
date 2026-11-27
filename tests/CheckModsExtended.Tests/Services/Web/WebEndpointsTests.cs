@@ -430,7 +430,7 @@ public class WebEndpointsTests
             cts.Token,
             services =>
             {
-                services.AddSingleton<CheckModsExtended.Services.UI.IWebProgressTracker>(progressTracker);
+                services.AddSingleton<IWebProgressTracker>(progressTracker);
                 services.AddSingleton<IBrowserLauncher>(launcher);
             }
         );
@@ -967,11 +967,7 @@ public class WebEndpointsTests
             var matchesResp = await client.GetAsync($"{url}/api/confirmed-matches");
             Assert.Equal(HttpStatusCode.OK, matchesResp.StatusCode);
             var matches = await matchesResp.Content.ReadFromJsonAsync(
-                CheckModsExtended
-                    .Configuration
-                    .CheckModsExtendedJsonSerializerContext
-                    .Default
-                    .IReadOnlyListConfirmedMatchDto
+                WebJsonSerializerContext.Default.IReadOnlyListConfirmedMatchDto
             );
             Assert.NotNull(matches);
             Assert.Single(matches);
@@ -981,7 +977,7 @@ public class WebEndpointsTests
             var confirmResp = await client.PostAsJsonAsync(
                 $"{url}/api/confirm",
                 new ConfirmMatchRequest("guid.b", true),
-                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest
+                WebJsonSerializerContext.Default.ConfirmMatchRequest
             );
             Assert.Equal(HttpStatusCode.OK, confirmResp.StatusCode);
         }
@@ -1046,7 +1042,7 @@ public class WebEndpointsTests
             var postResp = await client.PostAsJsonAsync(
                 $"{url}/api/ignore",
                 new IgnoreRequest(555, "1.0.0", "2.0.0"),
-                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest
+                WebJsonSerializerContext.Default.IgnoreRequest
             );
             Assert.Equal(HttpStatusCode.OK, postResp.StatusCode);
             Assert.NotNull(cacheService.SavedRecord);
@@ -1217,9 +1213,7 @@ public class WebEndpointsTests
             var response = await client.GetAsync($"{url}/api/local");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-            var payload = await response.Content.ReadFromJsonAsync(
-                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.LocalScanResponse
-            );
+            var payload = await response.Content.ReadFromJsonAsync(WebJsonSerializerContext.Default.LocalScanResponse);
             Assert.NotNull(payload);
             Assert.NotNull(payload.MisplacedMods);
             Assert.Single(payload.MisplacedMods.WrongFolder);
@@ -1312,7 +1306,7 @@ public class WebEndpointsTests
             var ignoreResp = await client.PostAsJsonAsync(
                 $"{url}/api/ignore",
                 new IgnoreRequest(701, "1.0.0", "2.0.0"),
-                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest
+                WebJsonSerializerContext.Default.IgnoreRequest
             );
             Assert.Equal(HttpStatusCode.OK, ignoreResp.StatusCode);
             Assert.NotNull(cacheService.SavedRecord?.Response.MisplacedMods);

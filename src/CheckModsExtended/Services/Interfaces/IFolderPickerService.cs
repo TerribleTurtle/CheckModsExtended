@@ -1,6 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
-using CheckModsExtended.Services.Web;
+using CheckModsExtended.Models;
 
 namespace CheckModsExtended.Services.Interfaces;
 

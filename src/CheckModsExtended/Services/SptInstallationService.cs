@@ -1,5 +1,6 @@
 using CheckModsExtended.Models;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
 using Microsoft.Extensions.Logging;
 using SemanticVersioning;
@@ -25,26 +26,10 @@ public sealed class SptInstallationService(
     {
         logger.LogDebug("Validating SPT installation at: {SptPath}", sptPath);
 
-        var possiblePaths = new[]
-        {
-            Path.Combine(sptPath, "SPT.Server.exe"),
-            Path.Combine(sptPath, "SPTarkov.Server.Core.dll"),
-            Path.Combine(sptPath, "SPT.Server.Linux"),
-            Path.Combine(sptPath, "SPT.Server"),
-            Path.Combine(sptPath, "Aki.Server.exe"),
-            Path.Combine(sptPath, "Aki.Server"),
-        };
-        string? foundCorePath = null;
+        string? foundCorePath;
         try
         {
-            foreach (var path in possiblePaths)
-            {
-                if (fileSystem.FileExists(path))
-                {
-                    foundCorePath = path;
-                    break;
-                }
-            }
+            foundCorePath = ModPathUtils.FindFirstSptServerExecutable(sptPath, fileSystem);
 
             if (foundCorePath == null)
             {

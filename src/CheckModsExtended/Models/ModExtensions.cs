@@ -200,14 +200,14 @@ public static class ModExtensions
     }
 
     /// <summary>
-    /// Determines whether the mod is eligible for automatic update installation.
+    /// Determines whether the mod has an unsuppressed, unblocked target update version (even if no direct download link is available).
     /// </summary>
     /// <param name="mod">The mod to evaluate.</param>
     /// <returns>
     /// <c>true</c> if the mod is not suppressed or blocked and either has <see cref="UpdateStatus.UpdateAvailable"/>
-    /// or has <see cref="UpdateStatus.Incompatible"/> with both a compatible version and download link; otherwise <c>false</c>.
+    /// or has <see cref="UpdateStatus.Incompatible"/> with a compatible version; otherwise <c>false</c>.
     /// </returns>
-    public static bool IsEligibleForInstall(this Mod mod)
+    public static bool HasUpdateCandidate(this Mod mod)
     {
         if (
             mod.Update.UpdateSuppressed
@@ -224,7 +224,20 @@ public static class ModExtensions
         }
 
         return mod.Update.UpdateStatus == UpdateStatus.Incompatible
-            && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
-            && !string.IsNullOrWhiteSpace(mod.Update.DownloadLink);
+            && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString);
+    }
+
+    /// <summary>
+    /// Determines whether the mod is eligible for automatic update installation.
+    /// </summary>
+    /// <param name="mod">The mod to evaluate.</param>
+    /// <returns>
+    /// <c>true</c> if the mod is not suppressed or blocked, has a non-empty download link, and either has
+    /// <see cref="UpdateStatus.UpdateAvailable"/> or has <see cref="UpdateStatus.Incompatible"/> with a compatible version;
+    /// otherwise <c>false</c>.
+    /// </returns>
+    public static bool IsEligibleForInstall(this Mod mod)
+    {
+        return mod.HasUpdateCandidate() && !string.IsNullOrWhiteSpace(mod.Update.DownloadLink);
     }
 }

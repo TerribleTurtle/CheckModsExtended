@@ -3,7 +3,7 @@ namespace CheckModsExtended.Models;
 /// <summary>
 /// Options for filtering and sorting list outputs.
 /// </summary>
-public record ListFilterOptions
+public sealed record ListFilterOptions
 {
     /// <summary>
     /// Filter by type (e.g., Server or Client).

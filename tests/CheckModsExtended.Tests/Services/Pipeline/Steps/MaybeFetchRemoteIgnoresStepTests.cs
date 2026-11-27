@@ -88,6 +88,68 @@ public class MaybeFetchRemoteIgnoresStepTests
         Assert.Single(await store.LoadAsync());
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WhenLegacyCamelCaseUseCommunityListTrue_FetchesRemoteIgnores()
+    {
+        var remoteEntry = new IgnoredUpdate(999, "1.0.0", "1.1.0", Name: "CommunityMod", Source: IgnoreSource.Remote);
+        var client = new FakeRemoteIgnoreFileClient { IsConfigured = true, ResultToReturn = [remoteEntry] };
+        var store = new RecordingIgnoredUpdateStore();
+        var reporter = new FakeModCheckReporter();
+        var logger = new FakeLogger<MaybeFetchRemoteIgnoresStep>();
+        var staleOptions = Microsoft.Extensions.Options.Options.Create(
+            new IgnoredUpdateOptions { UseCommunityList = null }
+        );
+        var settingsService = new FakeSettingsService
+        {
+            SettingsJson = "{\"ignoredUpdateOptions\": {\"useCommunityList\": true}}",
+        };
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true };
+        var step = new MaybeFetchRemoteIgnoresStep(
+            client,
+            store,
+            reporter,
+            logger,
+            staleOptions,
+            settingsService,
+            runtimeConfig
+        );
+
+        await step.ExecuteAsync(new UpdateWorkflowContext { Args = [] }, CancellationToken.None);
+
+        Assert.True(store.SyncCalled);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenBothCamelAndPascalCaseKeysExist_PrefersPascalCase()
+    {
+        var remoteEntry = new IgnoredUpdate(999, "1.0.0", "1.1.0", Name: "CommunityMod", Source: IgnoreSource.Remote);
+        var client = new FakeRemoteIgnoreFileClient { IsConfigured = true, ResultToReturn = [remoteEntry] };
+        var store = new RecordingIgnoredUpdateStore();
+        var reporter = new FakeModCheckReporter();
+        var logger = new FakeLogger<MaybeFetchRemoteIgnoresStep>();
+        var staleOptions = Microsoft.Extensions.Options.Options.Create(
+            new IgnoredUpdateOptions { UseCommunityList = null }
+        );
+        var settingsService = new FakeSettingsService
+        {
+            SettingsJson = "{\"IgnoredUpdateOptions\": {\"useCommunityList\": false, \"UseCommunityList\": true}}",
+        };
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true };
+        var step = new MaybeFetchRemoteIgnoresStep(
+            client,
+            store,
+            reporter,
+            logger,
+            staleOptions,
+            settingsService,
+            runtimeConfig
+        );
+
+        await step.ExecuteAsync(new UpdateWorkflowContext { Args = [] }, CancellationToken.None);
+
+        Assert.True(store.SyncCalled);
+    }
+
     private sealed class RecordingIgnoredUpdateStore : CheckModsExtended.Services.Interfaces.IIgnoredUpdateStore
     {
         private readonly System.Collections.Generic.List<IgnoredUpdate> _entries = [];

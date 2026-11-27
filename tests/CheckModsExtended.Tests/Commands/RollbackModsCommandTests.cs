@@ -567,7 +567,7 @@ public sealed class RollbackModsCommandTests
         };
         var misplacedAnalyzer = new StubMisplacedAnalyzer(misplacedMod);
         var scanCache = new FakeScanCacheService();
-        var cachedDto = new CheckModsExtended.Services.Web.ModDto(
+        var cachedDto = new ModDto(
             Id: 999,
             Name: "ValidMod (Forge)",
             LocalName: "ValidMod",
@@ -581,11 +581,7 @@ public sealed class RollbackModsCommandTests
             LocalGuid: "com.author.validmod"
         );
         await scanCache.SaveCacheAsync(
-            new ScanCacheRecord(
-                DateTimeOffset.UtcNow,
-                @"C:\Games\SPT",
-                new CheckModsExtended.Services.Web.ScanResponse([cachedDto], null, "3.11.0")
-            )
+            new ScanCacheRecord(DateTimeOffset.UtcNow, @"C:\Games\SPT", new ScanResponse([cachedDto], null, "3.11.0"))
         );
 
         var command = new RollbackModsCommand(
@@ -815,6 +811,15 @@ public sealed class RollbackModsCommandTests
         {
             RestoreCalls.Add((backup, sptPath));
             return Task.FromResult(RestoreResultToReturn);
+        }
+
+        public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
+        {
+            return CheckModsExtended.Services.ModBackupService.CollectModRelativePathsCore(
+                mod,
+                sptPath,
+                new CheckModsExtended.Utils.FileSystem()
+            );
         }
     }
 }

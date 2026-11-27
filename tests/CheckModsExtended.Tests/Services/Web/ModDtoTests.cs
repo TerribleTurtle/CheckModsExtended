@@ -1,4 +1,4 @@
-using CheckModsExtended.Services.Web;
+using CheckModsExtended.Models;
 using Xunit;
 
 namespace CheckModsExtended.Tests.Services.Web;
