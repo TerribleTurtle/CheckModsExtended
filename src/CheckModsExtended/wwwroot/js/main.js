@@ -112,6 +112,23 @@ export function createModManager() {
             if (savedSortCol) this.sort.column = savedSortCol;
             if (savedSortDir) this.sort.direction = savedSortDir;
 
+            const startupParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+            const fromCli = startupParams.has('cli');
+            const rawTypeParam = (startupParams.get('type') || '').trim().toLowerCase();
+            if (['all', 'server', 'client', 'paired'].includes(rawTypeParam)) {
+                this.filters.type = rawTypeParam;
+            }
+            if ((fromCli || startupParams.has('type')) && typeof window !== 'undefined' && window.history?.replaceState) {
+                const cleanParams = new URLSearchParams(startupParams);
+                cleanParams.delete('cli');
+                cleanParams.delete('type');
+                const nextSearch = cleanParams.toString();
+                const nextUrl = nextSearch
+                    ? `${window.location.pathname}?${nextSearch}${window.location.hash}`
+                    : `${window.location.pathname}${window.location.hash}`;
+                window.history.replaceState({}, document.title, nextUrl);
+            }
+
             if (typeof this.loadSavedSptPaths === 'function') {
                 this.loadSavedSptPaths();
             }
@@ -148,22 +165,23 @@ export function createModManager() {
                     const cachedMisplaced = responseData.misplacedMods || responseData.MisplacedMods || cacheData?.lastScanResult?.misplacedMods || cacheData?.misplacedMods;
                     this.misplacedMods = this.normalizeMisplacedMods(cachedMisplaced);
                     this.meta.lastScan = new Date(cachedAt).getTime();
-                    
-                    const urlParams = new URLSearchParams(window.location.search);
-                    if (urlParams.has('cli')) {
-                        window.history.replaceState({}, document.title, window.location.pathname);
-                    } else {
+
+                    if (!fromCli) {
                         // Check if cache is older than 24 hours (86,400,000 ms)
                         const cacheAge = Date.now() - this.meta.lastScan;
                         if (cacheAge > 86400000) {
                             this.showToast("Your scan data is older than 24 hours. A fresh scan is recommended.", "warning");
                         }
-                        
+
                         // Run lightweight drift detection
                         setTimeout(() => this.checkDrift(), 1000);
                     }
                 } else if (this.meta.sptVersion) {
-                    this.handleScan();
+                    if (this.ui.showCommunityListModal) {
+                        this.ui.pendingInitialScan = true;
+                    } else {
+                        this.handleScan();
+                    }
                 }
                 this.ui.initialLoading = false;
             });
@@ -495,27 +513,57 @@ export function createModManager() {
         },
 
         /**
-         * Persists the user's community ignore-list opt-in choice and triggers a rescan when enabled.
+         * Persists the user's community ignore-list opt-in choice and triggers a rescan when enabled or deferred.
          * @param {boolean} useCommunityList - Whether to enable the community ignore list.
          * @param {Event} [btnEvent] - Optional button click event for loading indicator styling.
          * @returns {Promise<void>}
          */
         async setupCommunityList(useCommunityList, btnEvent) {
-            if (btnEvent) btnEvent.target.classList.add('is-loading');
+            const btnEl = btnEvent?.currentTarget || btnEvent?.target;
+            if (btnEl) btnEl.classList.add('is-loading');
             try {
                 if (!this.settings) this.settings = normalizeSettings(await ApiService.fetchSettings());
                 if (!this.settings.IgnoredUpdateOptions) this.settings.IgnoredUpdateOptions = {};
                 this.settings.IgnoredUpdateOptions.UseCommunityList = useCommunityList;
                 await ApiService.saveSettings(this.settings);
+                const shouldScan = Boolean(useCommunityList || this.ui.pendingInitialScan);
+                this.ui.pendingInitialScan = false;
                 this.ui.showCommunityListModal = false;
+                if (this.ui.lastFocus) {
+                    this.ui.lastFocus.focus();
+                    this.ui.lastFocus = null;
+                }
                 this.showToast('Community list preference saved.', 'success');
-                if (useCommunityList) {
+                if (shouldScan && this.meta.sptVersion) {
                     this.handleScan();
                 }
             } catch (e) {
                 this.showToast(`Error saving settings: ${e.message}`, 'error');
             } finally {
-                if (btnEvent) btnEvent.target.classList.remove('is-loading');
+                if (btnEl) btnEl.classList.remove('is-loading');
+            }
+        },
+
+        /**
+         * Persists `UseCommunityList = false` when the first-run modal is dismissed via backdrop, Escape, or close button,
+         * and triggers any deferred cold-start scan.
+         * @param {boolean} [hadPendingScan=false] - Whether an initial cold-start scan was deferred for the modal.
+         * @returns {Promise<void>}
+         */
+        async dismissCommunityListModal(hadPendingScan = false) {
+            try {
+                if (!this.settings) this.settings = normalizeSettings(await ApiService.fetchSettings());
+                if (!this.settings.IgnoredUpdateOptions) this.settings.IgnoredUpdateOptions = {};
+                if (this.settings.IgnoredUpdateOptions.UseCommunityList == null) {
+                    this.settings.IgnoredUpdateOptions.UseCommunityList = false;
+                    await ApiService.saveSettings(this.settings);
+                }
+            } catch (e) {
+                console.error('Failed to persist dismissed community list preference:', e);
+            } finally {
+                if (hadPendingScan && this.meta.sptVersion && !this.ui.scanning) {
+                    this.handleScan();
+                }
             }
         }
     };

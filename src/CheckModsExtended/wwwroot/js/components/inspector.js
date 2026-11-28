@@ -236,13 +236,43 @@ export const inspectorMethods = {
     },
 
     /**
-     * Closes all open modal dialogs and restores keyboard focus to the triggering element.
+     * Toggles the header Tools dropdown menu and closes conflicting popovers.
+     * @returns {void}
+     */
+    toggleToolsMenu() {
+        this.ui.showPathSwitcher = false;
+        this.ui.showToolsMenu = !this.ui.showToolsMenu;
+    },
+
+    /**
+     * Moves keyboard focus across enabled items inside the header Tools dropdown menu.
+     * @param {number} delta - Direction offset (`1` for next, `-1` for previous).
+     * @returns {void}
+     */
+    focusToolsMenuItem(delta) {
+        const menu = document.getElementById('tools-menu-dropdown');
+        if (!menu) return;
+        const items = Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'));
+        if (items.length === 0) return;
+        const currentIdx = items.indexOf(document.activeElement);
+        const nextIdx = currentIdx === -1
+            ? (delta > 0 ? 0 : items.length - 1)
+            : (currentIdx + delta + items.length) % items.length;
+        items[nextIdx].focus();
+    },
+
+    /**
+     * Closes all open modal dialogs, persists a dismissed first-run community modal preference, and restores focus.
      * @returns {void}
      */
     closeModals() {
+        const wasCommunityModalOpen = Boolean(this.ui.showCommunityListModal);
+        const hadPendingScan = Boolean(this.ui.pendingInitialScan);
+        this.ui.showToolsMenu = false;
         this.ui.showIgnoreModal = false;
         this.ui.showSettingsModal = false;
         this.ui.showCommunityListModal = false;
+        this.ui.pendingInitialScan = false;
         this.ui.showConfirmModal = false;
         this.ui.backupsModalOpen = false;
         this.ui.updateModalOpen = false;
@@ -252,6 +282,9 @@ export const inspectorMethods = {
         if (this.ui.lastFocus) {
             this.ui.lastFocus.focus();
             this.ui.lastFocus = null;
+        }
+        if (wasCommunityModalOpen && typeof this.dismissCommunityListModal === 'function') {
+            this.dismissCommunityListModal(hadPendingScan);
         }
     },
 
@@ -456,7 +489,7 @@ export const inspectorMethods = {
      */
     getStatusClass(mod) {
         if (!mod) return 'status-unknown';
-        if (mod.needsConfirmation) return 'status-update';
+        if (mod.needsConfirmation) return 'status-confirm';
         if (mod.isIgnored) return 'status-unknown';
         if (mod.status === 'UpToDate') return 'status-ok';
         if (mod.status === 'NewerInstalled') return 'status-newer';
@@ -501,13 +534,18 @@ export const inspectorMethods = {
     },
 
     /**
-     * Handles global keyboard shortcuts (`Escape`, `j`/`k`, `ArrowUp`/`ArrowDown`) for modals and table row navigation.
+     * Handles global keyboard shortcuts (`Escape`, `j`/`k`, `ArrowUp`/`ArrowDown`) for menus, modals, and table row navigation.
      * @param {KeyboardEvent} e - Keydown event.
      * @returns {void}
      */
     handleKeydown(e) {
         const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.showCommunityListModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal || this.ui.showDiagnosticsModal;
         if (e.key === 'Escape') {
+            if (this.ui.showToolsMenu) {
+                this.ui.showToolsMenu = false;
+                document.querySelector('.tools-menu-btn')?.focus();
+                return;
+            }
             if (this.ui.showPathSwitcher) {
                 this.ui.showPathSwitcher = false;
                 document.querySelector('.path-switcher-btn')?.focus();
@@ -525,7 +563,7 @@ export const inspectorMethods = {
 
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
 
-        if (!modalOpen && !this.ui.showPathSwitcher && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        if (!modalOpen && !this.ui.showPathSwitcher && !this.ui.showToolsMenu && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             if (this.filteredMods.length === 0) return;
             e.preventDefault();
             let idx = -1;

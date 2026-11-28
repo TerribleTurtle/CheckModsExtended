@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -20,10 +20,13 @@
     </script>
     <script>
         const savedTheme = localStorage.getItem('cme-theme');
-        if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+        const resolvedTheme = (savedTheme === 'light' || savedTheme === 'dark')
+            ? savedTheme
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.dataset.theme = resolvedTheme;
     </script>
 </head>
-<body x-data="modManager()" @keydown.window="handleKeydown($event); if ($event.key === '/' && $event.target.tagName !== 'INPUT' && $event.target.tagName !== 'TEXTAREA') { $event.preventDefault(); $refs.searchInput?.focus(); }">
+<body x-data="modManager()" @keydown.window="handleKeydown($event); if ($event.key === '/' && !ui.showToolsMenu && !ui.showPathSwitcher && $event.target.tagName !== 'INPUT' && $event.target.tagName !== 'TEXTAREA' && $event.target.tagName !== 'SELECT') { $event.preventDefault(); $refs.searchInput?.focus(); }">
     <a href="#main-content" class="skip-link sr-only sr-only-focusable">Skip to main content</a>
     <div id="a11y-announcer" aria-live="polite" class="sr-only" x-text="`Showing ${filteredMods.length} of ${mods.length} mods.`"></div>
 
@@ -35,46 +38,58 @@
                     <h1 class="font-brand">CHECK_MODS_EXTENDED</h1>
                 </div>
                 <span class="version-tag" x-text="'v' + meta.appVersion" x-show="meta.appVersion"></span>
-                <a href="https://github.com/TerribleTurtle/CheckModsExtended/releases/latest" target="_blank" class="version-tag badge-warning update-link" x-show="meta.appUpdateAvailable" title="An update is available!" style="text-decoration: none;">Update Available!</a>
+                <a href="https://github.com/TerribleTurtle/CheckModsExtended/releases/latest" target="_blank" rel="noopener noreferrer" class="version-tag badge-warning update-link" x-show="meta.appUpdateAvailable" title="An update is available!" style="text-decoration: none;">Update Available!</a>
 
                 <!-- Active SPT Path Switcher -->
                 <div class="path-switcher-container">
-                    <button type="button" class="path-switcher-btn" @click="togglePathSwitcher()" :disabled="ui.scanning || updater.installing" :title="meta.sptPath || 'Switch SPT Installation Path'">
-                        <span>📁</span>
+                    <button type="button" class="path-switcher-btn" aria-haspopup="listbox" :aria-expanded="ui.showPathSwitcher ? 'true' : 'false'" @click="togglePathSwitcher()" :disabled="ui.scanning || updater.installing" :title="meta.sptPath || 'Switch SPT Installation Path'">
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                        </svg>
                         <span x-text="meta.sptPath ? (meta.sptPath.split(/[\\/]/).filter(Boolean).pop() || meta.sptPath) : 'SPT Root'"></span>
-                        <span class="version-tag ml-1" x-text="'SPT v' + (meta.sptVersion || '?')" x-show="meta.sptVersion"></span>
-                        <span style="font-size: 8px; opacity: 0.7;">▼</span>
+                        <span class="version-tag ml-1" x-text="'SPT v' + meta.sptVersion" x-show="meta.sptVersion"></span>
+                        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
                     </button>
                     <div class="path-switcher-popover" x-show="ui.showPathSwitcher" @click.outside="ui.showPathSwitcher = false" style="display: none;">
                         <div class="flex items-center justify-between gap-xs mb-2">
                             <div class="font-semibold text-xs text-primary">SPT Installations</div>
                             <button type="button" class="btn-primary text-2xs" @click="pickSptFolder()" :disabled="ui.pickingFolder" title="Add or switch SPT folder via Windows Explorer">
-                                <span x-text="ui.pickingFolder ? 'Opening…' : '📂 Browse…'"></span>
+                                <span x-text="ui.pickingFolder ? 'Opening…' : 'Browse…'"></span>
                             </button>
                         </div>
 
                         <!-- Saved SPT Folders List -->
-                        <div class="saved-paths-list mb-2" role="listbox" aria-label="Saved SPT folders">
+                        <div class="saved-paths-list mb-2" role="listbox" aria-label="Saved SPT folders" @keydown="handleSavedPathKeydown($event)">
                             <template x-if="!ui.savedSptPaths || ui.savedSptPaths.length === 0">
                                 <div class="text-2xs text-muted p-2">No saved SPT folders yet. Click Browse to add one.</div>
                             </template>
                             <template x-for="saved in ui.savedSptPaths" :key="saved.path">
-                                <div class="saved-path-item" :class="{'active': isCurrentSptPath(saved.path)}" @click="setSptPath(saved.path)">
-                                    <div class="flex flex-col overflow-hidden flex-1">
-                                        <div class="flex items-center gap-xs">
-                                            <span x-text="isCurrentSptPath(saved.path) ? '⚡' : '📁'"></span>
-                                            <span class="font-semibold text-xs text-primary truncate" x-text="saved.name"></span>
-                                            <template x-if="saved.sptVersion">
-                                                <span class="version-tag text-2xs" x-text="'SPT v' + saved.sptVersion"></span>
-                                            </template>
-                                            <template x-if="isCurrentSptPath(saved.path)">
-                                                <span class="badge badge-success text-2xs">Active</span>
-                                            </template>
+                                <div class="saved-path-row">
+                                    <div class="saved-path-item"
+                                         role="option"
+                                         tabindex="0"
+                                         :aria-selected="isCurrentSptPath(saved.path) ? 'true' : 'false'"
+                                         :class="{'active': isCurrentSptPath(saved.path)}"
+                                         @click="setSptPath(saved.path)"
+                                         @keydown.enter.prevent="setSptPath(saved.path)"
+                                         @keydown.space.prevent="setSptPath(saved.path)">
+                                        <div class="flex flex-col overflow-hidden flex-1">
+                                            <div class="flex items-center gap-xs">
+                                                <span class="font-semibold text-xs text-primary truncate" x-text="saved.name"></span>
+                                                <template x-if="saved.sptVersion">
+                                                    <span class="version-tag text-2xs" x-text="'SPT v' + saved.sptVersion"></span>
+                                                </template>
+                                                <template x-if="isCurrentSptPath(saved.path)">
+                                                    <span class="badge badge-success text-2xs">Active</span>
+                                                </template>
+                                            </div>
+                                            <div class="font-mono text-2xs text-muted truncate mt-05" x-text="saved.path" :title="saved.path"></div>
                                         </div>
-                                        <div class="font-mono text-2xs text-muted truncate mt-05" x-text="saved.path" :title="saved.path"></div>
                                     </div>
                                     <template x-if="!isCurrentSptPath(saved.path)">
-                                        <button type="button" class="btn-icon-action text-2xs" title="Remove from saved folders" @click.stop="removeSavedSptPath(saved.path)">✕</button>
+                                        <button type="button" class="btn-icon-action saved-path-remove" :aria-label="`Remove ${saved.name} from saved folders`" title="Remove from saved folders" @click.stop="removeSavedSptPath(saved.path)">✕</button>
                                     </template>
                                 </div>
                             </template>
@@ -99,35 +114,60 @@
                 </span>
             </div>
 
-            <!-- Primary Action Buttons in Header -->
+            <!-- Decluttered 3-Action Command Bar + Tools Menu + Theme Toggle -->
             <div class="header-controls">
-                <button class="btn-primary" @click="handleScan()" :disabled="ui.scanning" :class="{'is-loading': ui.scanning}" title="Scan local mods and check SPT Forge for updates">
-                    <span x-text="ui.scanning ? 'SCANNING…' : 'RESCAN MODS'"></span>
+                <button type="button" class="btn-primary" @click="handleScan()" :disabled="ui.scanning || !meta.sptVersion" :class="{'is-loading': ui.scanning}" title="Scan local mods and check SPT Forge for updates">
+                    <span x-text="ui.scanning ? 'Scanning…' : 'Rescan'"></span>
                 </button>
-                <button class="btn-secondary" @click="handleLocalScan()" :disabled="ui.scanning" title="Scan local mods offline without querying SPT Forge">
-                    <span>LOCAL SCAN</span>
+                <button type="button" class="btn-secondary" @click="previewAllSafeUpdates()" :disabled="ui.scanning || safeUpdates.length === 0" title="Preview and update verified safe mods">
+                    <span>Preview Safe Updates</span>
+                    <span class="tab-badge" x-show="safeUpdates.length > 0" x-text="safeUpdates.length"></span>
                 </button>
-                <button class="btn-secondary" @click="previewAllSafeUpdates()" :disabled="ui.scanning || safeUpdates.length === 0" title="Preview and update verified safe mods">
-                    <span>UPDATE SAFE MODS</span>
-                    <span class="tab-badge ml-1" x-show="safeUpdates.length > 0" x-text="safeUpdates.length"></span>
+
+                <!-- Accessible Tools Menu -->
+                <div class="tools-menu-container">
+                    <button type="button" class="btn-secondary tools-menu-btn" aria-haspopup="menu" :aria-expanded="ui.showToolsMenu ? 'true' : 'false'" aria-controls="tools-menu-dropdown" @click="toggleToolsMenu()">
+                        <span>Tools</span>
+                        <svg aria-hidden="true" class="tools-menu-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    </button>
+                    <div id="tools-menu-dropdown" class="tools-menu-popover" role="menu" aria-label="Tools" x-show="ui.showToolsMenu" @click.outside="ui.showToolsMenu = false" @keydown.arrow-down.prevent="focusToolsMenuItem(1)" @keydown.arrow-up.prevent="focusToolsMenuItem(-1)" style="display: none;">
+                        <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; handleLocalScan()" :disabled="ui.scanning || !meta.sptVersion">
+                            <span class="tools-menu-item-label">Local Scan</span>
+                        </button>
+                        <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; openBackupsModal()">
+                            <span class="tools-menu-item-label">Backups</span>
+                        </button>
+                        <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; showIgnoreDashboard()">
+                            <span class="tools-menu-item-label">Ignored</span>
+                            <span class="tab-badge" x-show="counts.ignored > 0" x-text="counts.ignored"></span>
+                        </button>
+                        <div class="tools-menu-divider" role="separator"></div>
+                        <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; openDiscordModal()">
+                            <span class="tools-menu-item-label">Discord Summary</span>
+                        </button>
+                        <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; openDiagnosticsModal()">
+                            <span class="tools-menu-item-label">Diagnostics</span>
+                        </button>
+                        <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; showSettingsDashboard()">
+                            <span class="tools-menu-item-label">Settings &amp; Shortcuts</span>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="button" class="theme-toggle" @click="toggleTheme()" :aria-label="meta.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'" :title="meta.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'">
+                    <svg x-show="meta.theme === 'dark'" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                    <svg x-show="meta.theme !== 'dark'" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+                        <circle cx="12" cy="12" r="5"></circle>
+                        <line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line>
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                        <line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line>
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+                    </svg>
                 </button>
-                <button class="btn-secondary" @click="openBackupsModal()" title="View and restore mod archives">
-                    <span>BACKUPS</span>
-                </button>
-                <button class="btn-secondary" @click="showIgnoreDashboard()" title="Manage ignored mod updates">
-                    <span>IGNORED</span>
-                    <span class="tab-badge ml-1" x-show="counts.ignored > 0" x-text="counts.ignored"></span>
-                </button>
-                <button class="btn-secondary" @click="exportDiscordSummary()" title="Copy formatted summary for Discord support">
-                    <span>DISCORD SUPPORT</span>
-                </button>
-                <button class="btn-secondary" @click="openDiagnosticsModal()" title="Export debug bundle and logs">
-                    <span>DIAGNOSTICS</span>
-                </button>
-                <button class="btn-secondary" @click="showSettingsDashboard()" title="Application settings">
-                    <span>SETTINGS</span>
-                </button>
-                <button class="theme-toggle" @click="toggleTheme()" aria-label="Toggle theme" x-text="meta.theme === 'dark' ? '🌙' : '☀️'"></button>
             </div>
         </header>
 
@@ -156,46 +196,46 @@
         <main class="dashboard" id="main-content">
             <!-- Potential Drift Banner -->
             <template x-if="ui.driftDetected && !ui.scanning">
-                <div class="dashboard-summary-banner flex items-center gap-sm p-2 mb-1" style="background: rgba(234, 179, 8, 0.1); border: 1px solid rgba(234, 179, 8, 0.4); justify-content: space-between;">
+                <div class="dashboard-summary-banner banner-warning flex items-center justify-between gap-sm">
                     <div>
-                        <span class="text-warning font-semibold">⚠️ Potential Local Changes Detected:</span>
-                        <span class="opacity-80 text-xs ml-2">Mods on your disk differ from cached results.</span>
+                        <span class="text-warning font-semibold">Potential Local Changes Detected:</span>
+                        <span class="text-secondary text-xs ml-2">Mods on your disk differ from cached results.</span>
                     </div>
-                    <button class="btn-primary text-xs" @click="handleScan()">RESCAN MODS</button>
+                    <button type="button" class="btn-primary text-xs" @click="handleScan()">Rescan</button>
                 </div>
             </template>
 
             <!-- Misplaced Mods Warning Banner -->
             <template x-if="misplacedMods && misplacedMods.length > 0">
-                <div class="dashboard-summary-banner p-2 mb-1" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.4);">
-                    <div class="flex items-center gap-sm" style="justify-content: space-between; flex-wrap: wrap;">
+                <div class="dashboard-summary-banner banner-error">
+                    <div class="flex items-center justify-between gap-sm flex-wrap">
                         <div class="flex items-center gap-sm">
-                            <span class="text-error font-semibold">⚠️ Improperly Installed Mods:</span>
+                            <span class="text-error font-semibold">Improperly Installed Mods:</span>
                             <span class="text-xs">
                                 Detected <strong x-text="misplacedMods.length"></strong> misplaced or cross-installed items skipped from scan.
                             </span>
                         </div>
-                        <button class="btn-secondary text-xs" @click="ui.showMisplacedDetails = !ui.showMisplacedDetails">
+                        <button type="button" class="btn-secondary text-xs" @click="ui.showMisplacedDetails = !ui.showMisplacedDetails">
                             <span x-text="ui.showMisplacedDetails ? 'Hide Details' : 'Show Details'"></span>
                         </button>
                     </div>
-                    <div x-show="ui.showMisplacedDetails" class="mt-2" style="border-top: 1px solid rgba(239, 68, 68, 0.2); padding-top: 4px; max-height: 160px; overflow-y: auto;">
-                        <table class="w-full text-xs" style="border-collapse: collapse;">
+                    <div x-show="ui.showMisplacedDetails" class="misplaced-table-wrapper mt-2">
+                        <table class="misplaced-table">
                             <thead>
-                                <tr style="border-bottom: 1px solid var(--border-subtle); text-align: left; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;">
-                                    <th style="padding: 2px 6px;">Path</th>
-                                    <th style="padding: 2px 6px;">Detected Mod(s)</th>
-                                    <th style="padding: 2px 6px;">Issue</th>
-                                    <th style="padding: 2px 6px;">Suggested Location</th>
+                                <tr>
+                                    <th>Path</th>
+                                    <th>Detected Mod(s)</th>
+                                    <th>Issue</th>
+                                    <th>Suggested Location</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <template x-for="(item, idx) in misplacedMods" :key="idx">
-                                    <tr style="border-bottom: 1px solid var(--border-subtle);">
-                                        <td style="padding: 2px 6px; font-family: var(--font-mono); font-size: 0.75rem; word-break: break-all;" x-text="item.foundPath"></td>
-                                        <td style="padding: 2px 6px; font-size: 0.75rem;" x-text="item.modsLabel || item.name || '—'"></td>
-                                        <td style="padding: 2px 6px; color: var(--status-warning);" x-text="item.reason"></td>
-                                        <td style="padding: 2px 6px; font-family: var(--font-mono); font-size: 0.75rem;" x-text="item.suggestedPath || '—'"></td>
+                                    <tr>
+                                        <td class="font-mono" x-text="item.foundPath"></td>
+                                        <td x-text="item.modsLabel || item.name || '—'"></td>
+                                        <td class="text-warning" x-text="item.reason"></td>
+                                        <td class="font-mono" x-text="item.suggestedPath || '—'"></td>
                                     </tr>
                                 </template>
                             </tbody>
@@ -203,6 +243,50 @@
                     </div>
                 </div>
             </template>
+
+            <!-- ───── Proportional Loadout Health Strip ───── -->
+            <section class="health-strip" role="region" aria-label="Loadout Health Summary" x-show="mods.length > 0" style="display: none;">
+                <div class="health-strip-header">
+                    <div class="health-strip-title">
+                        <span>Loadout Health</span>
+                        <span class="health-strip-total" x-text="`${counts.total} ${counts.total === 1 ? 'mod' : 'mods'}`"></span>
+                    </div>
+                    <div class="health-strip-legend">
+                        <button type="button" class="health-legend-btn" @click="setFilter('ok')">
+                            <span class="health-legend-dot health-segment-ok" aria-hidden="true"></span>
+                            <span>Up to Date</span>
+                            <span class="health-legend-count" x-text="counts.upToDate"></span>
+                        </button>
+                        <button type="button" class="health-legend-btn" @click="setFilter('updates')">
+                            <span class="health-legend-dot health-segment-update" aria-hidden="true"></span>
+                            <span>Updates</span>
+                            <span class="health-legend-count" x-text="counts.updatesAvailable"></span>
+                        </button>
+                        <button type="button" class="health-legend-btn" x-show="counts.needsConfirmation > 0" @click="setFilter('confirm')">
+                            <span class="health-legend-dot health-segment-confirm" aria-hidden="true"></span>
+                            <span>Confirm</span>
+                            <span class="health-legend-count" x-text="counts.needsConfirmation"></span>
+                        </button>
+                        <button type="button" class="health-legend-btn" x-show="(counts.updatesBlocked + counts.incompatible) > 0" @click="setFilter(counts.incompatible > 0 ? 'incompatible' : 'blocked')">
+                            <span class="health-legend-dot health-segment-error" aria-hidden="true"></span>
+                            <span>Blocked / Incompatible</span>
+                            <span class="health-legend-count" x-text="counts.updatesBlocked + counts.incompatible"></span>
+                        </button>
+                        <button type="button" class="health-legend-btn" x-show="(counts.unknown + counts.ignored) > 0" @click="setFilter(counts.unknown > 0 ? 'unknown' : 'ignored')">
+                            <span class="health-legend-dot health-segment-muted" aria-hidden="true"></span>
+                            <span>Unknown / Ignored</span>
+                            <span class="health-legend-count" x-text="counts.unknown + counts.ignored"></span>
+                        </button>
+                    </div>
+                </div>
+                <div class="health-strip-bar" aria-hidden="true">
+                    <div class="health-segment health-segment-ok" x-show="counts.upToDate > 0" :style="`width: ${counts.total > 0 ? (counts.upToDate / counts.total * 100) : 0}%`" :title="`Up to Date: ${counts.upToDate}`"></div>
+                    <div class="health-segment health-segment-update" x-show="counts.updatesAvailable > 0" :style="`width: ${counts.total > 0 ? (counts.updatesAvailable / counts.total * 100) : 0}%`" :title="`Updates Ready: ${counts.updatesAvailable}`"></div>
+                    <div class="health-segment health-segment-confirm" x-show="counts.needsConfirmation > 0" :style="`width: ${counts.total > 0 ? (counts.needsConfirmation / counts.total * 100) : 0}%`" :title="`Needs Confirmation: ${counts.needsConfirmation}`"></div>
+                    <div class="health-segment health-segment-error" x-show="(counts.updatesBlocked + counts.incompatible) > 0" :style="`width: ${counts.total > 0 ? ((counts.updatesBlocked + counts.incompatible) / counts.total * 100) : 0}%`" :title="`Blocked / Incompatible: ${counts.updatesBlocked + counts.incompatible}`"></div>
+                    <div class="health-segment health-segment-muted" x-show="(counts.unknown + counts.ignored) > 0" :style="`width: ${counts.total > 0 ? ((counts.unknown + counts.ignored) / counts.total * 100) : 0}%`" :title="`Unknown / Ignored: ${counts.unknown + counts.ignored}`"></div>
+                </div>
+            </section>
 
             <!-- ───── Faceted Filter Bar (ModFilterBar) ───── -->
             <section class="mod-filter-bar" aria-label="Mod Filters">
@@ -256,11 +340,55 @@
                 </div>
             </section>
 
-            <!-- ───── Workspace Split View: Table (Left) & Docked Inspector (Right) ───── -->
-            <div class="workspace-split" :class="{'has-inspector': selectedMod}">
-                <!-- Left Pane: High-Density 8-Column Mod Grid -->
+            <!-- ───── Workspace Split View: Table (Left) & Persistent Desktop Inspector (Right) ───── -->
+            <div class="workspace-split" :class="{'has-inspector': Boolean(selectedMod), 'has-dock': Boolean(meta.sptVersion || selectedMod || mods.length > 0)}">
+                <!-- Left Pane: High-Density Mod Grid & Cold-Start Empty States -->
                 <div class="workspace-main">
-                    <div class="table-container relative">
+                    <!-- Cold-Start SPT Folder Picker Empty State -->
+                    <div class="empty-state" x-show="!ui.initialLoading && !meta.sptVersion && mods.length === 0" style="display: none;">
+                        <div class="empty-state-card">
+                            <h2>Select Your SPT Installation</h2>
+                            <p>No valid SPT installation was detected in the startup directory. Browse to your SPT root folder or paste its path below to scan your mods.</p>
+                            <div class="text-2xs font-mono text-muted truncate" x-show="meta.sptPath" x-text="'Checked: ' + meta.sptPath" :title="meta.sptPath"></div>
+                            <div class="flex gap-sm flex-wrap mt-2">
+                                <button type="button" class="btn-primary" @click="pickSptFolder()" :disabled="ui.pickingFolder">
+                                    <span x-text="ui.pickingFolder ? 'Opening…' : 'Browse SPT Folder…'"></span>
+                                </button>
+                            </div>
+                            <div class="flex gap-xs mt-1">
+                                <input type="text" x-model="ui.pathInput" placeholder="Or paste folder path (e.g. D:\SPT)" aria-label="Cold-start SPT installation path" class="form-input flex-1 text-xs font-mono" @keydown.enter="setSptPath(ui.pathInput)">
+                                <button type="button" class="btn-secondary text-xs" @click="setSptPath(ui.pathInput)">Set Folder</button>
+                            </div>
+                            <template x-if="ui.savedSptPaths && ui.savedSptPaths.length > 0">
+                                <div class="mt-2">
+                                    <div class="detail-section-title">Recent SPT Installations</div>
+                                    <div class="flex gap-xs flex-wrap">
+                                        <template x-for="saved in ui.savedSptPaths" :key="saved.path">
+                                            <button type="button" class="btn-secondary text-xs" @click="setSptPath(saved.path)" :title="saved.path">
+                                                <span x-text="saved.name"></span>
+                                                <span class="version-tag" x-show="saved.sptVersion" x-text="'v' + saved.sptVersion"></span>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- Valid SPT 0-Mod Empty State -->
+                    <div class="empty-state" x-show="!ui.initialLoading && Boolean(meta.sptVersion) && mods.length === 0 && !ui.scanning" style="display: none;">
+                        <div class="empty-state-card">
+                            <h2>No Mods Found</h2>
+                            <p>No server or client mods were found in this SPT installation. Install mods under <code>SPT/user/mods</code> or <code>BepInEx/plugins</code>, then rescan.</p>
+                            <div class="text-2xs font-mono text-muted truncate" x-show="meta.sptPath" x-text="`${meta.sptPath} (SPT v${meta.sptVersion})`" :title="meta.sptPath"></div>
+                            <div class="flex gap-sm flex-wrap mt-2">
+                                <button type="button" class="btn-primary" @click="handleScan()" :disabled="ui.scanning">Rescan</button>
+                                <button type="button" class="btn-secondary" @click="togglePathSwitcher()">Switch SPT Folder</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-container relative" x-show="ui.initialLoading || ui.scanning || mods.length > 0">
                         <table class="mod-table" :class="{'opacity-50 pointer-events-none': ui.scanning && mods.length > 0}">
                             <thead>
                                 <tr>
@@ -277,17 +405,17 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <template x-if="ui.initialLoading && mods.length === 0">
-                                    <template x-for="i in 5">
+                                <template x-if="(ui.initialLoading || ui.scanning) && mods.length === 0">
+                                    <template x-for="i in 5" :key="i">
                                         <tr class="opacity-50 pointer-events-none">
-                                            <td class="col-select"><div style="width: 14px; height: 14px; background: rgba(255,255,255,0.05); border-radius: 2px; margin: 0 auto;"></div></td>
-                                            <td class="col-status"><div style="width: 70px; height: 16px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div></td>
-                                            <td class="col-name"><div style="width: 160px; height: 16px; background: rgba(255,255,255,0.1); border-radius: 4px;"></div></td>
-                                            <td class="col-author"><div style="width: 80px; height: 16px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div></td>
-                                            <td class="col-scope"><div style="width: 50px; height: 16px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div></td>
-                                            <td class="col-installed"><div style="width: 50px; height: 16px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div></td>
-                                            <td class="col-latest"><div style="width: 70px; height: 16px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div></td>
-                                            <td class="col-actions"><div style="width: 60px; height: 16px; background: rgba(255,255,255,0.05); border-radius: 4px; margin-left: auto;"></div></td>
+                                            <td class="col-select"><div class="skeleton-block" style="width: 14px; height: 14px; margin: 0 auto;"></div></td>
+                                            <td class="col-status"><div class="skeleton-block" style="width: 78px; height: 18px;"></div></td>
+                                            <td class="col-name"><div class="skeleton-block-strong" style="width: 168px; height: 18px;"></div></td>
+                                            <td class="col-author"><div class="skeleton-block" style="width: 84px; height: 18px;"></div></td>
+                                            <td class="col-scope"><div class="skeleton-block" style="width: 54px; height: 18px;"></div></td>
+                                            <td class="col-installed"><div class="skeleton-block" style="width: 56px; height: 18px;"></div></td>
+                                            <td class="col-latest"><div class="skeleton-block" style="width: 74px; height: 18px;"></div></td>
+                                            <td class="col-actions"><div class="skeleton-block" style="width: 64px; height: 18px; margin-left: auto;"></div></td>
                                         </tr>
                                     </template>
                                 </template>
@@ -381,22 +509,64 @@
                     </div>
                 </div>
 
-                <!-- ───── Non-Modal Docked Side Inspector Pane ───── -->
-                <aside class="inspector-dock" x-show="selectedMod" style="display: none;">
-                    <div class="inspector-header">
+                <!-- ───── Persistent Desktop Side Inspector Pane (Drawer <= 1199px) ───── -->
+                <aside class="inspector-dock" aria-label="Mod Inspector" :class="{ 'has-selection': Boolean(selectedMod), 'no-installation': !meta.sptVersion && !selectedMod && mods.length === 0 }">
+                    <!-- Unselected Desktop Installation Overview Pane -->
+                    <div class="inspector-overview" x-show="!selectedMod">
+                        <div class="inspector-overview-header">
+                            <h2>Installation Overview</h2>
+                            <span class="version-tag" x-show="meta.sptVersion" x-text="'SPT v' + meta.sptVersion"></span>
+                        </div>
+                        <div class="detail-grid">
+                            <span>SPT Root</span>
+                            <span class="text-2xs" x-text="meta.sptPath || 'Not configured'"></span>
+                            <span>SPT Version</span>
+                            <span x-text="meta.sptVersion ? 'v' + meta.sptVersion : 'Not detected'"></span>
+                            <span>Last Scan</span>
+                            <span x-text="meta.lastScan ? formatTimeAgo() : 'Not scanned yet'"></span>
+                            <span>Installed</span>
+                            <span x-text="`${counts.total} mods`"></span>
+                        </div>
+                        <div class="overview-stat-grid">
+                            <div class="overview-stat-card">
+                                <span class="overview-stat-label">Updates Ready</span>
+                                <span class="overview-stat-value text-warning" x-text="counts.updatesAvailable"></span>
+                            </div>
+                            <div class="overview-stat-card">
+                                <span class="overview-stat-label">Up to Date</span>
+                                <span class="overview-stat-value text-success" x-text="counts.upToDate"></span>
+                            </div>
+                            <div class="overview-stat-card">
+                                <span class="overview-stat-label">Blocked / Incompat</span>
+                                <span class="overview-stat-value text-error" x-text="counts.updatesBlocked + counts.incompatible"></span>
+                            </div>
+                            <div class="overview-stat-card">
+                                <span class="overview-stat-label">Confirm / Ignored</span>
+                                <span class="overview-stat-value text-info" x-text="counts.needsConfirmation + counts.ignored"></span>
+                            </div>
+                        </div>
+                        <div class="flex gap-xs flex-wrap">
+                            <button type="button" class="btn-primary text-xs" @click="previewAllSafeUpdates()" :disabled="!meta.sptVersion || ui.scanning || safeUpdates.length === 0">Preview Safe Updates</button>
+                            <button type="button" class="btn-secondary text-xs" @click="handleScan()" :disabled="!meta.sptVersion || ui.scanning">Rescan</button>
+                            <button type="button" class="btn-secondary text-xs" @click="openBackupsModal()">Backups</button>
+                        </div>
+                        <p class="text-xs text-muted">Select a mod row or press <code>j</code> / <code>k</code> to inspect metadata, dependencies, update previews, and backups.</p>
+                    </div>
+
+                    <div class="inspector-header" x-show="Boolean(selectedMod)" style="display: none;">
                         <div class="inspector-title-row">
                             <div class="inspector-title-info">
                                 <h2 x-text="selectedMod ? (selectedMod.name || selectedMod.localName) : ''"></h2>
                                 <span class="status-pill text-2xs ml-1" :class="getPillClass(selectedMod)" x-text="getPillText(selectedMod)"></span>
                             </div>
-                            <button class="btn-close-detail" aria-label="Close inspector" @click="selectedMod = null">
+                            <button type="button" class="btn-close-detail" aria-label="Close inspector" @click="selectedMod = null">
                                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
                                 </svg>
                             </button>
                         </div>
                         <!-- 4 Inspector Tabs -->
-                        <nav class="inspector-tabs" role="tablist">
+                        <nav class="inspector-tabs" role="tablist" x-show="Boolean(selectedMod)">
                             <button type="button" role="tab" class="inspector-tab" :class="{'active': (ui.inspectorTab || 'overview') === 'overview'}" @click="setInspectorTab('overview')">
                                 Overview
                             </button>
@@ -414,7 +584,7 @@
                         </nav>
                     </div>
 
-                    <div class="inspector-content" x-show="selectedMod">
+                    <div class="inspector-content" x-show="Boolean(selectedMod)" style="display: none;">
                         <!-- Tab 1: Overview -->
                         <div x-show="(ui.inspectorTab || 'overview') === 'overview'">
                             <!-- Match Confirmation Banner -->
@@ -999,7 +1169,7 @@
                 <button class="btn-secondary" @click="copyModsList($event)">Copy Mod List</button>
                 <button class="btn-secondary" @click="exportMarkdown()">Copy Markdown Table</button>
                 <button class="btn-secondary" @click="exportJson()">Copy JSON</button>
-                <button class="btn-primary" @click="exportDiscordSummary()">Copy to Clipboard</button>
+                <button class="btn-primary" @click="copyDiscordSummary()">Copy to Clipboard</button>
             </div>
         </div>
     </div>
@@ -1019,7 +1189,7 @@
                     <label class="form-label" for="diag-output-path">Destination Folder or .zip Path</label>
                     <div class="flex gap-xs">
                         <input id="diag-output-path" type="text" x-model="ui.diagOutputPath" class="form-input flex-1 font-mono text-xs" placeholder="Leave blank for current working directory, or enter a folder path...">
-                        <button type="button" class="btn-secondary text-xs" @click="pickFolderForInput('diag')" :disabled="ui.pickingFolder" title="Browse for destination folder">📂 Browse…</button>
+                        <button type="button" class="btn-secondary text-xs" @click="pickFolderForInput('diag')" :disabled="ui.pickingFolder" title="Browse for destination folder">Browse…</button>
                     </div>
                     <span class="form-hint">You can select a folder (e.g. <code>D:\SPT</code>) or enter a full file path ending in <code>.zip</code>.</span>
                 </div>
@@ -1058,12 +1228,12 @@
                 </p>
                 <div class="confirm-comparison">
                     <div class="compare-card">
-                        <h4>Local Mod</h4>
+                        <h3>Local Mod</h3>
                         <div class="compare-value" x-text="confirmTarget?.localName"></div>
                         <div class="compare-label" x-text="`Author: ${confirmTarget?.author || 'Unknown'}`"></div>
                     </div>
                     <div class="compare-card">
-                        <h4>Forge Candidate</h4>
+                        <h3>Forge Candidate</h3>
                         <div class="compare-value" x-text="confirmTarget?.candidateApiName"></div>
                         <div class="compare-label" x-text="`Author: ${confirmTarget?.candidateApiAuthor || 'Unknown'}`"></div>
                     </div>

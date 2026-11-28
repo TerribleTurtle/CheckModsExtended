@@ -20,7 +20,7 @@
     z-index: 10;
     background-color: var(--bg-surface);
     border-bottom: 1px solid var(--border-subtle);
-    padding: 6px 8px;
+    padding: 8px 10px;
     color: var(--text-muted);
     font-size: var(--text-2xs);
     text-transform: uppercase;
@@ -38,12 +38,12 @@
     background-color: var(--bg-elevated);
 }
 
-.mod-table th[aria-sort="ascending"]::after { content: ' ▲'; color: var(--accent-brand); font-size: 8px; }
-.mod-table th[aria-sort="descending"]::after { content: ' ▼'; color: var(--accent-brand); font-size: 8px; }
-.mod-table th[aria-sort="other"]::after { content: ' ◆'; color: var(--accent-brand); font-size: 8px; }
+.mod-table th[aria-sort="ascending"]::after { content: ' ▲'; color: var(--accent-brand); font-size: var(--text-2xs); }
+.mod-table th[aria-sort="descending"]::after { content: ' ▼'; color: var(--accent-brand); font-size: var(--text-2xs); }
+.mod-table th[aria-sort="other"]::after { content: ' ◆'; color: var(--accent-brand); font-size: var(--text-2xs); }
 
 .mod-table td {
-    padding: 4px 8px;
+    padding: 6px 10px;
     vertical-align: middle;
     border-bottom: 1px solid var(--border-subtle);
     font-size: var(--text-xs);
@@ -53,19 +53,22 @@
 }
 
 /* Fixed Column Widths for High Density */
-.col-select { width: 34px; text-align: center; }
-.col-status { width: 118px; }
-.col-name { width: auto; }
-.col-author { width: 115px; }
-.col-scope { width: 74px; }
-.col-installed { width: 84px; }
-.col-latest { width: 128px; }
-.col-actions { width: 124px; text-align: right; }
+.col-select    { width: 38px; text-align: center; }
+.col-status    { width: 132px; }
+.col-name      { width: auto; }
+.col-author    { width: 118px; }
+.col-scope     { width: 78px; }
+.col-installed { width: 88px; }
+.col-latest    { width: 132px; }
+.col-actions   { width: 128px; text-align: right; }
 
-@media (max-width: 1400px) {
+@media (min-width: 1200px) and (max-width: 1420px) {
+    .workspace-split.has-dock .col-author,
     .workspace-split.has-inspector .col-author {
         display: none;
     }
+
+    .workspace-split.has-dock .mod-table,
     .workspace-split.has-inspector .mod-table {
         min-width: 720px;
     }
@@ -75,6 +78,7 @@
     .col-author {
         display: none;
     }
+
     .mod-table {
         min-width: 720px;
     }
@@ -84,6 +88,7 @@
     .col-installed {
         display: none;
     }
+
     .mod-table {
         min-width: 630px;
     }
@@ -103,9 +108,13 @@
     background-color: var(--bg-elevated);
 }
 
+/* Clean full-row tint without inset left stripe */
 .mod-table tbody tr.selected {
     background-color: var(--accent-brand-subtle);
-    box-shadow: inset 2px 0 0 var(--accent-brand);
+}
+
+.mod-table tbody tr.selected td {
+    border-bottom-color: var(--accent-brand-focus);
 }
 
 .mod-table tbody tr.keyboard-focus {
@@ -144,8 +153,8 @@
 }
 
 .row-checkbox {
-    width: 14px;
-    height: 14px;
+    width: 15px;
+    height: 15px;
     accent-color: var(--accent-brand);
     cursor: pointer;
     vertical-align: middle;
@@ -159,17 +168,19 @@
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    padding: var(--space-xs) var(--space-md);
-    background: var(--bg-surface);
+    padding: var(--space-sm) var(--space-md);
+    background: var(--bg-elevated);
     border-top: 1px solid var(--border-default);
-    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.25);
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
     font-size: var(--text-xs);
+    flex-wrap: wrap;
 }
 
 .batch-action-count {
     font-weight: 600;
     color: var(--text-primary);
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
 }
 
 .empty-state {

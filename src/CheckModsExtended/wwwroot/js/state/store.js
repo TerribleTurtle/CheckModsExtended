@@ -28,6 +28,21 @@
  */
 
 /**
+ * Resolves the initial UI theme from `localStorage`, falling back to OS `prefers-color-scheme`.
+ * @returns {'dark'|'light'}
+ */
+function getInitialTheme() {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('cme-theme') : null;
+    if (saved === 'light' || saved === 'dark') {
+        return saved;
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    return 'dark';
+}
+
+/**
  * Creates a fresh initial state object for `modManager`.
  * @returns {ModManagerState}
  */
@@ -47,6 +62,7 @@ export function createInitialState() {
         ui: {
             scanning: false,
             initialLoading: true,
+            pendingInitialScan: false,
             driftDetected: false,
             showMisplacedDetails: false,
             keyboardFocusedKey: null,
@@ -78,6 +94,7 @@ export function createInitialState() {
             backupsModalOpen: false,
             updateModalOpen: false,
             showPathSwitcher: false,
+            showToolsMenu: false,
             discordReportMarkdown: '',
             showDiscordModal: false,
             showDiagnosticsModal: false,
@@ -93,7 +110,7 @@ export function createInitialState() {
             appVersion: null,
             appUpdateAvailable: false,
             lastScan: null,
-            theme: (typeof localStorage !== 'undefined' ? localStorage.getItem('cme-theme') : null) || 'dark'
+            theme: getInitialTheme()
         },
         selectedModIds: [],
         updater: {

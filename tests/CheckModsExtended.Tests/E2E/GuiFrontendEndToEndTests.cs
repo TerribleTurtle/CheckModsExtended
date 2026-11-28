@@ -186,6 +186,18 @@ public sealed class GuiFrontendEndToEndTests
         }
     }
 
+    private static async Task ClickToolsMenuItemAsync(IPage page, string label)
+    {
+        var toolsBtn = page.Locator(".tools-menu-btn");
+        await toolsBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await toolsBtn.ClickAsync();
+        var menu = page.Locator("#tools-menu-dropdown");
+        await menu.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        var item = menu.Locator("button[role='menuitem']", new LocatorLocatorOptions { HasText = label });
+        await item.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await item.ClickAsync();
+    }
+
     [Fact]
     public async Task WebManager_frontend_displays_mods_and_executes_inspector_updater_backup_and_export_workflows()
     {
@@ -469,23 +481,11 @@ public sealed class GuiFrontendEndToEndTests
                 }
                 catch (TimeoutException) { }
 
-                // Verify all primary header controls are visible and have non-zero bounding boxes
-                foreach (
-                    var headerLabel in new[]
-                    {
-                        "RESCAN MODS",
-                        "LOCAL SCAN",
-                        "UPDATE SAFE MODS",
-                        "BACKUPS",
-                        "IGNORED",
-                        "DISCORD SUPPORT",
-                        "DIAGNOSTICS",
-                        "SETTINGS",
-                    }
-                )
+                // Verify decluttered 3-action command bar + Tools menu trigger are visible with valid dimensions
+                foreach (var headerLabel in new[] { "Rescan", "Preview Safe Updates", "Tools" })
                 {
                     var hdrBtn = page.Locator(
-                        ".header-controls button",
+                        ".header-controls > button, .header-controls > .tools-menu-container > button",
                         new PageLocatorOptions { HasText = headerLabel }
                     );
                     await hdrBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -496,6 +496,38 @@ public sealed class GuiFrontendEndToEndTests
                         $"Header button '{headerLabel}' has invalid dimensions."
                     );
                 }
+
+                // Verify Tools menu opens and exposes all secondary utilities with valid dimensions, then closes on Escape
+                var toolsMenuBtn = page.Locator(".tools-menu-btn");
+                await toolsMenuBtn.ClickAsync();
+                var toolsDropdown = page.Locator("#tools-menu-dropdown");
+                await toolsDropdown.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                foreach (
+                    var toolLabel in new[]
+                    {
+                        "Local Scan",
+                        "Backups",
+                        "Ignored",
+                        "Discord Summary",
+                        "Diagnostics",
+                        "Settings & Shortcuts",
+                    }
+                )
+                {
+                    var menuItem = toolsDropdown.Locator(
+                        "button[role='menuitem']",
+                        new LocatorLocatorOptions { HasText = toolLabel }
+                    );
+                    await menuItem.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                    var box = await menuItem.BoundingBoxAsync();
+                    Assert.NotNull(box);
+                    Assert.True(
+                        box.Width > 20 && box.Height > 16,
+                        $"Tools menu item '{toolLabel}' has invalid dimensions."
+                    );
+                }
+                await page.Keyboard.PressAsync("Escape");
+                await toolsDropdown.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
 
                 // Verify SPT Path Switcher popover opens, renders Browse button and saved folders list, and closes cleanly
                 var pathSwitcherBtn = page.Locator(".path-switcher-btn");
@@ -508,7 +540,7 @@ public sealed class GuiFrontendEndToEndTests
                 var savedPathsList = pathPopover.Locator(".saved-paths-list");
                 await savedPathsList.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 var activeSavedRow = pathPopover.Locator(
-                    ".saved-path-item.active",
+                    ".saved-path-item.active[role='option']",
                     new LocatorLocatorOptions { HasText = "SPT" }
                 );
                 await activeSavedRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -517,29 +549,47 @@ public sealed class GuiFrontendEndToEndTests
                 await pathSwitcherBtn.ClickAsync();
                 await pathPopover.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
 
-                // Verify Theme Toggle switches data-theme between dark and light
+                // Verify Theme Toggle switches data-theme cleanly from OS prefers-color-scheme fallback
                 var themeToggle = page.Locator(".theme-toggle");
+                var initialTheme = await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme");
+                Assert.True(
+                    initialTheme == "dark" || initialTheme == "light",
+                    $"Expected initial data-theme to be 'dark' or 'light', got '{initialTheme}'."
+                );
+                var toggledTheme = initialTheme == "dark" ? "light" : "dark";
                 await themeToggle.ClickAsync();
-                Assert.Equal("light", await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme"));
+                Assert.Equal(
+                    toggledTheme,
+                    await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme")
+                );
                 await themeToggle.ClickAsync();
-                Assert.Equal("dark", await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme"));
+                Assert.Equal(
+                    initialTheme,
+                    await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme")
+                );
 
-                // Verify Offline Local Scan (list command parity)
-                var localScanButton = page.Locator("button", new PageLocatorOptions { HasText = "LOCAL SCAN" });
-                await localScanButton.ClickAsync();
+                // Verify Offline Local Scan (list command parity via Tools menu)
+                await ClickToolsMenuItemAsync(page, "Local Scan");
                 var toastContainer = page.Locator("#toast-container");
                 await toastContainer
                     .Filter(new LocatorFilterOptions { HasText = "Local offline scan complete." })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Now click the full Forge scan button
-                var scanButton = page.Locator("button", new PageLocatorOptions { HasText = "RESCAN MODS" });
+                var scanButton = page.Locator(
+                    ".header-controls > button",
+                    new PageLocatorOptions { HasText = "Rescan" }
+                );
                 await scanButton.ClickAsync();
 
                 // Wait for the toast to indicate the manual scan finished
                 await toastContainer
                     .Filter(new LocatorFilterOptions { HasText = "Scan complete." })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Verify proportional Loadout Health Strip is visible once mods are loaded
+                var healthStrip = page.Locator("section.health-strip");
+                await healthStrip.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Wait for the table to populate with the FakeMod
                 var modRow = page.Locator("tr", new PageLocatorOptions { HasText = "FakeMod" }).First;
@@ -561,8 +611,8 @@ public sealed class GuiFrontendEndToEndTests
                     "Update this mod button must not be clipped on the left edge of the actions column."
                 );
 
-                // Verify clicking LOCAL SCAN after a Forge scan reconciles disk mods WITHOUT wiping cached Forge status/version
-                await localScanButton.ClickAsync();
+                // Verify clicking Local Scan after a Forge scan reconciles disk mods WITHOUT wiping cached Forge status/version
+                await ClickToolsMenuItemAsync(page, "Local Scan");
                 await versionCell.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await patchBadge.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
@@ -718,8 +768,11 @@ public sealed class GuiFrontendEndToEndTests
                     .Filter(new LocatorFilterOptions { HasText = "Restored FakeMod" })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-                // 10. Global UPDATE SAFE MODS Modal
-                var updateSafeBtn = page.Locator("button", new PageLocatorOptions { HasText = "UPDATE SAFE MODS" });
+                // 10. Global Preview Safe Updates Modal
+                var updateSafeBtn = page.Locator(
+                    ".header-controls > button",
+                    new PageLocatorOptions { HasText = "Preview Safe Updates" }
+                );
                 await updateSafeBtn.ClickAsync();
                 var updateModalHeading = page.Locator("h2", new PageLocatorOptions { HasText = "Planned Mod Updates" });
                 await updateModalHeading.WaitForAsync(
@@ -732,12 +785,8 @@ public sealed class GuiFrontendEndToEndTests
                     new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
                 );
 
-                // 11. Global BACKUPS Modal
-                var backupsHeaderBtn = page.Locator(
-                    ".header-controls button",
-                    new PageLocatorOptions { HasText = "BACKUPS" }
-                );
-                await backupsHeaderBtn.ClickAsync();
+                // 11. Global Backups Modal (via Tools menu)
+                await ClickToolsMenuItemAsync(page, "Backups");
                 var backupsModalHeading = page.Locator(
                     "h2",
                     new PageLocatorOptions { HasText = "Mod Backups Archive" }
@@ -762,18 +811,14 @@ public sealed class GuiFrontendEndToEndTests
                     new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
                 );
 
-                // 12. Ignore Mod -> Global IGNORED Modal -> Filter by Source -> Unignore Mod
+                // 12. Ignore Mod -> Global Ignored Modal (via Tools menu) -> Filter by Source -> Unignore Mod
                 await overviewTab.ClickAsync();
                 var ignoreBtn = inspectorDock.Locator(
                     "button:visible",
                     new LocatorLocatorOptions { HasText = "Ignore" }
                 );
                 await ignoreBtn.ClickAsync();
-                var ignoredHeaderBtn = page.Locator(
-                    ".header-controls button",
-                    new PageLocatorOptions { HasText = "IGNORED" }
-                );
-                await ignoredHeaderBtn.ClickAsync();
+                await ClickToolsMenuItemAsync(page, "Ignored");
                 var ignoreModalHeading = page.Locator(
                     "h2",
                     new PageLocatorOptions { HasText = "Manage Ignored Updates" }
@@ -798,15 +843,20 @@ public sealed class GuiFrontendEndToEndTests
                     new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
                 );
 
-                // 13. Verify Discord Support & Export Modal (Discord Summary, JSON, Markdown Table, Mod List)
-                var discordBtn = page.Locator("button", new PageLocatorOptions { HasText = "DISCORD SUPPORT" });
-                await discordBtn.ClickAsync();
+                // 13. Verify Discord Support & Export Modal (C3: renders markdown only without auto-copying)
+                await ClickToolsMenuItemAsync(page, "Discord Summary");
 
                 var discordTextarea = page.Locator("textarea[readonly]");
                 await discordTextarea.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 var markdownValue = await discordTextarea.InputValueAsync();
                 Assert.Contains("CheckModsExtended Support Summary", markdownValue);
                 Assert.Contains("FakeMod", markdownValue);
+                Assert.Equal(
+                    0,
+                    await toastContainer
+                        .Locator(".toast", new LocatorLocatorOptions { HasText = "Discord support summary copied" })
+                        .CountAsync()
+                );
 
                 foreach (
                     var exportBtnLabel in new[]
@@ -823,12 +873,8 @@ public sealed class GuiFrontendEndToEndTests
                 }
                 await page.Keyboard.PressAsync("Escape");
 
-                // 14. Verify DIAGNOSTICS confirmation modal & custom output path export
-                var diagBtn = page.Locator(
-                    ".header-controls button",
-                    new PageLocatorOptions { HasText = "DIAGNOSTICS" }
-                );
-                await diagBtn.ClickAsync();
+                // 14. Verify Diagnostics confirmation modal (C3: output path empty by default, never pre-filled with sptPath)
+                await ClickToolsMenuItemAsync(page, "Diagnostics");
                 var diagModalHeading = page.Locator(
                     "h2",
                     new PageLocatorOptions { HasText = "Export Diagnostics Bundle" }
@@ -836,6 +882,7 @@ public sealed class GuiFrontendEndToEndTests
                 await diagModalHeading.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 var diagPathInput = page.Locator("#diag-output-path");
                 await diagPathInput.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(string.Empty, await diagPathInput.InputValueAsync());
                 var exportToFolderBtn = page.Locator(
                     "button:visible",
                     new PageLocatorOptions { HasText = "Export to Folder" }
@@ -849,12 +896,8 @@ public sealed class GuiFrontendEndToEndTests
                 await page.Keyboard.PressAsync("Escape");
                 await diagModalHeading.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
 
-                // 15. Verify SETTINGS Modal & Clear Cache / Reset State button
-                var settingsBtn = page.Locator(
-                    ".header-controls button",
-                    new PageLocatorOptions { HasText = "SETTINGS" }
-                );
-                await settingsBtn.ClickAsync();
+                // 15. Verify Settings & Shortcuts Modal & Clear Cache / Reset State button
+                await ClickToolsMenuItemAsync(page, "Settings & Shortcuts");
                 var settingsHeading = page.Locator("h2", new PageLocatorOptions { HasText = "Application Settings" });
                 await settingsHeading.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 var clearCacheBtn = page.Locator(
@@ -1114,9 +1157,16 @@ public sealed class GuiFrontendEndToEndTests
                 await popover.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
 
                 // 3. Inspector component filter stays inline and does NOT open global update modal
-                await page.Keyboard.PressAsync("j");
                 var inspectorDock = page.Locator("aside.inspector-dock");
                 await inspectorDock.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await inspectorDock
+                    .Locator(".inspector-overview")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                await page.Keyboard.PressAsync("j");
+                await inspectorDock
+                    .Locator(".inspector-header")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Verify Mod Name column does not collapse when docked inspector is open at 1280px
                 var modNameBox = await page.Locator("th.col-name").BoundingBoxAsync();
@@ -1171,10 +1221,14 @@ public sealed class GuiFrontendEndToEndTests
                     new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 15000 }
                 );
                 Assert.False(await alphaRow.IsVisibleAsync());
-                Assert.False(await inspectorDock.IsVisibleAsync());
+                // At 1280px desktop, inspector dock stays persistently mounted showing Installation Overview while selectedMod is cleared
+                Assert.True(await inspectorDock.IsVisibleAsync());
+                Assert.True(await inspectorDock.Locator(".inspector-overview").IsVisibleAsync());
+                Assert.False(await inspectorDock.Locator(".inspector-header").IsVisibleAsync());
 
-                // 6. Responsive <900px viewport check (zero errors & readable Mod Name column)
+                // 6. Responsive <1200px viewport check (drawer hides when unselected; zero errors & readable Mod Name column)
                 await page.SetViewportSizeAsync(800, 700);
+                Assert.False(await inspectorDock.IsVisibleAsync());
                 var narrowNameBox = await page.Locator("th.col-name").BoundingBoxAsync();
                 Assert.NotNull(narrowNameBox);
                 Assert.True(
@@ -1183,6 +1237,9 @@ public sealed class GuiFrontendEndToEndTests
                 );
                 await betaRow.ClickAsync();
                 await inspectorDock.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await inspectorDock
+                    .Locator(".inspector-header")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 Assert.Empty(pageErrors);
                 await browser.CloseAsync();
@@ -1384,10 +1441,10 @@ public sealed class GuiFrontendEndToEndTests
                 await safeRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await linklessRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-                // 1. UPDATE SAFE MODS badge shows 1 (SafeMod only; excludes WarnMod and LinklessMod)
+                // 1. Preview Safe Updates badge shows 1 (SafeMod only; excludes WarnMod and LinklessMod)
                 var safeUpdatesBtn = page.Locator(
-                    ".header-controls button",
-                    new PageLocatorOptions { HasText = "UPDATE SAFE MODS" }
+                    ".header-controls > button",
+                    new PageLocatorOptions { HasText = "Preview Safe Updates" }
                 );
                 var safeBadgeText = await safeUpdatesBtn.Locator(".tab-badge").InnerTextAsync();
                 Assert.Equal("1", safeBadgeText.Trim());
@@ -1430,8 +1487,7 @@ public sealed class GuiFrontendEndToEndTests
                 Assert.Contains("active", await overviewTab.GetAttributeAsync("class") ?? string.Empty);
 
                 // 3. Legacy camelCase ignoredUpdateOptions normalized into checked UseCommunityList checkbox and preserves FilePath on save
-                await page.Locator(".header-controls button", new PageLocatorOptions { HasText = "SETTINGS" })
-                    .ClickAsync();
+                await ClickToolsMenuItemAsync(page, "Settings & Shortcuts");
                 var communityCheckbox = page.Locator("#setting-communitylist");
                 await communityCheckbox.WaitForAsync(
                     new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
@@ -1785,9 +1841,8 @@ public sealed class GuiFrontendEndToEndTests
                 Assert.Equal("3", (await incompatibleChip.Locator(".chip-count").InnerTextAsync()).Trim());
                 Assert.Equal("1", (await updatesReadyChip.Locator(".chip-count").InnerTextAsync()).Trim());
 
-                // Execute LOCAL SCAN against the updated on-disk manifests
-                await page.Locator(".header-controls button", new PageLocatorOptions { HasText = "LOCAL SCAN" })
-                    .ClickAsync();
+                // Execute Local Scan against the updated on-disk manifests via Tools menu
+                await ClickToolsMenuItemAsync(page, "Local Scan");
                 await page.Locator("#toast-container")
                     .Filter(new LocatorFilterOptions { HasText = "Local offline scan complete." })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -1870,6 +1925,331 @@ public sealed class GuiFrontendEndToEndTests
                 }
                 catch (TaskCanceledException) { }
                 catch (OperationCanceledException) { }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task WebManager_wave2_query_type_tools_keyboard_cold_start_and_community_modal_deferral()
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_ui_wave2_" + Guid.NewGuid().ToString("N"));
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        var emptyDir = Path.Combine(tempDir, "NotAnSptFolder");
+        Directory.CreateDirectory(sptRoot);
+        Directory.CreateDirectory(emptyDir);
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, "SPT.Server.exe"), "dummy");
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, ".spt_version_test"), "4.0.0");
+
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            // Part A: ?cli=1&type=server startup filter + Tools Escape/j/k guard + Path Switcher role="option"
+            var fakeCache = new FakeScanCacheService();
+            await fakeCache.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
+                    sptRoot,
+                    new ScanResponse(
+                        [
+                            new ModDto(
+                                Id: 301,
+                                Name: "ServerOnlyMod",
+                                LocalName: "ServerOnlyMod",
+                                Author: "AuthorS",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "1.0.0",
+                                Status: "UpToDate",
+                                IsServerMod: true,
+                                ModUrl: null,
+                                DownloadUrl: null,
+                                LocalGuid: "com.test.server"
+                            ),
+                            new ModDto(
+                                Id: 302,
+                                Name: "ClientOnlyMod",
+                                LocalName: "ClientOnlyMod",
+                                Author: "AuthorC",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "1.0.0",
+                                Status: "UpToDate",
+                                IsServerMod: false,
+                                ModUrl: null,
+                                DownloadUrl: null,
+                                LocalGuid: "com.test.client"
+                            ),
+                        ],
+                        null,
+                        "4.0.0"
+                    )
+                )
+            );
+
+            var fakeFsA = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+            fakeFsA.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+                """{"IgnoredUpdateOptions":{"UseCommunityList":false}}"""
+            );
+            var settingsServiceA = new CheckModsExtended.Services.SettingsService(fakeFsA);
+
+            var launcherA = new TestBrowserLauncher();
+            using var ctsA = new CancellationTokenSource();
+            var runTaskA = WebManagerHost.RunAsync(
+                [sptRoot, "--from-cli", "--type", "server"],
+                ctsA.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcherA);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
+                    services.AddSingleton<IScanCacheService>(fakeCache);
+                    services.AddSingleton<ISettingsService>(settingsServiceA);
+                    services.AddSingleton<ISptInstallationService>(
+                        new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) }
+                    );
+                }
+            );
+
+            var urlA = await launcherA.WaitForUrlAsync();
+            Assert.Contains("?cli=1&type=server", urlA);
+
+            // Part B: Cold-start without valid SPT -> folder-picker empty state + hidden inspector dock
+            var fakeFsB = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+            fakeFsB.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+                """{"IgnoredUpdateOptions":{"UseCommunityList":false}}"""
+            );
+            var settingsServiceB = new CheckModsExtended.Services.SettingsService(fakeFsB);
+
+            var launcherB = new TestBrowserLauncher();
+            using var ctsB = new CancellationTokenSource();
+            var runTaskB = WebManagerHost.RunAsync(
+                [emptyDir],
+                ctsB.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcherB);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
+                    services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                    services.AddSingleton<ISettingsService>(settingsServiceB);
+                    services.AddSingleton<ISptInstallationService>(
+                        new FakeSptInstallationService { ValidatedVersion = null }
+                    );
+                }
+            );
+            var urlB = await launcherB.WaitForUrlAsync();
+
+            // Part C: Community list modal defers cold-start scan and Escape persists UseCommunityList = false
+            var fakeFsC = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+            fakeFsC.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+                """{"IgnoredUpdateOptions":{"UseCommunityList":null,"RemoteUrl":"https://example.invalid/ignores.json"}}"""
+            );
+            var settingsServiceC = new CheckModsExtended.Services.SettingsService(fakeFsC);
+
+            var launcherC = new TestBrowserLauncher();
+            using var ctsC = new CancellationTokenSource();
+            var runTaskC = WebManagerHost.RunAsync(
+                [sptRoot],
+                ctsC.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcherC);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
+                    services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                    services.AddSingleton<ISettingsService>(settingsServiceC);
+                    services.AddSingleton<ISptInstallationService>(
+                        new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) }
+                    );
+                    services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                    services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                    services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
+                }
+            );
+            var urlC = await launcherC.WaitForUrlAsync();
+
+            try
+            {
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
+
+                // --- Verify Part A ---
+                var pageA = await browser.NewPageAsync(
+                    new BrowserNewPageOptions
+                    {
+                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
+                    }
+                );
+                var pageErrors = new List<string>();
+                pageA.PageError += (_, err) => pageErrors.Add(err);
+                pageA.Console += (_, msg) =>
+                {
+                    if (msg.Type == "error")
+                    {
+                        pageErrors.Add(msg.Text);
+                    }
+                };
+
+                await pageA.GotoAsync(urlA);
+                var serverRow = pageA.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "ServerOnlyMod" }
+                );
+                await serverRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // ?cli=1&type=server normalized onto filters.type and stripped from URL
+                Assert.Equal(string.Empty, await pageA.EvaluateAsync<string>("() => window.location.search"));
+                Assert.Equal(
+                    0,
+                    await pageA
+                        .Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "ClientOnlyMod" })
+                        .CountAsync()
+                );
+
+                // Switch scope to All so we have 2 rows to test Tools Escape + j/k blocking
+                await pageA
+                    .Locator(".mod-filter-bar .btn-scope-toggle", new PageLocatorOptions { HasText = "All" })
+                    .ClickAsync();
+                var clientRow = pageA.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "ClientOnlyMod" }
+                );
+                await clientRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Select first row, open Tools menu, press j/k (must NOT move selection), press Escape (must close menu WITHOUT clearing selectedMod)
+                await clientRow.ClickAsync();
+                var inspectorHeader = pageA.Locator("aside.inspector-dock .inspector-header");
+                await inspectorHeader.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var selectedHeading = await inspectorHeader.Locator("h2").InnerTextAsync();
+                Assert.Equal("ClientOnlyMod", selectedHeading.Trim());
+
+                await pageA.Locator(".tools-menu-btn").ClickAsync();
+                var toolsMenu = pageA.Locator("#tools-menu-dropdown");
+                await toolsMenu.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await pageA.Keyboard.PressAsync("j");
+                Assert.Equal("ClientOnlyMod", (await inspectorHeader.Locator("h2").InnerTextAsync()).Trim());
+
+                await pageA.Keyboard.PressAsync("Escape");
+                await toolsMenu.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+                Assert.True(await inspectorHeader.IsVisibleAsync());
+                Assert.Equal("ClientOnlyMod", (await inspectorHeader.Locator("h2").InnerTextAsync()).Trim());
+
+                // --- Verify Part B (Cold-start !meta.sptVersion empty state & hidden dock) ---
+                var pageB = await browser.NewPageAsync(
+                    new BrowserNewPageOptions
+                    {
+                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
+                    }
+                );
+                pageB.PageError += (_, err) => pageErrors.Add(err);
+                await pageB.GotoAsync(urlB);
+                await pageB
+                    .Locator("h2", new PageLocatorOptions { HasText = "Select Your SPT Installation" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.False(await pageB.Locator("aside.inspector-dock").IsVisibleAsync());
+                Assert.True(
+                    await pageB
+                        .Locator(".header-controls > button", new PageLocatorOptions { HasText = "Rescan" })
+                        .IsDisabledAsync()
+                );
+
+                // --- Verify Part C (Community modal defers cold-start scan & Escape persists UseCommunityList = false) ---
+                var pageC = await browser.NewPageAsync(
+                    new BrowserNewPageOptions
+                    {
+                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
+                    }
+                );
+                pageC.PageError += (_, err) => pageErrors.Add(err);
+                var scanRequests = 0;
+                pageC.Request += (_, req) =>
+                {
+                    if (req.Url.Contains("/api/scan", StringComparison.OrdinalIgnoreCase) && req.Method == "POST")
+                    {
+                        Interlocked.Increment(ref scanRequests);
+                    }
+                };
+
+                await pageC.GotoAsync(urlC);
+                var communityModalHeading = pageC.Locator(
+                    "h2",
+                    new PageLocatorOptions { HasText = "Community Ignore List Setup" }
+                );
+                await communityModalHeading.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                // Cold-start scan MUST NOT have fired while modal is open
+                Assert.Equal(0, Volatile.Read(ref scanRequests));
+
+                // Dismiss with Escape -> persists UseCommunityList = false and runs deferred cold-start scan
+                var saveResponseTask = pageC.WaitForResponseAsync(res =>
+                    res.Url.Contains("/api/settings", StringComparison.OrdinalIgnoreCase)
+                    && res.Request.Method == "POST"
+                    && res.Status == 200
+                );
+                var deferredScanTask = pageC.WaitForResponseAsync(res =>
+                    res.Url.Contains("/api/scan", StringComparison.OrdinalIgnoreCase) && res.Request.Method == "POST"
+                );
+                await pageC.Keyboard.PressAsync("Escape");
+                await communityModalHeading.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
+                );
+                await saveResponseTask;
+                await deferredScanTask;
+
+                var persistedJson = System.Text.Encoding.UTF8.GetString(fakeFsC.Files["appsettings.json"]);
+                using (var doc = System.Text.Json.JsonDocument.Parse(persistedJson))
+                {
+                    Assert.False(
+                        doc.RootElement.GetProperty("IgnoredUpdateOptions").GetProperty("UseCommunityList").GetBoolean()
+                    );
+                }
+                Assert.Equal(1, Volatile.Read(ref scanRequests));
+
+                // 0-mod empty state appears after deferred cold-start scan finds 0 mods in valid SPT
+                await pageC
+                    .Locator("h2", new PageLocatorOptions { HasText = "No Mods Found" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                Assert.Empty(pageErrors);
+                await browser.CloseAsync();
+            }
+            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
+            {
+                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
+                return;
+            }
+            finally
+            {
+                ctsA.Cancel();
+                ctsB.Cancel();
+                ctsC.Cancel();
+                foreach (var task in new[] { runTaskA, runTaskB, runTaskC })
+                {
+                    try
+                    {
+                        await task;
+                    }
+                    catch (TaskCanceledException) { }
+                    catch (OperationCanceledException) { }
+                }
             }
         }
         finally

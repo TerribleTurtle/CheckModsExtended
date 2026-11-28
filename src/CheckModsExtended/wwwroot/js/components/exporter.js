@@ -99,10 +99,10 @@ export const exporterMethods = {
     },
 
     /**
-     * Builds a Discord-ready support summary, opens the preview modal, and copies it to the clipboard when available.
+     * Builds the Discord-ready Markdown support summary string without mutating clipboard state.
      * @returns {string} Discord Markdown summary text.
      */
-    exportDiscordSummary() {
+    buildDiscordSummary() {
         const sptVer = this.meta.sptVersion || 'Unknown';
         const appVer = this.meta.appVersion || 'Unknown';
         const totalCount = this.mods.length;
@@ -169,12 +169,30 @@ export const exporterMethods = {
             }
         }
 
-        const summary = lines.join('\n');
+        return lines.join('\n');
+    },
+
+    /**
+     * Renders the Discord support summary and opens the preview modal without overwriting the clipboard.
+     * @returns {string} Rendered Discord Markdown summary text.
+     */
+    openDiscordModal() {
+        const summary = this.buildDiscordSummary();
         if (!this.ui.showDiscordModal) {
             this.ui.lastFocus = document.activeElement;
         }
         this.ui.discordReportMarkdown = summary;
         this.ui.showDiscordModal = true;
+        return summary;
+    },
+
+    /**
+     * Copies the rendered Discord support summary to the clipboard on explicit user action.
+     * @returns {string} Discord Markdown summary text.
+     */
+    copyDiscordSummary() {
+        const summary = this.ui.discordReportMarkdown || this.buildDiscordSummary();
+        this.ui.discordReportMarkdown = summary;
 
         if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
             navigator.clipboard.writeText(summary).then(() => {
@@ -190,14 +208,21 @@ export const exporterMethods = {
     },
 
     /**
-     * Opens the diagnostics export modal and pre-populates the default output path.
+     * Legacy convenience wrapper that opens the Discord modal and copies the summary to the clipboard.
+     * @returns {string} Discord Markdown summary text.
+     */
+    exportDiscordSummary() {
+        this.openDiscordModal();
+        return this.copyDiscordSummary();
+    },
+
+    /**
+     * Opens the diagnostics export modal with an empty default output path.
      * @returns {void}
      */
     openDiagnosticsModal() {
         this.ui.lastFocus = document.activeElement;
-        if (!this.ui.diagOutputPath && this.meta.sptPath) {
-            this.ui.diagOutputPath = this.meta.sptPath;
-        }
+        this.ui.diagOutputPath = '';
         this.ui.lastDiagArchivePath = '';
         this.ui.showDiagnosticsModal = true;
     },
@@ -363,14 +388,43 @@ export const exporterMethods = {
     },
 
     /**
-     * Toggles the saved SPT installation path switcher popover.
+     * Toggles the saved SPT installation path switcher popover and closes conflicting menus.
      * @returns {void}
      */
     togglePathSwitcher() {
+        this.ui.showToolsMenu = false;
         this.ui.showPathSwitcher = !this.ui.showPathSwitcher;
-        if (this.ui.showPathSwitcher && this.meta.sptPath) {
+        if (this.ui.showPathSwitcher && this.meta.sptPath && this.meta.sptVersion) {
             this.rememberSptPath(this.meta.sptPath, this.meta.sptVersion);
         }
+    },
+
+    /**
+     * Handles ArrowUp/ArrowDown/Home/End keyboard navigation across `role="option"` items in the saved paths listbox.
+     * @param {KeyboardEvent} e - Keydown event fired inside `.saved-paths-list`.
+     * @returns {void}
+     */
+    handleSavedPathKeydown(e) {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+        const container = e.currentTarget;
+        if (!container) return;
+        const options = Array.from(container.querySelectorAll('[role="option"]'));
+        if (options.length === 0) return;
+
+        const currentIdx = options.indexOf(document.activeElement);
+        let nextIdx = currentIdx;
+        if (e.key === 'ArrowDown') {
+            nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % options.length;
+        } else if (e.key === 'ArrowUp') {
+            nextIdx = currentIdx === -1 ? options.length - 1 : (currentIdx - 1 + options.length) % options.length;
+        } else if (e.key === 'Home') {
+            nextIdx = 0;
+        } else if (e.key === 'End') {
+            nextIdx = options.length - 1;
+        }
+
+        e.preventDefault();
+        options[nextIdx].focus();
     },
 
     /**
