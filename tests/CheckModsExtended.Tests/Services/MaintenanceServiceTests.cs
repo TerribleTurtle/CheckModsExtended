@@ -67,7 +67,47 @@ public sealed class MaintenanceServiceTests : IDisposable
         Assert.False(File.Exists(cacheFile));
         Assert.False(File.Exists(perPathCacheFile));
         Assert.False(Directory.Exists(scanCachesDir));
-        Assert.True(File.Exists(lockedLog));
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows mandatory file locks prevent deleting an open FileShare.Read log handle;
+            // POSIX unlinks the directory entry cleanly while keeping the open descriptor alive.
+            Assert.True(File.Exists(lockedLog));
+        }
+    }
+
+    [Fact]
+    public async Task CleanAppDataAsync_tolerates_io_exception_on_locked_file_and_cleans_other_entries()
+    {
+        var fakeFs = new FakeFileSystem();
+        var appData = Path.Combine(Path.GetTempPath(), "fake_maint_locked_" + Guid.NewGuid().ToString("N"));
+        var backupsDir = Path.Combine(appData, "backups");
+        var logsDir = Path.Combine(appData, "logs");
+        var scanCachesDir = Path.Combine(appData, "scan_caches");
+        fakeFs.CreateDirectory(backupsDir);
+        fakeFs.CreateDirectory(logsDir);
+        fakeFs.CreateDirectory(scanCachesDir);
+
+        var backupZip = Path.Combine(backupsDir, "my_mod_backup.zip");
+        var lockedLog = Path.Combine(logsDir, "checkmod.log");
+        var cacheFile = Path.Combine(appData, "scan_cache.json");
+        var perPathCacheFile = Path.Combine(scanCachesDir, "scan_cache_abc.json");
+        fakeFs.Files[backupZip] = Encoding.UTF8.GetBytes("keep-me");
+        fakeFs.Files[lockedLog] = Encoding.UTF8.GetBytes("active-log");
+        fakeFs.Files[cacheFile] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.Files[perPathCacheFile] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.PathsToThrowIOException.Add(lockedLog);
+
+        var service = new MaintenanceService(Options.Create(new AppPaths { AppDataDirectory = appData }), fakeFs);
+
+        var result = await service.CleanAppDataAsync();
+
+        Assert.True(result);
+        Assert.True(fakeFs.Files.ContainsKey(backupZip));
+        Assert.True(fakeFs.Files.ContainsKey(lockedLog));
+        Assert.True(fakeFs.DirectoryExists(logsDir));
+        Assert.False(fakeFs.FileExists(cacheFile));
+        Assert.False(fakeFs.FileExists(perPathCacheFile));
+        Assert.False(fakeFs.DirectoryExists(scanCachesDir));
     }
 
     [Fact]
