@@ -30,7 +30,7 @@ For a detailed list of architectural changes and features introduced in this for
 - **Mod Match Confirmation**: Confirm or reject fuzzy Forge API mod matches via the Web Manager or interactive CLI, with confirmed matches saved locally and enriched immediately
 - **Dismissable Update Prompts**: Lets you ignore false-positive "update available" prompts for mods whose files are already current, with an optional shared community list
 - **SPT & Self-Update Checking**: Notifies you when new SPT versions or CheckModsExtended app versions are available
-- **Web Manager GUI**: An offline-capable, locally hosted split-view web workspace with faceted status and scope filtering, an 8-column mod grid with SemVer diff badges (`MAJOR`/`MINOR`/`PATCH`), a 4-tab docked inspector (`Overview`, `Dependencies` displaying `New Update Dependencies`, `Updater`, `Backups` scoped per SPT installation), dry-run update previews, single and batch mod updating with `.new` configuration diff notices, backup rollback, native OS folder picker and saved multi-installation SPT path switching with per-folder scan caching, and Discord support report export
+- **Web Manager GUI**: An offline-capable, locally hosted split-view web workspace with Dark and Light themes (respecting OS `prefers-color-scheme`), a top command bar (`Rescan`, `Preview Safe Updates`, and `Tools` menu), a `Loadout Health` summary bar, faceted status and scope filtering, an 8-column mod grid with SemVer diff badges (`MAJOR`/`MINOR`/`PATCH`), a desktop-persistent 4-tab right inspector (`Overview`, `Dependencies` displaying `New Update Dependencies`, `Updater`, `Backups` scoped per SPT installation), dry-run update previews, single and batch mod updating with `.new` configuration diff notices, backup rollback, native OS folder picker and saved multi-installation SPT path switching with per-folder scan caching, and Discord support report export
 - **Offline CLI Commands**: Terminal commands allowing you to view and manage your mod list without an internet connection
 - **Security Analysis**: Statically extracts metadata without executing any underlying mod code
 - **Parallel Scanning**: Checks mods concurrently while respecting Forge API network limits
@@ -145,18 +145,19 @@ The Web Manager server accepts the following CLI flags and corresponding environ
 | `--host <IP>` | `CHECKMODS_HOST` | `127.0.0.1` | Network interface to bind (`0.0.0.0` binds all interfaces) |
 | `-p`, `--port <PORT>` | `CHECKMODS_PORT` | `37194` | Port number to listen on |
 | `--no-browser` | `CHECKMODS_NO_BROWSER` | `false` | Disables automatic browser launch upon startup |
+| `-h`, `--help` | — | — | Displays `gui` usage and options without starting the web server |
 
 From the Web Manager GUI, you can:
-- Add, save, and switch between multiple SPT installation folders at runtime using the native Windows folder picker (`📂 Browse…`) or path input, with independent scan caches persisted per folder
-- Run a full Forge API compatibility scan (`RESCAN MODS`) or an offline local disk scan (`LOCAL SCAN`)
+- Add, save, and switch between multiple SPT installation folders at runtime using the native Windows folder picker (`Browse…`), cold-start folder prompt, or path input, with independent scan caches persisted per folder
+- Run a full Forge API compatibility scan (`Rescan`) or an offline local disk scan (`Tools` → `Local Scan`)
 - Monitor live scan progress with phase indicators, item counters, active mod names, and Forge API rate-limit cooldown timers
-- Filter mods by status (`All`, `Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Unknown`, `Ignored`) and scope (`All`, `Server`, `Client`, `Paired`)
-- **Inspector & Dependency Delta**: Inspect mod metadata (`Forge ID`, `GUID`, target SPT version, load warnings, duplicate alerts, fallback GitHub source links), blocking constraints, conflict badges, fuzzy Forge API match candidates, and newly introduced update dependencies (`New Update Dependencies`) in the docked side inspector
-- **Match Confirmation**: Confirm or unlink fuzzy Forge API mod matches (from the `CONFIRM?` modal, the Inspector `Unlink Match` button, `SETTINGS` → `Manually Linked Mods`, or the 6-second `Undo` notification toast)
-- **Dry-Run & Updating**: Run dry-run update previews (planned file changes, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates (including locally incompatible mods that have a compatible SPT release available on Forge)
-- **Scoped Backups**: Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in the `BACKUPS` modal) and restore any backup from the Backups tab, scoped per active SPT installation
-- **Ignored Updates**: Manage ignored mod updates with `All` / `User` / `Community` source filtering, mod-name persistence, and search in the `IGNORED` modal
-- Export diagnostic log archives (`DIAGNOSTICS`), reset application caches (`SETTINGS` → `Clear Cache & Reset State`), and generate formatted Discord support summaries, Markdown tables, JSON exports, or plain mod lists (`DISCORD SUPPORT`)
+- Review the proportional `Loadout Health` bar and filter mods by status (`All`, `Updates Ready`, `Blocked`, `Incompatible`, `Needs Confirmation`, `Up to Date`, `Unknown`, `Ignored`) and scope (`All`, `Server`, `Client`, `Paired`)
+- **Inspector & Dependency Delta**: Inspect mod metadata (`Forge ID`, `GUID`, target SPT version, load warnings, duplicate alerts, fallback GitHub source links), blocking constraints, conflict badges, fuzzy Forge API match candidates, and newly introduced update dependencies (`New Update Dependencies`) in the persistent desktop right inspector (which shows an installation overview when no mod is selected and collapses to a drawer on narrower viewports)
+- **Match Confirmation**: Confirm or unlink fuzzy Forge API mod matches (from the `CONFIRM?` modal, the Inspector `Unlink Match` button, `Tools` → `Settings & Shortcuts` → `Manually Linked Mods`, or the 6-second `Undo` notification toast)
+- **Dry-Run & Updating**: Run dry-run update previews (`Preview Safe Updates` or Inspector `Updater` tab showing planned file changes, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates (including locally incompatible mods that have a compatible SPT release available on Forge)
+- **Scoped Backups**: Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in `Tools` → `Backups`) and restore any backup from the Backups tab, scoped per active SPT installation
+- **Ignored Updates**: Manage ignored mod updates with `All` / `User` / `Community` source filtering, mod-name persistence, and search in `Tools` → `Ignored`
+- Export diagnostic log archives (`Tools` → `Diagnostics`), reset application caches (`Tools` → `Settings & Shortcuts` → `Clear Cache & Reset State`), and generate formatted Discord support summaries, Markdown tables, JSON exports, or plain mod lists (`Tools` → `Discord Summary`)
 
 ### Command Line Interface (CLI)
 
@@ -221,7 +222,7 @@ The application supports the following subcommands and options:
   - `--no-backup`: Skip creating a pre-update backup archive
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
-- **Rollback Mods**: Creates on-demand mod backups or restores a mod from its backup archive (scoped per SPT installation while retaining up to 3 backups per mod per install in `<AppData>/backups`).
+- **Rollback Mods**: Creates on-demand mod backups or restores a mod from its backup archive (scoped per SPT installation while retaining up to 3 backups per mod per install in `<AppData>/backups`). When run interactively without `--mod` or `--file`, presents an interactive backup picker and confirmation prompt (skipped when `-y|--no-prompt` or `-f json|csv` is passed).
   ```bash
   CheckModsExtended-win-x64.exe rollback [SptPath] [OPTIONS]
   ```
