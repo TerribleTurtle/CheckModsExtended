@@ -37,7 +37,7 @@ RUN chmod +x /app/CheckModsExtended
 # -----------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
 ARG TARGETARCH
-ARG BUILD_VERSION=2.0.0
+ARG BUILD_VERSION=2.1.0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends clang zlib1g-dev \

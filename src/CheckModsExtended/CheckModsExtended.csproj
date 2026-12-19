@@ -20,7 +20,7 @@
     Baseline semver for local/dev builds. Releases override this via -p:BuildVersion (from the git tag). Bump this when
     preparing a new release so local builds report the in-progress version.
     -->
-    <VersionPrefix>2.0.0</VersionPrefix>
+    <VersionPrefix>2.1.0</VersionPrefix>
     <GenerateAssemblyInformationalVersionAttribute>false</GenerateAssemblyInformationalVersionAttribute>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PublishDocumentationFile>false</PublishDocumentationFile>
