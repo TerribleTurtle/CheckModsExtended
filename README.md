@@ -72,7 +72,7 @@ services:
     image: ghcr.io/terribleturtle/checkmodsextended:latest
     container_name: spt-check-mods
     ports:
-      - "37194:37194"
+      - "127.0.0.1:37194:37194"
     volumes:
       - /path/to/spt:/spt
       - checkmods-config:/config
@@ -91,13 +91,13 @@ Start the container:
 ```bash
 docker compose up -d
 ```
-Access the Web Manager GUI at `http://localhost:37194`.
+Access the Web Manager GUI at `http://localhost:37194`. If publishing the port on a non-loopback interface or accessing it via a custom hostname, set `CHECKMODS_ALLOWED_HOSTS` (for example, `CHECKMODS_ALLOWED_HOSTS=spt-server.local`).
 
 #### Using Docker CLI (Web GUI)
 ```bash
 docker run -d \
   --name spt-check-mods \
-  -p 37194:37194 \
+  -p 127.0.0.1:37194:37194 \
   -v /path/to/spt:/spt \
   -v checkmods-config:/config \
   ghcr.io/terribleturtle/checkmodsextended:latest
@@ -143,6 +143,7 @@ The Web Manager server accepts the following CLI flags and corresponding environ
 | :--- | :--- | :--- | :--- |
 | `[SptPath]` | — | Current directory | Path to the SPT installation directory |
 | `--host <IP>` | `CHECKMODS_HOST` | `127.0.0.1` | Network interface to bind (`0.0.0.0` binds all interfaces) |
+| `--allowed-hosts <HOSTS>` | `CHECKMODS_ALLOWED_HOSTS` | Loopback & local NIC IPs | Comma- or semicolon-separated hostnames allowed in `Host`/`Origin` headers when bound to a non-loopback address |
 | `-p`, `--port <PORT>` | `CHECKMODS_PORT` | `37194` | Port number to listen on |
 | `--no-browser` | `CHECKMODS_NO_BROWSER` | `false` | Disables automatic browser launch upon startup |
 | `-h`, `--help` | — | — | Displays `gui` usage and options without starting the web server |
@@ -157,7 +158,7 @@ From the Web Manager GUI, you can:
 - **Dry-Run & Updating**: Run dry-run update previews (`Preview Safe Updates` or Inspector `Updater` tab showing planned file changes, target cleanup directories, and `.new` configuration key diffs) and install single, selected-batch, or all safe mod updates (including locally incompatible mods that have a compatible SPT release available on Forge)
 - **Scoped Backups**: Create on-demand mod backup archives (per-mod via **Create Backup** in the Inspector `Backups` tab, in batch via **Backup Selected** in the selection bar, or across your entire installation via **Backup All Mods** in `Tools` → `Backups`) and restore any backup from the Backups tab, scoped per active SPT installation
 - **Ignored Updates**: Manage ignored mod updates with `All` / `User` / `Community` source filtering, mod-name persistence, and search in `Tools` → `Ignored`
-- Export diagnostic log archives (`Tools` → `Diagnostics`), reset application caches (`Tools` → `Settings & Shortcuts` → `Clear Cache & Reset State`), and generate formatted Discord support summaries, Markdown tables, JSON exports, or plain mod lists (`Tools` → `Discord Summary`)
+- Export diagnostic log archives (`Tools` → `Diagnostics`), reset application caches (`Tools` → `Settings & Shortcuts` → `Clear Cache & Reset State`), and generate formatted Discord support summaries, Markdown tables, JSON exports, or plain mod lists with host filesystem paths redacted (`Tools` → `Discord Summary`)
 
 ### Command Line Interface (CLI)
 
@@ -263,7 +264,7 @@ The application supports the following subcommands and options:
   CheckModsExtended-win-x64.exe ignore remove <ApiModId> [-f|--format <TYPE>]
   ```
 
-- **Clean Up**: Clear cached scan data, ignored updates, confirmed matches, and logs while preserving user mod backups in `<AppData>/backups`. Prompts for `[y/N]` confirmation when running interactively unless `-y|--no-prompt` or structured `-f json|csv` output is passed.
+- **Clean Up**: Clear CheckModsExtended-owned cached scan data, ignored updates, confirmed matches, API keys, staging files, and logs while preserving user mod backups in `<AppData>/backups` and any non-owned files. Prompts for `[y/N]` confirmation when running interactively unless `-y|--no-prompt` or structured `-f json|csv` output is passed.
   ```bash
   CheckModsExtended-win-x64.exe clean [-y|--no-prompt] [-f|--format <TYPE>]
   ```
@@ -273,7 +274,7 @@ The application supports the following subcommands and options:
   CheckModsExtended-win-x64.exe diag [OPTIONS]
   ```
   Options:
-  - `-o`, `--output <PATH>`: Custom output directory or `.zip` file path for the exported diagnostic bundle (rejects traversal/UNC paths)
+  - `-o`, `--output <PATH>`: Custom output directory or `.zip` file path for the exported diagnostic bundle (rejects traversal/UNC paths and appends a numeric suffix rather than overwriting existing `.zip` files)
   - `-f`, `--format <TYPE>`: Output format (`table`, `json`, `csv`)
 
 - **License**: Display the application license.
@@ -333,7 +334,7 @@ Within this directory:
 - **Mod backups**: `backups\` (within the app data directory; retains up to 3 `.zip` backup archives per mod per SPT installation while preserving legacy pathless backups, and is preserved by `clean`)
 - **User configuration**: `appsettings.json` (optional; loaded from the working directory)
 
-> **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTP GET request to that URL to fetch suppressed updates. You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
+> **Note on Telemetry**: When a community shared ignore list URL is configured (`IgnoredUpdateOptions__RemoteUrl`) and enabled, CheckModsExtended makes a remote HTTPS GET request to that URL to fetch suppressed updates (`https://` is required for `IgnoredUpdateOptions__RemoteUrl` and `ForgeApiOptions__BaseUrl`; `http://` is permitted only for loopback addresses). You can disable this at any time by setting `IgnoredUpdateOptions__RemoteUrl=""`.
 
 ### Supported Mod Formats
 - **Server Mods**: SPT mods with `AbstractModMetadata` (including `.dll` files in subdirectories) or `package.json` in `SPT/user/mods` (SPT 4.0) or `SPT_Runtime/user/mods` (SPT 4.1)
