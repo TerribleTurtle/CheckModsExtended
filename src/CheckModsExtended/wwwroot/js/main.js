@@ -12,6 +12,26 @@ import { updaterMethods } from './components/updater.js';
 import { backupsMethods } from './components/backups.js';
 import { exporterMethods } from './components/exporter.js';
 
+const VALID_STATUS_FILTERS = new Set(['all', 'updates', 'blocked', 'incompatible', 'confirm', 'ok', 'unknown', 'ignored']);
+const STATUS_FILTER_ALIASES = {
+    update: 'updates',
+    'needs-confirmation': 'confirm'
+};
+const VALID_SORT_COLUMNS = new Set(['status', 'name', 'version', 'type']);
+const VALID_SORT_DIRECTIONS = new Set(['asc', 'desc']);
+
+/**
+ * Normalizes and validates a status filter key against the active UI filter allowlist.
+ * @param {string|null|undefined} raw - Raw persisted or requested filter key.
+ * @returns {string}
+ */
+function normalizePersistedStatusFilter(raw) {
+    if (!raw || typeof raw !== 'string') return 'all';
+    const lowered = raw.trim().toLowerCase();
+    const mapped = STATUS_FILTER_ALIASES[lowered] || lowered;
+    return VALID_STATUS_FILTERS.has(mapped) ? mapped : 'all';
+}
+
 /**
  * Normalizes persisted settings JSON, unifying PascalCase and legacy camelCase IgnoredUpdateOptions keys.
  * @param {Object|null|undefined} loadedSettings
@@ -106,11 +126,30 @@ export function createModManager() {
 
             document.documentElement.dataset.theme = this.meta.theme;
             const savedFilter = localStorage.getItem('cme-filter-status');
-            if (savedFilter) this.filters.status = savedFilter;
+            if (savedFilter !== null) {
+                const normalizedFilter = normalizePersistedStatusFilter(savedFilter);
+                this.filters.status = normalizedFilter;
+                if (normalizedFilter !== savedFilter) {
+                    localStorage.setItem('cme-filter-status', normalizedFilter);
+                }
+            }
             const savedSortCol = localStorage.getItem('cme-sort-column');
+            if (savedSortCol !== null) {
+                const normalizedCol = VALID_SORT_COLUMNS.has(savedSortCol) ? savedSortCol : 'status';
+                this.sort.column = normalizedCol;
+                if (normalizedCol !== savedSortCol) {
+                    localStorage.setItem('cme-sort-column', normalizedCol);
+                }
+            }
             const savedSortDir = localStorage.getItem('cme-sort-direction');
-            if (savedSortCol) this.sort.column = savedSortCol;
-            if (savedSortDir) this.sort.direction = savedSortDir;
+            if (savedSortDir !== null) {
+                const isValidDir = VALID_SORT_DIRECTIONS.has(savedSortDir) || (savedSortDir === 'paired' && this.sort.column === 'type');
+                const normalizedDir = isValidDir ? savedSortDir : 'asc';
+                this.sort.direction = normalizedDir;
+                if (normalizedDir !== savedSortDir) {
+                    localStorage.setItem('cme-sort-direction', normalizedDir);
+                }
+            }
 
             const startupParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
             const fromCli = startupParams.has('cli');
@@ -174,7 +213,7 @@ export function createModManager() {
                         }
 
                         // Run lightweight drift detection
-                        setTimeout(() => this.checkDrift(), 1000);
+                        this.scheduleDriftCheck(1000);
                     }
                 } else if (this.meta.sptVersion) {
                     if (this.ui.showCommunityListModal) {
@@ -202,24 +241,71 @@ export function createModManager() {
         },
 
         /**
+         * Returns whether any mutually exclusive workspace operation is currently in progress.
+         * @returns {boolean}
+         */
+        get isWorkspaceBusy() {
+            return Boolean(
+                this.ui.scanning ||
+                this.updater.installing ||
+                this.updater.planning ||
+                this.backups.restoring ||
+                this.backups.creating ||
+                this.ui.switchingPath ||
+                this.ui.cleaning
+            );
+        },
+
+        /**
+         * Cancels any pending scheduled drift-detection timer.
+         * @returns {void}
+         */
+        clearDriftTimer() {
+            if (this.ui.driftTimerId !== null && this.ui.driftTimerId !== undefined) {
+                clearTimeout(this.ui.driftTimerId);
+                this.ui.driftTimerId = null;
+            }
+        },
+
+        /**
+         * Schedules a single debounced drift check, clearing any previously pending timer.
+         * @param {number} [delayMs=1000] - Delay in milliseconds before running `checkDrift()`.
+         * @returns {void}
+         */
+        scheduleDriftCheck(delayMs = 1000) {
+            this.clearDriftTimer();
+            this.ui.driftTimerId = setTimeout(() => {
+                this.ui.driftTimerId = null;
+                this.checkDrift();
+            }, delayMs);
+        },
+
+        /**
          * Runs an offline local scan in the background and flags `ui.driftDetected` if installed mods differ from cached state.
          * @returns {Promise<void>}
          */
         async checkDrift() {
-            if (this.ui.scanning) return;
-            
-            this.ui.localScanController = new AbortController();
+            if (this.isWorkspaceBusy || !this.meta.sptVersion) return;
+
+            if (this.ui.localScanController) {
+                this.ui.localScanController.abort();
+            }
+
+            const controller = new AbortController();
+            const activePath = this.meta.sptPath;
+            this.ui.localScanController = controller;
             try {
-                const localData = await ApiService.fetchLocalScan(this.ui.localScanController.signal);
+                const localData = await ApiService.fetchLocalScan(controller.signal);
                 if (!localData || !localData.mods) return;
-                
+                if (this.meta.sptPath !== activePath || this.isWorkspaceBusy) return;
+
                 const getModHash = (m) => {
                     return (m.localName || m.name || '') + (m.localVersion || '');
                 };
 
                 const localHash = localData.mods.map(getModHash).sort().join();
                 const cachedHash = this.mods.map(getModHash).sort().join();
-                
+
                 if (localHash !== cachedHash) {
                     this.ui.driftDetected = true;
                 }
@@ -228,7 +314,9 @@ export function createModManager() {
                     console.error("Drift check failed:", err);
                 }
             } finally {
-                this.ui.localScanController = null;
+                if (this.ui.localScanController === controller) {
+                    this.ui.localScanController = null;
+                }
             }
         },
 
@@ -237,16 +325,20 @@ export function createModManager() {
          * @returns {Promise<void>}
          */
         async handleScan() {
-            if (this.ui.scanning) return;
+            if (this.isWorkspaceBusy || !this.meta.sptVersion) return;
             this.ui.scanning = true;
             this.ui.driftDetected = false;
-            
+            this.clearDriftTimer();
+
             if (this.ui.localScanController) {
                 this.ui.localScanController.abort();
             }
-            
+
             this.selectedMod = null;
             this.selectedModIds = [];
+            this.backups.inspectorItems = [];
+            this.updater.planResults = [];
+            this.updater.installResults = [];
             this.showToast('Scan started...', 'info');
             this.startLoader();
             try {
@@ -258,7 +350,9 @@ export function createModManager() {
             } catch (error) {
                 this.showToast(`Scan failed: ${error.message}`, 'error');
             } finally {
-                this.stopLoader();
+                if (!this.updater.installing && !this.updater.planning) {
+                    this.stopLoader();
+                }
                 this.ui.scanning = false;
             }
         },
@@ -268,25 +362,46 @@ export function createModManager() {
          * @returns {Promise<void>}
          */
         async handleLocalScan() {
-            if (this.ui.scanning) return;
+            if (this.isWorkspaceBusy || !this.meta.sptVersion) return;
             this.ui.scanning = true;
             this.ui.driftDetected = false;
+            this.clearDriftTimer();
+            if (this.ui.localScanController) {
+                this.ui.localScanController.abort();
+            }
+            this.updater.planResults = [];
+            this.updater.installResults = [];
             try {
                 const localData = await ApiService.fetchLocalScan();
                 const diskMods = (localData && (localData.mods || localData.Mods)) || [];
+                const existingByFilePath = new Map();
                 const existingByGuid = new Map();
                 const existingByName = new Map();
                 for (const m of (this.mods || [])) {
-                    if (m.localGuid) existingByGuid.set(m.localGuid.toLowerCase(), m);
+                    if (m.filePath) existingByFilePath.set(m.filePath.toLowerCase(), m);
+                    if (m.localGuid && !existingByGuid.has(m.localGuid.toLowerCase())) {
+                        existingByGuid.set(m.localGuid.toLowerCase(), m);
+                    }
                     const keyName = (m.localName || m.name || '').toLowerCase();
-                    if (keyName) existingByName.set(keyName, m);
+                    if (keyName && !existingByName.has(keyName)) {
+                        existingByName.set(keyName, m);
+                    }
                 }
 
+                const oldKeyToNewKey = new Map();
                 this.mods = diskMods.map(diskMod => {
+                    const filePathKey = (diskMod.filePath || '').toLowerCase();
                     const guidKey = (diskMod.localGuid || '').toLowerCase();
                     const nameKey = (diskMod.localName || diskMod.name || '').toLowerCase();
-                    const prev = (guidKey && existingByGuid.get(guidKey)) || (nameKey && existingByName.get(nameKey));
+                    const prev = (filePathKey && existingByFilePath.get(filePathKey))
+                        || (guidKey && existingByGuid.get(guidKey))
+                        || (nameKey && existingByName.get(nameKey));
                     if (!prev || (!prev.id && !prev.needsConfirmation)) {
+                        if (prev) {
+                            const prevKey = this.getModKey(prev);
+                            const nextKey = this.getModKey(diskMod);
+                            if (prevKey && nextKey) oldKeyToNewKey.set(prevKey, nextKey);
+                        }
                         return diskMod;
                     }
                     const localVersion = diskMod.localVersion || prev.localVersion;
@@ -320,12 +435,15 @@ export function createModManager() {
                         prev.needsConfirmation ||
                         (versionChanged && ['UpToDate', 'NewerInstalled', 'Unknown'].includes(nextStatus))
                     );
-                    return {
+                    const merged = {
                         ...prev,
                         localName: diskMod.localName || prev.localName,
                         localVersion,
                         localGuid: diskMod.localGuid || prev.localGuid,
-                        localDirectory: diskMod.localDirectory || prev.localDirectory,
+                        filePath: diskMod.filePath !== undefined ? diskMod.filePath : prev.filePath,
+                        pairedComponentPath: diskMod.pairedComponentPath !== undefined ? diskMod.pairedComponentPath : prev.pairedComponentPath,
+                        alternateGuids: diskMod.alternateGuids !== undefined ? diskMod.alternateGuids : prev.alternateGuids,
+                        localDirectory: diskMod.localDirectory !== undefined ? diskMod.localDirectory : prev.localDirectory,
                         localSptVersion: diskMod.localSptVersion !== undefined ? diskMod.localSptVersion : prev.localSptVersion,
                         author: diskMod.author || prev.author,
                         isServerMod: diskMod.isServerMod,
@@ -346,20 +464,47 @@ export function createModManager() {
                             ? (diskMod.compatibleVersion || prev.compatibleVersion)
                             : (clearCompatibleVersion ? null : prev.compatibleVersion)
                     };
+                    const prevKey = this.getModKey(prev);
+                    const nextKey = this.getModKey(merged);
+                    if (prevKey && nextKey) {
+                        oldKeyToNewKey.set(prevKey, nextKey);
+                    }
+                    return merged;
                 });
+
+                const validKeys = new Set(this.mods.map(m => this.getModKey(m)).filter(Boolean));
+                if (Array.isArray(this.selectedModIds) && this.selectedModIds.length > 0) {
+                    const nextSelected = new Set();
+                    for (const key of this.selectedModIds) {
+                        const remapped = oldKeyToNewKey.get(key) || key;
+                        if (validKeys.has(remapped)) {
+                            nextSelected.add(remapped);
+                        }
+                    }
+                    this.selectedModIds = Array.from(nextSelected);
+                }
+
                 this.misplacedMods = this.normalizeMisplacedMods(localData.misplacedMods || localData.MisplacedMods);
                 if (this.selectedMod) {
                     const selKey = this.getModKey(this.selectedMod);
+                    const remappedSelKey = oldKeyToNewKey.get(selKey) || selKey;
                     const selGuid = (this.selectedMod.localGuid || '').toLowerCase();
                     const selName = (this.selectedMod.localName || this.selectedMod.name || '').toLowerCase();
-                    this.selectedMod = this.mods.find(m => selKey && this.getModKey(m) === selKey)
+                    this.selectedMod = this.mods.find(m => remappedSelKey && this.getModKey(m) === remappedSelKey)
+                        || this.mods.find(m => selKey && this.getModKey(m) === selKey)
                         || this.mods.find(m =>
                             (selGuid && (m.localGuid || '').toLowerCase() === selGuid) ||
                             (selName && ((m.localName || m.name || '').toLowerCase() === selName))
                         )
                         || null;
+                    if (!this.selectedMod) {
+                        this.backups.inspectorItems = [];
+                    }
                     if (typeof this.ensureValidInspectorTab === 'function') {
                         this.ensureValidInspectorTab();
+                    }
+                    if (this.selectedMod && this.ui.inspectorTab === 'backups' && typeof this.loadInspectorBackups === 'function') {
+                        this.loadInspectorBackups(this.selectedMod);
                     }
                 }
                 this.meta.lastScan = Date.now();
@@ -480,7 +625,9 @@ export function createModManager() {
          * @returns {Promise<void>}
          */
         async showSettingsDashboard() {
-            this.ui.lastFocus = document.activeElement;
+            this.ui.lastFocus = typeof this.captureModalReturnFocus === 'function'
+                ? this.captureModalReturnFocus()
+                : document.activeElement;
             this.ui.showSettingsModal = true;
             this.ui.loadingSettings = true;
             try {
@@ -500,7 +647,10 @@ export function createModManager() {
          * @returns {Promise<void>}
          */
         async saveSettings(btnEvent) {
-            if (btnEvent) btnEvent.target.classList.add('is-loading');
+            if (this.ui.savingSettings) return;
+            const btnEl = btnEvent?.currentTarget || btnEvent?.target?.closest?.('button') || btnEvent?.target || null;
+            this.ui.savingSettings = true;
+            if (btnEl?.classList) btnEl.classList.add('is-loading');
             try {
                 await ApiService.saveSettings(this.settings);
                 this.closeModals();
@@ -508,7 +658,8 @@ export function createModManager() {
             } catch (e) {
                 this.showToast(`Error saving settings: ${e.message}`, 'error');
             } finally {
-                if (btnEvent) btnEvent.target.classList.remove('is-loading');
+                this.ui.savingSettings = false;
+                if (btnEl?.classList) btnEl.classList.remove('is-loading');
             }
         },
 

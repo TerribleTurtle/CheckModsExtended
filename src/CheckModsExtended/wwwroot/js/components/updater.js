@@ -13,7 +13,9 @@ export const updaterMethods = {
      */
     openUpdateModal() {
         if (!this.ui.updateModalOpen) {
-            this.ui.lastFocus = document.activeElement;
+            this.ui.lastFocus = typeof this.captureModalReturnFocus === 'function'
+                ? this.captureModalReturnFocus()
+                : document.activeElement;
         }
         this.ui.updateModalOpen = true;
     },
@@ -31,11 +33,49 @@ export const updaterMethods = {
     },
 
     /**
+     * Removes completed or no-longer-eligible mod entries from `updater.planResults`.
+     * @param {import('../types.js').ModInstallResult[]|null} [completedResults=null] - Optional install results to remove when succeeded and not rolled back.
+     * @returns {void}
+     */
+    prunePlanResults(completedResults = null) {
+        if (!Array.isArray(this.updater.planResults) || this.updater.planResults.length === 0) {
+            return;
+        }
+        const completedIds = new Set();
+        const completedNames = new Set();
+        if (Array.isArray(completedResults)) {
+            for (const r of completedResults) {
+                if (r && r.success && !r.rolledBack) {
+                    if (r.apiModId) completedIds.add(r.apiModId);
+                    if (r.modName) completedNames.add(String(r.modName).toLowerCase());
+                }
+            }
+        }
+
+        this.updater.planResults = this.updater.planResults.filter(plan => {
+            if (!plan) return false;
+            const planName = (plan.modName || '').toLowerCase();
+            if ((plan.apiModId && completedIds.has(plan.apiModId)) || (planName && completedNames.has(planName))) {
+                return false;
+            }
+            const matchedMod = (this.mods || []).find(m =>
+                (plan.apiModId && m.id === plan.apiModId) ||
+                (planName && ((m.name || '').toLowerCase() === planName || (m.localName || '').toLowerCase() === planName))
+            );
+            if (!matchedMod) {
+                return false;
+            }
+            return typeof this.canUpdateMod === 'function' ? this.canUpdateMod(matchedMod) : true;
+        });
+    },
+
+    /**
      * Requests a dry-run update plan from `/api/updates/plan` and merges results into `updater.planResults`.
      * @param {import('../types.js').UpdateModsRequest & {openModal?: boolean}} [options={}] - Target mods, install options, and modal flag.
      * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
      */
     async planModUpdates({ modIds = null, modNames = null, componentFilter = null, keepExtraFiles = null, createBackup = null, openModal = false } = {}) {
+        if (this.isWorkspaceBusy) return null;
         const filter = componentFilter ?? this.updater.componentFilter ?? 'all';
         const keepExtra = keepExtraFiles ?? this.updater.keepExtraFiles ?? false;
         const backup = createBackup ?? this.updater.createBackup ?? true;
@@ -70,7 +110,7 @@ export const updaterMethods = {
             this.showToast(`Update planning failed: ${err.message}`, 'error');
             return null;
         } finally {
-            if (typeof this.stopLoader === 'function' && !this.ui.scanning) this.stopLoader();
+            if (typeof this.stopLoader === 'function' && !this.ui.scanning && !this.updater.installing) this.stopLoader();
             this.updater.planning = false;
         }
     },
@@ -81,6 +121,7 @@ export const updaterMethods = {
      * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
      */
     async installModUpdates({ modIds = null, modNames = null, componentFilter = null, keepExtraFiles = null, createBackup = null } = {}) {
+        if (this.isWorkspaceBusy) return null;
         const filter = componentFilter ?? this.updater.componentFilter ?? 'all';
         const keepExtra = keepExtraFiles ?? this.updater.keepExtraFiles ?? false;
         const backup = createBackup ?? this.updater.createBackup ?? true;
@@ -117,15 +158,20 @@ export const updaterMethods = {
                             result.newVersion &&
                             compareSemVer(result.newVersion, mod.compatibleVersion) === 0
                         );
-                        mod.localVersion = result.newVersion || mod.compatibleVersion || mod.latestVersion || mod.localVersion;
+                        if (!result.authorUnbumpedVersionWarning) {
+                            mod.localVersion = result.newVersion || mod.compatibleVersion || mod.latestVersion || mod.localVersion;
+                        }
                         if (installedCompat) {
                             mod.latestVersion = mod.localVersion;
                             mod.compatibleVersion = null;
                         }
                         if (
-                            installedCompat
-                            || (mod.latestVersion && mod.latestVersion !== 'Unknown' && compareSemVer(mod.localVersion, mod.latestVersion) === 0)
-                            || (mod.compatibleVersion && compareSemVer(mod.localVersion, mod.compatibleVersion) === 0)
+                            !result.authorUnbumpedVersionWarning &&
+                            (
+                                installedCompat
+                                || (mod.latestVersion && mod.latestVersion !== 'Unknown' && compareSemVer(mod.localVersion, mod.latestVersion) === 0)
+                                || (mod.compatibleVersion && compareSemVer(mod.localVersion, mod.compatibleVersion) === 0)
+                            )
                         ) {
                             mod.status = 'UpToDate';
                             mod.incompatibilityReason = null;
@@ -148,13 +194,17 @@ export const updaterMethods = {
                     }
                 }
             }
+            this.prunePlanResults(results);
             if (typeof this.updateFilteredMods === 'function') {
                 this.updateFilteredMods();
             }
 
-            // Refresh loadBackups()
-            if (typeof this.loadBackups === 'function') {
-                await this.loadBackups(this.selectedMod);
+            // Refresh scoped backups (global archive + inspected mod if selected)
+            if (typeof this.loadModalBackups === 'function') {
+                await this.loadModalBackups(null);
+            }
+            if (this.selectedMod && typeof this.loadInspectorBackups === 'function') {
+                await this.loadInspectorBackups(this.selectedMod);
             }
 
             const successCount = results.filter(r => r.success && !r.rolledBack).length;
@@ -170,7 +220,7 @@ export const updaterMethods = {
             this.showToast(`Update installation failed: ${err.message}`, 'error');
             return null;
         } finally {
-            if (typeof this.stopLoader === 'function' && !this.ui.scanning) this.stopLoader();
+            if (typeof this.stopLoader === 'function' && !this.ui.scanning && !this.updater.planning) this.stopLoader();
             this.updater.installing = false;
         }
     },
@@ -232,6 +282,7 @@ export const updaterMethods = {
      * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
      */
     async previewSelectedUpdates() {
+        if (this.isWorkspaceBusy) return null;
         const mods = (this.selectedMods || []).filter(m =>
             this.canUpdateMod
                 ? this.canUpdateMod(m)
@@ -278,6 +329,7 @@ export const updaterMethods = {
      * @returns {Promise<import('../types.js').UpdateModsResponse|null>}
      */
     async previewAllSafeUpdates() {
+        if (this.isWorkspaceBusy) return null;
         const safeMods = this.safeUpdates;
         if (safeMods.length === 0) {
             this.showToast('No safe updates available to preview.', 'info');

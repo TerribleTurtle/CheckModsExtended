@@ -5,6 +5,12 @@
 
 import { compareSemVer } from '../utils.js';
 
+const ALLOWED_STATUS_FILTERS = new Set(['all', 'updates', 'blocked', 'incompatible', 'confirm', 'ok', 'unknown', 'ignored']);
+const STATUS_FILTER_ALIASES = {
+    update: 'updates',
+    'needs-confirmation': 'confirm'
+};
+
 export const filterMethods = {
     /**
      * Recomputes `filteredMods` from `mods` using active search, status, type filters, and sort state.
@@ -38,7 +44,6 @@ export const filterMethods = {
                 const isBlocked = Boolean(mod.blockReason || (mod.blockingMods && mod.blockingMods.length > 0));
                 const hasSptUpdate = mod.status === 'Incompatible' && !isBlocked && Boolean(mod.compatibleVersion && mod.downloadUrl);
                 if (this.filters.status === 'ok') return mod.status === 'UpToDate' || mod.status === 'NewerInstalled';
-                if (this.filters.status === 'attention') return mod.needsConfirmation || ['UpdateAvailable', 'UpdateBlocked', 'Incompatible'].includes(mod.status);
                 if (this.filters.status === 'unknown') return !mod.needsConfirmation && ['Unknown', 'NoVersionsFound'].includes(mod.status);
                 if (this.filters.status === 'updates' || this.filters.status === 'update') return this.canUpdateMod(mod);
                 if (this.filters.status === 'blocked') return mod.status === 'UpdateBlocked';
@@ -46,11 +51,11 @@ export const filterMethods = {
                 if (this.filters.status === 'confirm' || this.filters.status === 'needs-confirmation') return Boolean(mod.needsConfirmation);
             }
 
-            // Type filter (all, server, client, paired)
+            // Type filter (all, server, client, paired — paired mods belong to both server and client views)
             if (this.filters.type && this.filters.type !== 'all') {
                 if (this.filters.type === 'paired' && !mod.isPaired) return false;
-                if (this.filters.type === 'server' && (!mod.isServerMod || mod.isPaired)) return false;
-                if (this.filters.type === 'client' && (mod.isServerMod || mod.isPaired)) return false;
+                if (this.filters.type === 'server' && !mod.isServerMod && !mod.isPaired) return false;
+                if (this.filters.type === 'client' && mod.isServerMod && !mod.isPaired) return false;
             }
 
             return true;
@@ -132,12 +137,15 @@ export const filterMethods = {
 
     /**
      * Sets the active status filter, persists it to `localStorage`, and clears row selection.
-     * @param {string} status - Status filter key (e.g., `'all'`, `'updates'`, `'attention'`, `'ignored'`).
+     * @param {string} status - Status filter key (e.g., `'all'`, `'updates'`, `'blocked'`, `'ignored'`).
      * @returns {void}
      */
     setFilter(status) {
-        this.filters.status = status;
-        localStorage.setItem('cme-filter-status', status);
+        const lowered = typeof status === 'string' ? status.trim().toLowerCase() : 'all';
+        const mapped = STATUS_FILTER_ALIASES[lowered] || lowered;
+        const validated = ALLOWED_STATUS_FILTERS.has(mapped) ? mapped : 'all';
+        this.filters.status = validated;
+        localStorage.setItem('cme-filter-status', validated);
         this.selectedModIds = [];
     },
 

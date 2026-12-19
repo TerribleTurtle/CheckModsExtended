@@ -1,21 +1,26 @@
 /**
  * Mod Backups Component module.
- * Handles backup inventory inspection, mod-specific filtering, and archive rollbacks.
+ * Handles scoped backup inventory inspection (global modal vs. selected-mod inspector),
+ * mod-specific filtering, and archive rollbacks.
  */
 import { ApiService } from '../services/api.js';
 import { compareSemVer } from '../utils.js';
 
+let inspectorLoadSeq = 0;
+
 export const backupsMethods = {
     /**
-     * Opens the backups modal and loads available backup entries (optionally filtered to one mod).
-     * @param {import('../types.js').ModDto|null} [mod=null] - Optional mod to filter backups for.
+     * Opens the global backups modal and loads available backup entries into `backups.modalItems`.
+     * @param {import('../types.js').ModDto|null} [mod=null] - Optional mod to filter modal backups for.
      * @returns {Promise<import('../types.js').ModBackupEntry[]>}
      */
     openBackupsModal(mod = null) {
-        this.ui.lastFocus = document.activeElement;
+        this.ui.lastFocus = typeof this.captureModalReturnFocus === 'function'
+            ? this.captureModalReturnFocus()
+            : document.activeElement;
         this.ui.backupsModalOpen = true;
         const modFilter = mod ? (mod.localName || mod.name || (mod.id > 0 ? String(mod.id) : null)) : null;
-        return this.loadBackups(modFilter);
+        return this.loadModalBackups(modFilter);
     },
 
     /**
@@ -31,41 +36,101 @@ export const backupsMethods = {
     },
 
     /**
-     * Fetches mod backup archives from `/api/backups` into `backups.items`.
+     * Fetches mod backup archives from `/api/backups` into `backups.modalItems`.
      * @param {import('../types.js').ModDto|string|null} [mod=null] - Optional mod DTO or name/ID filter string.
      * @returns {Promise<import('../types.js').ModBackupEntry[]>}
      */
-    async loadBackups(mod = null) {
+    async loadModalBackups(mod = null) {
+        this.backups.modalLoading = true;
         this.backups.loading = true;
         try {
             const modFilter = mod && typeof mod === 'object'
                 ? (mod.localName || mod.name || (mod.id > 0 ? String(mod.id) : null))
                 : mod;
             const res = await ApiService.getBackups(modFilter);
-            this.backups.items = res.backups || res.Backups || [];
-            return this.backups.items;
+            this.backups.modalItems = res.backups || res.Backups || [];
+            return this.backups.modalItems;
         } catch (err) {
             this.showToast(`Failed to load backups: ${err.message}`, 'error');
-            this.backups.items = [];
+            this.backups.modalItems = [];
             return [];
         } finally {
-            this.backups.loading = false;
+            this.backups.modalLoading = false;
+            this.backups.loading = Boolean(this.backups.modalLoading || this.backups.inspectorLoading);
         }
     },
 
     /**
-     * Filters loaded `backups.items` matching a mod DTO, name, or Forge API ID.
+     * Fetches mod backup archives for the inspected mod into `backups.inspectorItems`.
+     * Guards against out-of-order responses when rapidly switching inspected rows.
+     * @param {import('../types.js').ModDto|null} [mod=null] - Target mod, defaulting to `selectedMod`.
+     * @returns {Promise<import('../types.js').ModBackupEntry[]>}
+     */
+    async loadInspectorBackups(mod = null) {
+        const target = mod || this.selectedMod;
+        if (!target) {
+            this.backups.inspectorItems = [];
+            return [];
+        }
+
+        const seq = ++inspectorLoadSeq;
+        const targetKey = typeof this.getModKey === 'function' ? this.getModKey(target) : null;
+        this.backups.inspectorLoading = true;
+        this.backups.loading = true;
+        try {
+            const modFilter = typeof target === 'object'
+                ? (target.localName || target.name || (target.id > 0 ? String(target.id) : null))
+                : target;
+            const res = await ApiService.getBackups(modFilter);
+            const activeKey = this.selectedMod && typeof this.getModKey === 'function'
+                ? this.getModKey(this.selectedMod)
+                : null;
+            if (seq !== inspectorLoadSeq || (targetKey && activeKey && activeKey !== targetKey)) {
+                return this.backups.inspectorItems;
+            }
+            this.backups.inspectorItems = res.backups || res.Backups || [];
+            return this.backups.inspectorItems;
+        } catch (err) {
+            if (seq === inspectorLoadSeq) {
+                this.showToast(`Failed to load backups: ${err.message}`, 'error');
+                this.backups.inspectorItems = [];
+            }
+            return [];
+        } finally {
+            if (seq === inspectorLoadSeq) {
+                this.backups.inspectorLoading = false;
+                this.backups.loading = Boolean(this.backups.modalLoading || this.backups.inspectorLoading);
+            }
+        }
+    },
+
+    /**
+     * Loads backups into the appropriate scoped list (`inspectorItems` when a mod is provided, `modalItems` otherwise).
+     * @param {import('../types.js').ModDto|string|null} [mod=null] - Optional mod DTO or name/ID filter string.
+     * @returns {Promise<import('../types.js').ModBackupEntry[]>}
+     */
+    loadBackups(mod = null) {
+        if (mod) {
+            return this.loadInspectorBackups(mod);
+        }
+        return this.loadModalBackups(null);
+    },
+
+    /**
+     * Filters loaded `backups.inspectorItems` matching a mod DTO, name, or Forge API ID.
      * @param {import('../types.js').ModDto|string|null|undefined} modOrName - Mod DTO or search term.
      * @returns {import('../types.js').ModBackupEntry[]}
      */
     getBackupsForMod(modOrName) {
-        if (!modOrName) return this.backups.items;
+        const source = this.backups.inspectorItems || [];
+        if (!modOrName) return source;
         const term = (typeof modOrName === 'string' ? modOrName : (modOrName.localName || modOrName.name || String(modOrName.id || ''))).toLowerCase();
-        return this.backups.items.filter(item => {
+        const modIdTerm = (typeof modOrName === 'object' && modOrName.id > 0) ? String(modOrName.id) : null;
+        return source.filter(item => {
             const modId = String(item.apiModId || item.ApiModId || item.modId || item.ModId || '').toLowerCase();
             const modName = (item.modName || item.ModName || '').toLowerCase();
             const archive = (item.backupZipPath || item.BackupZipPath || '').toLowerCase();
-            return (modId && modId === term) || (modName && modName.includes(term)) || (archive && archive.includes(term));
+            return (modIdTerm && modId === modIdTerm) || (modId && modId === term) || (modName && modName.includes(term)) || (archive && archive.includes(term));
         });
     },
 
@@ -75,6 +140,8 @@ export const backupsMethods = {
      * @returns {Promise<import('../types.js').RestoreBackupResponse|null>}
      */
     async restoreBackup(payload) {
+        if (this.isWorkspaceBusy) return null;
+
         let req;
         if (typeof payload === 'string') {
             req = { backupZipPath: payload };
@@ -88,6 +155,7 @@ export const backupsMethods = {
             return null;
         }
 
+        const wasModalOpen = Boolean(this.ui.backupsModalOpen);
         this.backups.restoring = true;
         try {
             const res = await ApiService.restoreBackup(req);
@@ -162,9 +230,19 @@ export const backupsMethods = {
                     this.updateFilteredMods();
                 }
             }
+            if (typeof this.prunePlanResults === 'function') {
+                this.prunePlanResults();
+            }
             this.showToast(res.message || res.Message || 'Backup restored successfully.', 'success');
-            this.closeBackupsModal();
-            await this.loadBackups(this.selectedMod);
+            if (wasModalOpen) {
+                this.closeBackupsModal();
+            }
+            if (this.selectedMod) {
+                await this.loadInspectorBackups(this.selectedMod);
+            }
+            if (wasModalOpen || (this.backups.modalItems && this.backups.modalItems.length > 0)) {
+                await this.loadModalBackups(null);
+            }
             return res;
         } catch (err) {
             this.showToast(`Backup restoration failed: ${err.message}`, 'error');
@@ -180,6 +258,7 @@ export const backupsMethods = {
      * @returns {Promise<import('../types.js').CreateBackupResponse|null>}
      */
     async createModBackup(mod = null) {
+        if (this.isWorkspaceBusy) return null;
         const target = mod || this.selectedMod;
         if (!target) {
             this.showToast('No mod selected to back up.', 'warning');
@@ -205,7 +284,10 @@ export const backupsMethods = {
             } else {
                 this.showToast(res.message || res.Message || 'No backup created.', 'info');
             }
-            await this.loadBackups(target);
+            await this.loadInspectorBackups(target);
+            if (this.ui.backupsModalOpen) {
+                await this.loadModalBackups(null);
+            }
             return res;
         } catch (err) {
             this.showToast(`Backup creation failed: ${err.message}`, 'error');
@@ -220,6 +302,7 @@ export const backupsMethods = {
      * @returns {Promise<import('../types.js').CreateBackupResponse|null>}
      */
     async backupSelectedMods() {
+        if (this.isWorkspaceBusy) return null;
         const mods = this.selectedMods;
         if (!mods || mods.length === 0) {
             this.showToast('No mods selected to back up.', 'warning');
@@ -243,7 +326,12 @@ export const backupsMethods = {
             } else {
                 this.showToast(`Created backup(s) for ${created.length} mod(s).`, 'success');
             }
-            await this.loadBackups(this.selectedMod);
+            if (this.ui.backupsModalOpen || (this.backups.modalItems && this.backups.modalItems.length > 0)) {
+                await this.loadModalBackups(null);
+            }
+            if (this.selectedMod) {
+                await this.loadInspectorBackups(this.selectedMod);
+            }
             return res;
         } catch (err) {
             this.showToast(`Batch backup creation failed: ${err.message}`, 'error');
@@ -258,6 +346,7 @@ export const backupsMethods = {
      * @returns {Promise<import('../types.js').CreateBackupResponse|null>}
      */
     async backupAllMods() {
+        if (this.isWorkspaceBusy) return null;
         this.backups.creating = true;
         try {
             const res = await ApiService.createBackup({
@@ -270,7 +359,10 @@ export const backupsMethods = {
             } else {
                 this.showToast(`Created backups for ${created.length} mod(s).`, 'success');
             }
-            await this.loadBackups(this.selectedMod);
+            await this.loadModalBackups(null);
+            if (this.selectedMod) {
+                await this.loadInspectorBackups(this.selectedMod);
+            }
             return res;
         } catch (err) {
             this.showToast(`Full backup creation failed: ${err.message}`, 'error');

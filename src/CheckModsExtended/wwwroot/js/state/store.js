@@ -13,7 +13,7 @@
  * @property {{sptVersion: string|null, sptPath: string|null, appVersion: string|null, appUpdateAvailable: boolean, lastScan: number|null, theme: string}} meta - Application and SPT installation metadata.
  * @property {string[]} selectedModIds - Keys of mods selected for batch operations.
  * @property {{planning: boolean, installing: boolean, planResults: import('../types.js').ModInstallResult[], installResults: import('../types.js').ModInstallResult[], componentFilter: string, keepExtraFiles: boolean, createBackup: boolean}} updater - Mod updater workflow state.
- * @property {{loading: boolean, restoring: boolean, creating: boolean, items: import('../types.js').ModBackupEntry[]}} backups - Backup inventory and operation state.
+ * @property {{loading: boolean, modalLoading: boolean, inspectorLoading: boolean, restoring: boolean, creating: boolean, modalItems: import('../types.js').ModBackupEntry[], inspectorItems: import('../types.js').ModBackupEntry[]}} backups - Scoped backup inventory and operation state for the global modal and docked inspector.
  * @property {Array<import('../types.js').IgnoredUpdate & {id: number, sourceLabel: string}>} ignores - Loaded ignore entries normalized for the modal.
  * @property {import('../types.js').ConfirmedMatchDto[]} confirmedMatches - Persisted user-confirmed mod matches.
  * @property {Record<string, any>|null} settings - Normalized persisted settings JSON.
@@ -61,9 +61,15 @@ export function createInitialState() {
         },
         ui: {
             scanning: false,
+            switchingPath: false,
+            cleaning: false,
+            savingSettings: false,
+            ignoringMod: false,
+            bulkIgnoring: false,
             initialLoading: true,
             pendingInitialScan: false,
             driftDetected: false,
+            driftTimerId: null,
             showMisplacedDetails: false,
             keyboardFocusedKey: null,
             localScanController: null,
@@ -124,9 +130,12 @@ export function createInitialState() {
         },
         backups: {
             loading: false,
+            modalLoading: false,
+            inspectorLoading: false,
             restoring: false,
             creating: false,
-            items: []
+            modalItems: [],
+            inspectorItems: []
         },
         ignores: [],
         confirmedMatches: [],

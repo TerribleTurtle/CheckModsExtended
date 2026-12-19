@@ -186,6 +186,89 @@ public sealed class GuiFrontendEndToEndTests
         }
     }
 
+    private sealed class TrackedPage : IAsyncDisposable
+    {
+        public IPage Page { get; }
+        public List<string> ExternalRequests { get; } = [];
+        public List<string> PageErrors { get; } = [];
+        public List<string> ConsoleErrors { get; } = [];
+
+        public TrackedPage(IPage page, IReadOnlyList<string>? expectedHttpErrorPaths = null)
+        {
+            Page = page;
+            page.Request += (_, req) =>
+            {
+                if (
+                    Uri.TryCreate(req.Url, UriKind.Absolute, out var reqUri)
+                    && (reqUri.Scheme == "http" || reqUri.Scheme == "https")
+                    && !reqUri.IsLoopback
+                )
+                {
+                    ExternalRequests.Add(req.Url);
+                }
+            };
+            page.PageError += (_, err) => PageErrors.Add(err);
+            page.Console += (_, msg) =>
+            {
+                if (!string.Equals(msg.Type, "error", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                if (
+                    expectedHttpErrorPaths is { Count: > 0 }
+                    && msg.Text.StartsWith(
+                        "Failed to load resource: the server responded with a status of ",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                    && expectedHttpErrorPaths.Any(path =>
+                        (msg.Location ?? string.Empty).Contains(path, StringComparison.OrdinalIgnoreCase)
+                    )
+                )
+                {
+                    return;
+                }
+
+                ConsoleErrors.Add($"{msg.Text} ({msg.Location})");
+            };
+        }
+
+        public void AssertClean()
+        {
+            Assert.Empty(ExternalRequests);
+            Assert.Empty(PageErrors);
+            Assert.Empty(ConsoleErrors);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Page.CloseAsync();
+        }
+    }
+
+    private static bool IsPlaywrightExplicitlySkipped()
+    {
+        var skipFlag = Environment.GetEnvironmentVariable("CHECKMODS_SKIP_PLAYWRIGHT");
+        return string.Equals(skipFlag, "1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(skipFlag, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<TrackedPage> CreateTrackedPageAsync(
+        IBrowser browser,
+        int width = 1440,
+        int height = 900,
+        IReadOnlyList<string>? expectedHttpErrorPaths = null
+    )
+    {
+        var page = await browser.NewPageAsync(
+            new BrowserNewPageOptions
+            {
+                ViewportSize = new ViewportSize { Width = width, Height = height },
+            }
+        );
+        return new TrackedPage(page, expectedHttpErrorPaths);
+    }
+
     private static async Task ClickToolsMenuItemAsync(IPage page, string label)
     {
         var toolsBtn = page.Locator(".tools-menu-btn");
@@ -201,15 +284,10 @@ public sealed class GuiFrontendEndToEndTests
     [Fact]
     public async Task WebManager_frontend_displays_mods_and_executes_inspector_updater_backup_and_export_workflows()
     {
-        // Skip in CI since Playwright is causing flaky timeouts on shared runners
-        if (Environment.GetEnvironmentVariable("CI") == "true")
+        if (IsPlaywrightExplicitlySkipped())
         {
             return;
         }
-
-        // Playwright requires browsers to be installed. We will skip the test if they aren't,
-        // or just let it fail so CI catches it if they are missing.
-        // Usually `playwright install` must be run.
 
         // Arrange
         var server = WireMockServer.Start(
@@ -427,38 +505,12 @@ public sealed class GuiFrontendEndToEndTests
                     new BrowserTypeLaunchOptions { Headless = true }
                 );
 
-                var page = await browser.NewPageAsync(
-                    new BrowserNewPageOptions
-                    {
-                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
-                    }
-                );
-                var externalRequests = new List<string>();
-                var pageErrors = new List<string>();
-                page.Request += (_, req) =>
-                {
-                    if (
-                        Uri.TryCreate(req.Url, UriKind.Absolute, out var reqUri)
-                        && (reqUri.Scheme == "http" || reqUri.Scheme == "https")
-                        && !reqUri.IsLoopback
-                    )
-                    {
-                        externalRequests.Add(req.Url);
-                    }
-                };
-                page.PageError += (_, err) => pageErrors.Add(err);
-                page.Console += (_, msg) =>
-                {
-                    Console.WriteLine($"BROWSER: {msg.Text}");
-                    if (msg.Type == "error")
-                    {
-                        pageErrors.Add(msg.Text);
-                    }
-                };
+                await using var tracked = await CreateTrackedPageAsync(browser, width: 1440, height: 900);
+                var page = tracked.Page;
                 await page.GotoAsync(url);
 
                 // Verify zero external CDN/Font requests (100% offline asset bundle)
-                Assert.Empty(externalRequests);
+                Assert.Empty(tracked.ExternalRequests);
 
                 // Assert title
                 var title = await page.TitleAsync();
@@ -911,26 +963,22 @@ public sealed class GuiFrontendEndToEndTests
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await page.Keyboard.PressAsync("Escape");
 
-                // Assert zero uncaught JS/console errors across the entire UI walkthrough
-                Assert.Empty(pageErrors);
+                // Assert zero uncaught JS/console errors and zero external requests across the entire UI walkthrough
+                tracked.AssertClean();
 
                 // Cleanup
                 await browser.CloseAsync();
             }
-            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
+            finally
             {
-                // Browser not installed. Skip test (e.g. on ARM64 CI).
-                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
-                return;
+                cts.Cancel();
+                try
+                {
+                    await runTask;
+                }
+                catch (TaskCanceledException) { }
+                catch (OperationCanceledException) { }
             }
-
-            cts.Cancel();
-            try
-            {
-                await runTask;
-            }
-            catch (TaskCanceledException) { }
-            catch (OperationCanceledException) { }
         }
         finally
         {
@@ -954,7 +1002,7 @@ public sealed class GuiFrontendEndToEndTests
     [Fact]
     public async Task WebManager_hardcore_ui_regressions_path_switch_inspector_filter_title_and_keyboard()
     {
-        if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        if (IsPlaywrightExplicitlySkipped())
         {
             return;
         }
@@ -1118,11 +1166,13 @@ public sealed class GuiFrontendEndToEndTests
                 await using var browser = await playwright.Chromium.LaunchAsync(
                     new BrowserTypeLaunchOptions { Headless = true }
                 );
-                var page = await browser.NewPageAsync();
-                await page.SetViewportSizeAsync(1280, 900);
-
-                var pageErrors = new List<string>();
-                page.PageError += (_, msg) => pageErrors.Add(msg);
+                await using var tracked = await CreateTrackedPageAsync(
+                    browser,
+                    width: 1280,
+                    height: 900,
+                    expectedHttpErrorPaths: ["/api/cache", "/api/system/path"]
+                );
+                var page = tracked.Page;
 
                 await page.GotoAsync(url);
 
@@ -1241,13 +1291,8 @@ public sealed class GuiFrontendEndToEndTests
                     .Locator(".inspector-header")
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-                Assert.Empty(pageErrors);
+                tracked.AssertClean();
                 await browser.CloseAsync();
-            }
-            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
-            {
-                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
-                return;
             }
             finally
             {
@@ -1281,7 +1326,7 @@ public sealed class GuiFrontendEndToEndTests
     [Fact]
     public async Task WebManager_wave3_ui_gating_sse_run_id_settings_casing_and_rollback_sync()
     {
-        if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        if (IsPlaywrightExplicitlySkipped())
         {
             return;
         }
@@ -1402,34 +1447,8 @@ public sealed class GuiFrontendEndToEndTests
                 await using var browser = await playwright.Chromium.LaunchAsync(
                     new BrowserTypeLaunchOptions { Headless = true }
                 );
-                var page = await browser.NewPageAsync(
-                    new BrowserNewPageOptions
-                    {
-                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
-                    }
-                );
-
-                var externalRequests = new List<string>();
-                var pageErrors = new List<string>();
-                page.Request += (_, req) =>
-                {
-                    if (
-                        Uri.TryCreate(req.Url, UriKind.Absolute, out var reqUri)
-                        && (reqUri.Scheme == "http" || reqUri.Scheme == "https")
-                        && !reqUri.IsLoopback
-                    )
-                    {
-                        externalRequests.Add(req.Url);
-                    }
-                };
-                page.PageError += (_, err) => pageErrors.Add(err);
-                page.Console += (_, msg) =>
-                {
-                    if (msg.Type == "error")
-                    {
-                        pageErrors.Add(msg.Text);
-                    }
-                };
+                await using var tracked = await CreateTrackedPageAsync(browser, width: 1440, height: 900);
+                var page = tracked.Page;
 
                 await page.GotoAsync(url);
 
@@ -1559,14 +1578,8 @@ public sealed class GuiFrontendEndToEndTests
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 Assert.True(await updaterTab.IsDisabledAsync());
 
-                Assert.Empty(externalRequests);
-                Assert.Empty(pageErrors);
+                tracked.AssertClean();
                 await browser.CloseAsync();
-            }
-            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
-            {
-                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
-                return;
             }
             finally
             {
@@ -1597,7 +1610,7 @@ public sealed class GuiFrontendEndToEndTests
     [Fact]
     public async Task WebManager_local_scan_clears_incompatible_and_stale_compatible_version()
     {
-        if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        if (IsPlaywrightExplicitlySkipped())
         {
             return;
         }
@@ -1751,34 +1764,8 @@ public sealed class GuiFrontendEndToEndTests
                 await using var browser = await playwright.Chromium.LaunchAsync(
                     new BrowserTypeLaunchOptions { Headless = true }
                 );
-                var page = await browser.NewPageAsync(
-                    new BrowserNewPageOptions
-                    {
-                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
-                    }
-                );
-
-                var externalRequests = new List<string>();
-                var pageErrors = new List<string>();
-                page.Request += (_, req) =>
-                {
-                    if (
-                        Uri.TryCreate(req.Url, UriKind.Absolute, out var reqUri)
-                        && (reqUri.Scheme == "http" || reqUri.Scheme == "https")
-                        && !reqUri.IsLoopback
-                    )
-                    {
-                        externalRequests.Add(req.Url);
-                    }
-                };
-                page.PageError += (_, err) => pageErrors.Add(err);
-                page.Console += (_, msg) =>
-                {
-                    if (msg.Type == "error")
-                    {
-                        pageErrors.Add(msg.Text);
-                    }
-                };
+                await using var tracked = await CreateTrackedPageAsync(browser, width: 1440, height: 900);
+                var page = tracked.Page;
 
                 await page.GotoAsync(url);
 
@@ -1907,14 +1894,8 @@ public sealed class GuiFrontendEndToEndTests
                 Assert.Equal(0, await inspectorDock.Locator(".alert-box.alert-error").CountAsync());
                 Assert.DoesNotContain("~3.9.0", await inspectorDock.InnerTextAsync());
 
-                Assert.Empty(externalRequests);
-                Assert.Empty(pageErrors);
+                tracked.AssertClean();
                 await browser.CloseAsync();
-            }
-            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
-            {
-                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
-                return;
             }
             finally
             {
@@ -1945,7 +1926,7 @@ public sealed class GuiFrontendEndToEndTests
     [Fact]
     public async Task WebManager_wave2_query_type_tools_keyboard_cold_start_and_community_modal_deferral()
     {
-        if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        if (IsPlaywrightExplicitlySkipped())
         {
             return;
         }
@@ -2091,21 +2072,8 @@ public sealed class GuiFrontendEndToEndTests
                 );
 
                 // --- Verify Part A ---
-                var pageA = await browser.NewPageAsync(
-                    new BrowserNewPageOptions
-                    {
-                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
-                    }
-                );
-                var pageErrors = new List<string>();
-                pageA.PageError += (_, err) => pageErrors.Add(err);
-                pageA.Console += (_, msg) =>
-                {
-                    if (msg.Type == "error")
-                    {
-                        pageErrors.Add(msg.Text);
-                    }
-                };
+                await using var trackedA = await CreateTrackedPageAsync(browser, width: 1440, height: 900);
+                var pageA = trackedA.Page;
 
                 await pageA.GotoAsync(urlA);
                 var serverRow = pageA.Locator(
@@ -2152,13 +2120,13 @@ public sealed class GuiFrontendEndToEndTests
                 Assert.Equal("ClientOnlyMod", (await inspectorHeader.Locator("h2").InnerTextAsync()).Trim());
 
                 // --- Verify Part B (Cold-start !meta.sptVersion empty state & hidden dock) ---
-                var pageB = await browser.NewPageAsync(
-                    new BrowserNewPageOptions
-                    {
-                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
-                    }
+                await using var trackedB = await CreateTrackedPageAsync(
+                    browser,
+                    width: 1440,
+                    height: 900,
+                    expectedHttpErrorPaths: ["/api/cache"]
                 );
-                pageB.PageError += (_, err) => pageErrors.Add(err);
+                var pageB = trackedB.Page;
                 await pageB.GotoAsync(urlB);
                 await pageB
                     .Locator("h2", new PageLocatorOptions { HasText = "Select Your SPT Installation" })
@@ -2171,13 +2139,13 @@ public sealed class GuiFrontendEndToEndTests
                 );
 
                 // --- Verify Part C (Community modal defers cold-start scan & Escape persists UseCommunityList = false) ---
-                var pageC = await browser.NewPageAsync(
-                    new BrowserNewPageOptions
-                    {
-                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
-                    }
+                await using var trackedC = await CreateTrackedPageAsync(
+                    browser,
+                    width: 1440,
+                    height: 900,
+                    expectedHttpErrorPaths: ["/api/cache"]
                 );
-                pageC.PageError += (_, err) => pageErrors.Add(err);
+                var pageC = trackedC.Page;
                 var scanRequests = 0;
                 pageC.Request += (_, req) =>
                 {
@@ -2228,13 +2196,10 @@ public sealed class GuiFrontendEndToEndTests
                     .Locator("h2", new PageLocatorOptions { HasText = "No Mods Found" })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-                Assert.Empty(pageErrors);
+                trackedA.AssertClean();
+                trackedB.AssertClean();
+                trackedC.AssertClean();
                 await browser.CloseAsync();
-            }
-            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
-            {
-                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
-                return;
             }
             finally
             {
@@ -2327,7 +2292,7 @@ public sealed class GuiFrontendEndToEndTests
     [Fact]
     public async Task Exporter_and_dependency_link_redact_host_paths_escape_markdown_mentions_and_route_via_system_open()
     {
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
+        if (IsPlaywrightExplicitlySkipped())
         {
             return;
         }
@@ -2416,12 +2381,13 @@ public sealed class GuiFrontendEndToEndTests
                 await using var browser = await playwright.Chromium.LaunchAsync(
                     new BrowserTypeLaunchOptions { Headless = true }
                 );
-                var page = await browser.NewPageAsync(
-                    new BrowserNewPageOptions
-                    {
-                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
-                    }
+                await using var tracked = await CreateTrackedPageAsync(
+                    browser,
+                    width: 1440,
+                    height: 900,
+                    expectedHttpErrorPaths: ["/api/system/open"]
                 );
+                var page = tracked.Page;
 
                 var systemOpenTargets = new List<string>();
                 page.Request += (_, req) =>
@@ -2433,20 +2399,22 @@ public sealed class GuiFrontendEndToEndTests
                 };
 
                 await page.GotoAsync(url);
-                await page.Locator("tr.mod-row")
-                    .First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var modRow = page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "Pipe|Mod" });
+                await modRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // L1: Click dependency View button and confirm it routes through POST /api/system/open (rejecting javascript:)
-                await page.Locator("tr.mod-row").First.ClickAsync();
+                await modRow.ClickAsync();
                 var depsTabBtn = page.Locator(
-                    "aside.inspector-dock button",
-                    new PageLocatorOptions { HasText = "Deps" }
+                    "aside.inspector-dock button[role='tab']",
+                    new PageLocatorOptions { HasText = "Dependencies" }
                 );
+                await depsTabBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await depsTabBtn.ClickAsync();
                 var depViewBtn = page.Locator(
-                    "aside.inspector-dock button:visible",
+                    "aside.inspector-dock .backup-item-card button:visible",
                     new PageLocatorOptions { HasText = "View" }
                 );
+                await depViewBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await depViewBtn.ClickAsync();
                 await page.Locator("#toast-container .toast")
                     .First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -2512,22 +2480,22 @@ public sealed class GuiFrontendEndToEndTests
                 Assert.Contains(@"Pipe\|Mod", mdOut);
                 Assert.Contains(@"Auth\|or", mdOut);
                 Assert.Contains(@"\[Click\]", mdOut);
-                Assert.DoesNotContain("@everyone", mdOut);
-                Assert.DoesNotContain("@here", mdOut);
+                Assert.DoesNotContain("@everyone", mdOut, StringComparison.Ordinal);
+                Assert.DoesNotContain("@here", mdOut, StringComparison.Ordinal);
+                Assert.Contains("@\u200Beveryone", mdOut, StringComparison.Ordinal);
+                Assert.Contains("@\u200Bhere", mdOut, StringComparison.Ordinal);
 
                 Assert.DoesNotContain("SecretAlice", discordOut, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains("<SPT_ROOT>/BepInEx/user/mods/WrongFolder", discordOut);
                 Assert.Contains(@"\`\`\`", discordOut);
                 Assert.Contains(@"\[Click\]", discordOut);
-                Assert.DoesNotContain("@everyone", discordOut);
-                Assert.DoesNotContain("@here", discordOut);
+                Assert.DoesNotContain("@everyone", discordOut, StringComparison.Ordinal);
+                Assert.DoesNotContain("@here", discordOut, StringComparison.Ordinal);
+                Assert.Contains("@\u200Beveryone", discordOut, StringComparison.Ordinal);
+                Assert.Contains("@\u200Bhere", discordOut, StringComparison.Ordinal);
 
+                tracked.AssertClean();
                 await browser.CloseAsync();
-            }
-            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
-            {
-                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
-                return;
             }
             finally
             {
@@ -2536,6 +2504,578 @@ public sealed class GuiFrontendEndToEndTests
                 {
                     await runTask;
                 }
+                catch (OperationCanceledException) { }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    private sealed class Wave5FakeBackupService(string sptRoot) : IModBackupService
+    {
+        private readonly List<ModBackupEntry> _entries =
+        [
+            new ModBackupEntry(
+                Path.Combine(sptRoot, "backups", "ModAlpha-1.0.0.zip"),
+                501,
+                "ModAlpha",
+                "1.0.0",
+                DateTimeOffset.UtcNow.AddMinutes(-15),
+                ["user/mods/ModAlpha/package.json"],
+                SptPath: sptRoot
+            ),
+            new ModBackupEntry(
+                Path.Combine(sptRoot, "backups", "ModBeta-2.0.0.zip"),
+                502,
+                "ModBeta",
+                "2.0.0",
+                DateTimeOffset.UtcNow.AddMinutes(-5),
+                ["user/mods/ModBeta/package.json", "BepInEx/plugins/ModBeta.dll"],
+                SptPath: sptRoot
+            ),
+        ];
+
+        public Task<OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
+            Mod mod,
+            string sptPath,
+            IReadOnlyList<string> relativePaths,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var entry = new ModBackupEntry(
+                Path.Combine(sptRoot, "backups", $"{mod.DisplayName}-{mod.Local.LocalVersion}-{Guid.NewGuid():N}.zip"),
+                mod.Api.ApiModId,
+                mod.DisplayName,
+                mod.Local.LocalVersion,
+                DateTimeOffset.UtcNow,
+                relativePaths.Count > 0 ? relativePaths : [$"user/mods/{mod.DisplayName}/package.json"],
+                SptPath: sptPath
+            );
+            _entries.Add(entry);
+            return Task.FromResult<OneOf<ModBackupEntry, BackupRestoreError>>(entry);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return GetBackupsAsync(modIdOrName, null, cancellationToken);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName,
+            string? sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (string.IsNullOrWhiteSpace(modIdOrName))
+            {
+                return Task.FromResult<IReadOnlyList<ModBackupEntry>>(_entries.ToList());
+            }
+
+            var filtered = _entries
+                .Where(b =>
+                    string.Equals(b.ModName, modIdOrName, StringComparison.OrdinalIgnoreCase)
+                    || (b.ApiModId.HasValue && b.ApiModId.Value.ToString() == modIdOrName)
+                )
+                .ToList();
+            return Task.FromResult<IReadOnlyList<ModBackupEntry>>(filtered);
+        }
+
+        public Task<OneOf<Success, BackupRestoreError>> RestoreBackupAsync(
+            ModBackupEntry backup,
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<OneOf<Success, BackupRestoreError>>(new Success());
+        }
+
+        public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
+        {
+            return [$"user/mods/{mod.DisplayName}/package.json"];
+        }
+    }
+
+    [Fact]
+    public async Task WebManager_wave5_scoped_backups_plan_pruning_filters_keyboard_concurrency_and_state_sync()
+    {
+        if (IsPlaywrightExplicitlySkipped())
+        {
+            return;
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_ui_wave5_" + Guid.NewGuid().ToString("N"));
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        Directory.CreateDirectory(sptRoot);
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, "SPT.Server.exe"), "dummy");
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, ".spt_version_test"), "4.0.0");
+
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+            fakeFs.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+                """{"IgnoredUpdateOptions":{"UseCommunityList":false}}"""
+            );
+            var settingsService = new CheckModsExtended.Services.SettingsService(fakeFs);
+
+            var fakeCache = new FakeScanCacheService();
+            await fakeCache.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
+                    sptRoot,
+                    new ScanResponse(
+                        [
+                            new ModDto(
+                                Id: 501,
+                                Name: "ModAlpha",
+                                LocalName: "ModAlpha",
+                                Author: "AuthorA",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "1.1.0",
+                                Status: "UpdateAvailable",
+                                IsServerMod: true,
+                                ModUrl: "https://forge.sp-tarkov.com/mod/501",
+                                DownloadUrl: "https://forge.sp-tarkov.com/dl/501.zip",
+                                IsPaired: false,
+                                LocalGuid: "com.test.modalpha",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "ModAlpha", "package.json")
+                            ),
+                            new ModDto(
+                                Id: 502,
+                                Name: "ModBeta",
+                                LocalName: "ModBeta",
+                                Author: "AuthorB",
+                                LocalVersion: "2.0.0",
+                                LatestVersion: "2.1.0",
+                                Status: "UpdateAvailable",
+                                IsServerMod: true,
+                                ModUrl: "https://forge.sp-tarkov.com/mod/502",
+                                DownloadUrl: "https://forge.sp-tarkov.com/dl/502.zip",
+                                IsPaired: true,
+                                LocalGuid: "com.test.modbeta",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "ModBeta", "package.json")
+                            ),
+                        ],
+                        null,
+                        "4.0.0"
+                    )
+                )
+            );
+
+            var launcher = new TestBrowserLauncher();
+            using var cts = new CancellationTokenSource();
+
+            var runTask = WebManagerHost.RunAsync(
+                [sptRoot, "--port", "0"],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
+                    services.AddSingleton<IScanCacheService>(fakeCache);
+                    services.AddSingleton<ISettingsService>(settingsService);
+                    services.AddSingleton<IModInstallerService>(new E2EFakeModInstallerService());
+                    services.AddSingleton<IModBackupService>(new Wave5FakeBackupService(sptRoot));
+                    services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                    services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                    services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
+                    services.AddSingleton<IMaintenanceService>(new E2EFakeMaintenanceService());
+                    services.AddSingleton<ISptInstallationService>(
+                        new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) }
+                    );
+                }
+            );
+
+            var url = await launcher.WaitForUrlAsync();
+
+            try
+            {
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
+                await using var tracked = await CreateTrackedPageAsync(browser, width: 1440, height: 900);
+                var page = tracked.Page;
+
+                // M18: Seed retired 'attention' filter & invalid sort preferences before initial page load
+                await page.AddInitScriptAsync(
+                    """
+                    localStorage.setItem('cme-filter-status', 'attention');
+                    localStorage.setItem('cme-sort-column', 'invalid-col');
+                    localStorage.setItem('cme-sort-direction', 'paired');
+                    """
+                );
+
+                await page.GotoAsync(url);
+
+                var alphaRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "ModAlpha" }
+                );
+                var betaRow = page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "ModBeta" });
+                await alphaRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await betaRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // M18: Invalid persisted values normalized to safe defaults
+                var normalizedStorage = await page.EvaluateAsync<string[]>(
+                    """
+                    () => [
+                        localStorage.getItem('cme-filter-status') || '',
+                        localStorage.getItem('cme-sort-column') || '',
+                        localStorage.getItem('cme-sort-direction') || ''
+                    ]
+                    """
+                );
+                Assert.Equal(["all", "status", "asc"], normalizedStorage);
+
+                // M18: Paired mod (ModBeta) is included in BOTH Client and Server scope filters
+                await page.Locator(".mod-filter-bar .btn-scope-toggle", new PageLocatorOptions { HasText = "Client" })
+                    .ClickAsync();
+                await betaRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(0, await alphaRow.CountAsync());
+
+                await page.Locator(".mod-filter-bar .btn-scope-toggle", new PageLocatorOptions { HasText = "Server" })
+                    .ClickAsync();
+                await alphaRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await betaRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                await page.Locator(".mod-filter-bar .btn-scope-toggle", new PageLocatorOptions { HasText = "Paired" })
+                    .ClickAsync();
+                await betaRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(0, await alphaRow.CountAsync());
+
+                await page.Locator(".mod-filter-bar .btn-scope-toggle", new PageLocatorOptions { HasText = "All" })
+                    .ClickAsync();
+                await alphaRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // H6: Scoped inspector backups reload on j/k and row clicks; Backup All Mods keeps global modal un-clobbered
+                await alphaRow.ClickAsync();
+                var inspectorDock = page.Locator("aside.inspector-dock");
+                var backupsTab = inspectorDock.Locator(
+                    "button[role='tab']",
+                    new LocatorLocatorOptions { HasText = "Backups" }
+                );
+                await backupsTab.ClickAsync();
+                await inspectorDock
+                    .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "v1.0.0" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(
+                    0,
+                    await inspectorDock
+                        .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "v2.0.0" })
+                        .CountAsync()
+                );
+
+                // Press 'j' while on Backups tab -> inspector reloads ModBeta's v2.0.0 backup
+                await page.Keyboard.PressAsync("j");
+                await inspectorDock
+                    .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "v2.0.0" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(
+                    0,
+                    await inspectorDock
+                        .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "v1.0.0" })
+                        .CountAsync()
+                );
+
+                // Click ModAlpha row while on Backups tab -> reloads ModAlpha's v1.0.0 backup
+                await alphaRow.ClickAsync();
+                await inspectorDock
+                    .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "v1.0.0" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Open global Backups modal via Tools menu while ModAlpha is selected -> shows BOTH ModAlpha and ModBeta
+                await ClickToolsMenuItemAsync(page, "Backups");
+                var backupsModal = page.Locator(".modal-overlay[aria-label='Mod Backups Archive']");
+                await backupsModal
+                    .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "ModAlpha" })
+                    .First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await backupsModal
+                    .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "ModBeta" })
+                    .First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Click Backup All Mods -> global modal MUST still list both ModAlpha and ModBeta (never overwritten with single-mod items)
+                await backupsModal
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Backup All Mods" })
+                    .ClickAsync();
+                await page.Locator("#toast-container")
+                    .Filter(new LocatorFilterOptions { HasText = "Created backups for" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.True(
+                    await backupsModal
+                        .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "ModAlpha" })
+                        .CountAsync() >= 1
+                );
+                Assert.True(
+                    await backupsModal
+                        .Locator(".backup-item-card", new LocatorLocatorOptions { HasText = "ModBeta" })
+                        .CountAsync() >= 1
+                );
+
+                // M17: Closing modal opened from Tools menu restores focus to .tools-menu-btn
+                await page.Keyboard.PressAsync("Escape");
+                await backupsModal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+                var focusedToolsBtnAfterModal = await page.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.classList.contains('tools-menu-btn'))"
+                );
+                Assert.True(focusedToolsBtnAfterModal);
+
+                // M17: ArrowDown inside open Tools menu moves focus to a menuitem
+                await page.Locator(".tools-menu-btn").ClickAsync();
+                await page.Locator("#tools-menu-dropdown")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.Keyboard.PressAsync("ArrowDown");
+                var focusedMenuItem = await page.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.getAttribute('role') === 'menuitem' && document.activeElement.closest('#tools-menu-dropdown'))"
+                );
+                Assert.True(focusedMenuItem);
+                await page.Keyboard.PressAsync("Escape");
+
+                // M17: '/' hotkey does NOT focus search while a modal is open
+                await ClickToolsMenuItemAsync(page, "Ignored");
+                var ignoreModal = page.Locator(".modal-overlay[aria-label='Manage Ignored Updates']");
+                await ignoreModal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.Keyboard.PressAsync("/");
+                var searchFocusedWhileModalOpen = await page.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.classList.contains('search-input'))"
+                );
+                Assert.False(searchFocusedWhileModalOpen);
+                await page.Keyboard.PressAsync("Escape");
+                await ignoreModal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+
+                // M16: Preview Safe Updates -> Install Updates prunes completed entries from planResults & disables Install Updates button
+                await page.Locator(
+                        ".header-controls > button",
+                        new PageLocatorOptions { HasText = "Preview Safe Updates" }
+                    )
+                    .ClickAsync();
+                var updateModal = page.Locator(".modal-overlay[aria-label='Planned Mod Updates']");
+                await updateModal
+                    .Locator("h2", new LocatorLocatorOptions { HasText = "Planned Mod Updates (2)" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var modalInstallBtn = updateModal.Locator(
+                    ".modal-footer button",
+                    new LocatorLocatorOptions { HasText = "Install Updates" }
+                );
+                Assert.False(await modalInstallBtn.IsDisabledAsync());
+                await modalInstallBtn.ClickAsync();
+                await updateModal
+                    .Locator("h2", new LocatorLocatorOptions { HasText = "Planned Mod Updates (0)" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.True(await modalInstallBtn.IsDisabledAsync());
+                await page.Keyboard.PressAsync("Escape");
+
+                // H6/H7/L4 module-level contract verification inside live browser ESM runtime
+                var moduleChecks = await page.EvaluateAsync<string>(
+                    """
+                    async () => {
+                        const { createInitialState } = await import('./js/state/store.js');
+                        const { createModManager } = await import('./js/main.js');
+                        const { ApiService } = await import('./js/services/api.js');
+
+                        const init = createInitialState();
+                        const noLegacyBackupsItems = !('items' in init.backups) && Array.isArray(init.backups.modalItems) && Array.isArray(init.backups.inspectorItems);
+
+                        // H7: cleanAppData resets full state and does NOT call handleScan when !meta.sptVersion
+                        const mgr = createModManager();
+                        mgr.mods = [{ id: 1, name: 'A', localName: 'A', status: 'UpdateAvailable', downloadUrl: 'https://x/a.zip' }];
+                        mgr.misplacedMods = [{ foundPath: 'x', reason: 'r', suggestedPath: 's', modsLabel: 'l' }];
+                        mgr.selectedMod = mgr.mods[0];
+                        mgr.selectedModIds = ['A'];
+                        mgr.ignores = [{ id: 1 }];
+                        mgr.meta.sptVersion = null;
+                        mgr.meta.lastScan = 123456;
+                        mgr.backups.modalItems = [{ modName: 'A' }];
+                        mgr.backups.inspectorItems = [{ modName: 'A' }];
+                        mgr.updater.planResults = [{ apiModId: 1, modName: 'A' }];
+                        mgr.updater.installResults = [{ apiModId: 1, modName: 'A' }];
+                        let scanCalled = false;
+                        mgr.handleScan = async () => { scanCalled = true; };
+                        mgr.closeModals = () => {};
+                        mgr.showToast = () => {};
+                        const origClean = ApiService.cleanAppData;
+                        ApiService.cleanAppData = async () => ({ message: 'ok' });
+                        try {
+                            await mgr.cleanAppData();
+                        } finally {
+                            ApiService.cleanAppData = origClean;
+                        }
+                        const cleanResetOk = !scanCalled
+                            && mgr.mods.length === 0
+                            && mgr.misplacedMods.length === 0
+                            && mgr.selectedMod === null
+                            && mgr.selectedModIds.length === 0
+                            && mgr.ignores.length === 0
+                            && mgr.meta.lastScan === null
+                            && mgr.backups.modalItems.length === 0
+                            && mgr.backups.inspectorItems.length === 0
+                            && mgr.updater.planResults.length === 0
+                            && mgr.updater.installResults.length === 0;
+
+                        // H7: Workspace busy mutex blocks overlapping setSptPath & handleScan, and drift timer clears cleanly
+                        const busyMgr = createModManager();
+                        busyMgr.meta.sptVersion = '4.0.0';
+                        busyMgr.ui.scanning = true;
+                        busyMgr.showToast = () => {};
+                        const blockedPath = await busyMgr.setSptPath('C:\\FakeSpt');
+                        busyMgr.ui.scanning = false;
+                        busyMgr.scheduleDriftCheck(60000);
+                        const hadTimer = busyMgr.ui.driftTimerId !== null;
+                        busyMgr.clearDriftTimer();
+                        const clearedTimer = busyMgr.ui.driftTimerId === null;
+
+                        // L4: confirmMatch preserves unrelated selectedMod, duplicate-id ignore updates all copies + resets updater tab, currentTarget gets is-loading
+                        const l4Mgr = createModManager();
+                        l4Mgr.showToast = () => {};
+                        l4Mgr.closeModals = () => {};
+                        l4Mgr.loadConfirmedMatches = async () => {};
+                        const modOther = { id: 10, name: 'Other', localName: 'Other', localGuid: 'guid.other', status: 'UpToDate' };
+                        const modCand = { id: null, name: 'Cand', localName: 'Cand', localGuid: 'guid.cand', status: 'Unknown', needsConfirmation: true };
+                        l4Mgr.mods = [modOther, modCand];
+                        l4Mgr.selectedMod = modOther;
+                        const origConfirm = ApiService.confirmModMatch;
+                        ApiService.confirmModMatch = async () => ({ ...modCand, needsConfirmation: false, status: 'Unknown' });
+                        try {
+                            await l4Mgr.confirmMatch(modCand, false);
+                        } finally {
+                            ApiService.confirmModMatch = origConfirm;
+                        }
+                        const confirmGuardOk = l4Mgr.selectedMod === modOther;
+
+                        const dupA = { id: 999, name: 'Dup', localName: 'Dup', localGuid: 'g1', filePath: 'p1', localVersion: '1.0.0', latestVersion: '2.0.0', status: 'UpdateAvailable', downloadUrl: 'https://x/d.zip', isIgnored: false };
+                        const dupB = { id: 999, name: 'Dup', localName: 'Dup', localGuid: 'g2', filePath: 'p2', localVersion: '1.0.0', latestVersion: '2.0.0', status: 'UpdateAvailable', downloadUrl: 'https://x/d.zip', isIgnored: false };
+                        l4Mgr.mods = [dupA, dupB];
+                        l4Mgr.selectedMod = dupA;
+                        l4Mgr.ui.inspectorTab = 'updater';
+                        const origIgnore = ApiService.ignoreMod;
+                        ApiService.ignoreMod = async () => {};
+                        try {
+                            await l4Mgr.ignoreMod(999, '1.0.0', '2.0.0');
+                        } finally {
+                            ApiService.ignoreMod = origIgnore;
+                        }
+                        const dupIgnoreOk = dupA.isIgnored && dupB.isIgnored && l4Mgr.ui.inspectorTab === 'overview';
+
+                        const fakeBtn = document.createElement('button');
+                        const fakeSvg = document.createElement('span');
+                        fakeBtn.appendChild(fakeSvg);
+                        const origSave = ApiService.saveSettings;
+                        let btnHadLoading = false;
+                        let svgHadLoading = false;
+                        ApiService.saveSettings = async () => {
+                            btnHadLoading = fakeBtn.classList.contains('is-loading');
+                            svgHadLoading = fakeSvg.classList.contains('is-loading');
+                        };
+                        try {
+                            await l4Mgr.saveSettings({ currentTarget: fakeBtn, target: fakeSvg });
+                        } finally {
+                            ApiService.saveSettings = origSave;
+                        }
+                        const currentTargetOk = btnHadLoading && !svgHadLoading && !fakeBtn.classList.contains('is-loading');
+
+                        // L4: handleLocalScan syncs moved filePath/pairedComponentPath and remaps/prunes selectedModIds
+                        const lsMgr = createModManager();
+                        lsMgr.showToast = () => {};
+                        lsMgr.meta.sptVersion = '4.0.0';
+                        const movedMod = {
+                            id: 700,
+                            name: 'MovedMod',
+                            localName: 'MovedMod',
+                            localGuid: 'com.test.moved',
+                            localVersion: '1.0.0',
+                            latestVersion: '1.0.0',
+                            status: 'UpToDate',
+                            filePath: 'C:\\SPT\\BepInEx\\plugins\\Old\\Moved.dll',
+                            pairedComponentPath: 'C:\\SPT\\user\\mods\\OldMoved',
+                            isServerMod: false,
+                            isPaired: true
+                        };
+                        const deletedMod = {
+                            id: 701,
+                            name: 'DeletedMod',
+                            localName: 'DeletedMod',
+                            localGuid: 'com.test.deleted',
+                            localVersion: '1.0.0',
+                            latestVersion: '1.0.0',
+                            status: 'UpToDate',
+                            filePath: 'C:\\SPT\\BepInEx\\plugins\\Deleted.dll',
+                            isServerMod: false,
+                            isPaired: false
+                        };
+                        lsMgr.mods = [movedMod, deletedMod];
+                        lsMgr.selectedMod = movedMod;
+                        lsMgr.selectedModIds = [movedMod.filePath, deletedMod.filePath];
+                        lsMgr.updater.planResults = [{ apiModId: 700, modName: 'MovedMod' }];
+                        const origLocalScan = ApiService.fetchLocalScan;
+                        ApiService.fetchLocalScan = async () => ({
+                            mods: [{
+                                localName: 'MovedMod',
+                                name: 'MovedMod',
+                                localGuid: 'com.test.moved',
+                                localVersion: '1.0.0',
+                                status: 'Unknown',
+                                filePath: 'C:\\SPT\\BepInEx\\plugins\\New\\Moved.dll',
+                                pairedComponentPath: null,
+                                isServerMod: false,
+                                isPaired: false
+                            }],
+                            misplacedMods: null
+                        });
+                        try {
+                            await lsMgr.handleLocalScan();
+                        } finally {
+                            ApiService.fetchLocalScan = origLocalScan;
+                        }
+                        const localScanSyncOk = lsMgr.mods.length === 1
+                            && lsMgr.mods[0].filePath === 'C:\\SPT\\BepInEx\\plugins\\New\\Moved.dll'
+                            && lsMgr.mods[0].pairedComponentPath === null
+                            && lsMgr.selectedModIds.length === 1
+                            && lsMgr.selectedModIds[0] === 'C:\\SPT\\BepInEx\\plugins\\New\\Moved.dll'
+                            && lsMgr.selectedMod?.filePath === 'C:\\SPT\\BepInEx\\plugins\\New\\Moved.dll'
+                            && lsMgr.updater.planResults.length === 0;
+
+                        return [
+                            noLegacyBackupsItems,
+                            cleanResetOk,
+                            blockedPath === null,
+                            hadTimer && clearedTimer,
+                            confirmGuardOk,
+                            dupIgnoreOk,
+                            currentTargetOk,
+                            localScanSyncOk
+                        ].join('|');
+                    }
+                    """
+                );
+                Assert.Equal("true|true|true|true|true|true|true|true", moduleChecks);
+
+                tracked.AssertClean();
+                await browser.CloseAsync();
+            }
+            finally
+            {
+                cts.Cancel();
+                try
+                {
+                    await runTask;
+                }
+                catch (TaskCanceledException) { }
                 catch (OperationCanceledException) { }
             }
         }

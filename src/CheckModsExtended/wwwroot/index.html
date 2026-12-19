@@ -26,7 +26,7 @@
         document.documentElement.dataset.theme = resolvedTheme;
     </script>
 </head>
-<body x-data="modManager()" @keydown.window="handleKeydown($event); if ($event.key === '/' && !ui.showToolsMenu && !ui.showPathSwitcher && $event.target.tagName !== 'INPUT' && $event.target.tagName !== 'TEXTAREA' && $event.target.tagName !== 'SELECT') { $event.preventDefault(); $refs.searchInput?.focus(); }">
+<body x-data="modManager()" @keydown.window="handleKeydown($event)">
     <a href="#main-content" class="skip-link sr-only sr-only-focusable">Skip to main content</a>
     <div id="a11y-announcer" aria-live="polite" class="sr-only" x-text="`Showing ${filteredMods.length} of ${mods.length} mods.`"></div>
 
@@ -42,7 +42,7 @@
 
                 <!-- Active SPT Path Switcher -->
                 <div class="path-switcher-container">
-                    <button type="button" class="path-switcher-btn" aria-haspopup="listbox" :aria-expanded="ui.showPathSwitcher ? 'true' : 'false'" @click="togglePathSwitcher()" :disabled="ui.scanning || updater.installing" :title="meta.sptPath || 'Switch SPT Installation Path'">
+                    <button type="button" class="path-switcher-btn" aria-haspopup="listbox" :aria-expanded="ui.showPathSwitcher ? 'true' : 'false'" @click="togglePathSwitcher()" :disabled="isWorkspaceBusy" :title="meta.sptPath || 'Switch SPT Installation Path'">
                         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                         </svg>
@@ -97,7 +97,7 @@
 
                         <div class="flex gap-xs">
                             <input type="text" x-model="ui.pathInput" placeholder="Or paste folder path (e.g. B:\Game Storage\SPT)" aria-label="SPT installation folder path" class="form-input flex-1 text-xs font-mono" @keydown.enter="setSptPath(ui.pathInput)">
-                            <button type="button" class="btn-secondary text-xs" @click="setSptPath(ui.pathInput)">Add</button>
+                            <button type="button" class="btn-secondary text-xs" @click="setSptPath(ui.pathInput)" :disabled="isWorkspaceBusy">Add</button>
                         </div>
                     </div>
                 </div>
@@ -116,24 +116,24 @@
 
             <!-- Decluttered 3-Action Command Bar + Tools Menu + Theme Toggle -->
             <div class="header-controls">
-                <button type="button" class="btn-primary" @click="handleScan()" :disabled="ui.scanning || !meta.sptVersion" :class="{'is-loading': ui.scanning}" title="Scan local mods and check SPT Forge for updates">
+                <button type="button" class="btn-primary" @click="handleScan()" :disabled="isWorkspaceBusy || !meta.sptVersion" :class="{'is-loading': ui.scanning}" title="Scan local mods and check SPT Forge for updates">
                     <span x-text="ui.scanning ? 'Scanning…' : 'Rescan'"></span>
                 </button>
-                <button type="button" class="btn-secondary" @click="previewAllSafeUpdates()" :disabled="ui.scanning || safeUpdates.length === 0" title="Preview and update verified safe mods">
+                <button type="button" class="btn-secondary" @click="previewAllSafeUpdates()" :disabled="isWorkspaceBusy || safeUpdates.length === 0" title="Preview and update verified safe mods">
                     <span>Preview Safe Updates</span>
                     <span class="tab-badge" x-show="safeUpdates.length > 0" x-text="safeUpdates.length"></span>
                 </button>
 
                 <!-- Accessible Tools Menu -->
-                <div class="tools-menu-container">
+                <div class="tools-menu-container" @keydown.arrow-down.prevent="if (ui.showToolsMenu) focusToolsMenuItem(1)" @keydown.arrow-up.prevent="if (ui.showToolsMenu) focusToolsMenuItem(-1)">
                     <button type="button" class="btn-secondary tools-menu-btn" aria-haspopup="menu" :aria-expanded="ui.showToolsMenu ? 'true' : 'false'" aria-controls="tools-menu-dropdown" @click="toggleToolsMenu()">
                         <span>Tools</span>
                         <svg aria-hidden="true" class="tools-menu-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <polyline points="6 9 12 15 18 9"></polyline>
                         </svg>
                     </button>
-                    <div id="tools-menu-dropdown" class="tools-menu-popover" role="menu" aria-label="Tools" x-show="ui.showToolsMenu" @click.outside="ui.showToolsMenu = false" @keydown.arrow-down.prevent="focusToolsMenuItem(1)" @keydown.arrow-up.prevent="focusToolsMenuItem(-1)" style="display: none;">
-                        <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; handleLocalScan()" :disabled="ui.scanning || !meta.sptVersion">
+                    <div id="tools-menu-dropdown" class="tools-menu-popover" role="menu" aria-label="Tools" x-show="ui.showToolsMenu" @click.outside="ui.showToolsMenu = false" style="display: none;">
+                        <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; handleLocalScan()" :disabled="isWorkspaceBusy || !meta.sptVersion">
                             <span class="tools-menu-item-label">Local Scan</span>
                         </button>
                         <button type="button" role="menuitem" class="tools-menu-item" @click="ui.showToolsMenu = false; openBackupsModal()">
@@ -357,14 +357,14 @@
                             </div>
                             <div class="flex gap-xs mt-1">
                                 <input type="text" x-model="ui.pathInput" placeholder="Or paste folder path (e.g. D:\SPT)" aria-label="Cold-start SPT installation path" class="form-input flex-1 text-xs font-mono" @keydown.enter="setSptPath(ui.pathInput)">
-                                <button type="button" class="btn-secondary text-xs" @click="setSptPath(ui.pathInput)">Set Folder</button>
+                                <button type="button" class="btn-secondary text-xs" @click="setSptPath(ui.pathInput)" :disabled="isWorkspaceBusy">Set Folder</button>
                             </div>
                             <template x-if="ui.savedSptPaths && ui.savedSptPaths.length > 0">
                                 <div class="mt-2">
                                     <div class="detail-section-title">Recent SPT Installations</div>
                                     <div class="flex gap-xs flex-wrap">
                                         <template x-for="saved in ui.savedSptPaths" :key="saved.path">
-                                            <button type="button" class="btn-secondary text-xs" @click="setSptPath(saved.path)" :title="saved.path">
+                                            <button type="button" class="btn-secondary text-xs" @click="setSptPath(saved.path)" :disabled="isWorkspaceBusy" :title="saved.path">
                                                 <span x-text="saved.name"></span>
                                                 <span class="version-tag" x-show="saved.sptVersion" x-text="'v' + saved.sptVersion"></span>
                                             </button>
@@ -936,8 +936,8 @@
                             <div class="flex items-center justify-between mb-2">
                                 <div class="detail-section-title">Mod Backups</div>
                                 <div class="flex items-center gap-xs">
-                                    <button class="btn-primary text-2xs" @click="createModBackup(selectedMod)" :disabled="backups.creating">Create Backup</button>
-                                    <button class="btn-secondary text-2xs" @click="loadBackups(selectedMod)" :disabled="backups.loading">Refresh</button>
+                                    <button class="btn-primary text-2xs" @click="createModBackup(selectedMod)" :disabled="isWorkspaceBusy">Create Backup</button>
+                                    <button class="btn-secondary text-2xs" @click="loadInspectorBackups(selectedMod)" :disabled="backups.inspectorLoading">Refresh</button>
                                 </div>
                             </div>
                             <template x-if="getBackupsForMod(selectedMod).length === 0">
@@ -1124,15 +1124,15 @@
                 <button class="btn-close-detail" aria-label="Close backups modal" @click="closeBackupsModal()">&times;</button>
             </div>
             <div class="modal-body">
-                <template x-if="backups.loading">
+                <template x-if="backups.modalLoading">
                     <div class="flex justify-center p-20"><div class="spinner-sm"></div><span class="ml-2 text-muted text-xs">Loading backups…</span></div>
                 </template>
-                <template x-if="!backups.loading && (!backups.items || backups.items.length === 0)">
+                <template x-if="!backups.modalLoading && (!backups.modalItems || backups.modalItems.length === 0)">
                     <p class="text-muted text-xs">No mod backup archives found in your backup directory.</p>
                 </template>
-                <template x-if="!backups.loading && backups.items && backups.items.length > 0">
+                <template x-if="!backups.modalLoading && backups.modalItems && backups.modalItems.length > 0">
                     <div class="flex flex-col gap-xs">
-                        <template x-for="(item, index) in backups.items" :key="(item.backupZipPath || '') + '_' + index">
+                        <template x-for="(item, index) in backups.modalItems" :key="(item.backupZipPath || '') + '_' + index">
                             <div class="backup-item-card">
                                 <div>
                                     <div class="font-semibold text-xs text-primary" x-text="item.modName || 'Mod Backup'"></div>
@@ -1394,7 +1394,7 @@
                             <h3>Maintenance &amp; Cache</h3>
                             <div class="text-muted text-2xs mb-2">Clear cached scan results, in-memory state, or export diagnostic log archives.</div>
                             <div class="flex gap-xs flex-wrap">
-                                <button type="button" class="btn-secondary text-xs text-warning" @click="cleanAppData()">Clear Cache &amp; Reset State</button>
+                                <button type="button" class="btn-secondary text-xs text-warning" @click="cleanAppData()" :disabled="isWorkspaceBusy">Clear Cache &amp; Reset State</button>
                                 <button type="button" class="btn-secondary text-xs" @click="closeModals(); openDiagnosticsModal()">Export Diagnostic Logs</button>
                             </div>
                         </div>
@@ -1402,7 +1402,7 @@
                 </template>
             </div>
             <div class="modal-footer">
-                <button class="btn-primary" @click="saveSettings($event)">Save Settings</button>
+                <button class="btn-primary" @click="saveSettings($event)" :disabled="ui.savingSettings" :class="{'is-loading': ui.savingSettings}">Save Settings</button>
                 <button class="btn-secondary" @click="closeModals()">Cancel</button>
             </div>
         </div>

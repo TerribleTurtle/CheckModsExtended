@@ -304,7 +304,9 @@ export const exporterMethods = {
     openDiscordModal() {
         const summary = this.buildDiscordSummary();
         if (!this.ui.showDiscordModal) {
-            this.ui.lastFocus = document.activeElement;
+            this.ui.lastFocus = typeof this.captureModalReturnFocus === 'function'
+                ? this.captureModalReturnFocus()
+                : document.activeElement;
         }
         this.ui.discordReportMarkdown = summary;
         this.ui.showDiscordModal = true;
@@ -346,7 +348,9 @@ export const exporterMethods = {
      * @returns {void}
      */
     openDiagnosticsModal() {
-        this.ui.lastFocus = document.activeElement;
+        this.ui.lastFocus = typeof this.captureModalReturnFocus === 'function'
+            ? this.captureModalReturnFocus()
+            : document.activeElement;
         this.ui.diagOutputPath = '';
         this.ui.lastDiagArchivePath = '';
         this.ui.showDiagnosticsModal = true;
@@ -409,21 +413,48 @@ export const exporterMethods = {
      * @returns {Promise<import('../types.js').MessageResponse|null>}
      */
     async cleanAppData() {
+        if (this.isWorkspaceBusy) return null;
+        this.ui.cleaning = true;
+        let res = null;
         try {
-            const res = await ApiService.cleanAppData();
+            if (typeof this.clearDriftTimer === 'function') {
+                this.clearDriftTimer();
+            }
+            if (this.ui.localScanController) {
+                this.ui.localScanController.abort();
+            }
+            res = await ApiService.cleanAppData();
+            this.mods = [];
+            this.misplacedMods = [];
+            this.selectedMod = null;
+            this.selectedModIds = [];
+            this.ignores = [];
             this.confirmedMatches = [];
-            this.backups.items = [];
+            this.backups.modalItems = [];
+            this.backups.inspectorItems = [];
             this.updater.planResults = [];
             this.updater.installResults = [];
+            this.ui.driftDetected = false;
             this.ui.lastDiagArchivePath = '';
+            this.meta.lastScan = null;
+            if (typeof this.ensureValidInspectorTab === 'function') {
+                this.ensureValidInspectorTab();
+            }
+            if (typeof this.updateFilteredMods === 'function') {
+                this.updateFilteredMods();
+            }
             this.closeModals();
             this.showToast(res.message || res.Message || 'Application cache and state cleared.', 'success');
-            await this.handleScan();
-            return res;
         } catch (err) {
             this.showToast(`Cache cleanup failed: ${err.message}`, 'error');
             return null;
+        } finally {
+            this.ui.cleaning = false;
         }
+        if (this.meta.sptVersion) {
+            await this.handleScan();
+        }
+        return res;
     },
 
     /**
@@ -623,16 +654,23 @@ export const exporterMethods = {
      * @returns {Promise<import('../types.js').SetSptPathResponse|null>}
      */
     async setSptPath(newPath = null) {
+        if (this.isWorkspaceBusy) return null;
         const targetPath = newPath || this.ui.pathInput;
         if (!targetPath || !targetPath.trim()) {
             this.showToast('Please enter a valid directory path', 'warning');
             return null;
         }
 
+        this.ui.switchingPath = true;
+        let res = null;
+        let shouldScan = false;
         try {
-            const res = await ApiService.setSptPath(targetPath.trim());
+            res = await ApiService.setSptPath(targetPath.trim());
 
             // Only clear previous folder's state after backend validates the new SPT installation
+            if (typeof this.clearDriftTimer === 'function') {
+                this.clearDriftTimer();
+            }
             if (this.ui.localScanController) {
                 this.ui.localScanController.abort();
             }
@@ -640,14 +678,19 @@ export const exporterMethods = {
             this.misplacedMods = [];
             this.selectedMod = null;
             this.selectedModIds = [];
+            this.ignores = [];
             this.updater.planResults = [];
             this.updater.installResults = [];
-            this.backups.items = [];
+            this.backups.modalItems = [];
+            this.backups.inspectorItems = [];
             this.confirmedMatches = [];
             this.ui.diagOutputPath = '';
             this.ui.lastDiagArchivePath = '';
             this.meta.lastScan = null;
             this.ui.driftDetected = false;
+            if (typeof this.ensureValidInspectorTab === 'function') {
+                this.ensureValidInspectorTab();
+            }
             if (typeof this.updateFilteredMods === 'function') {
                 this.updateFilteredMods();
             }
@@ -674,16 +717,23 @@ export const exporterMethods = {
                 this.misplacedMods = this.normalizeMisplacedMods(cachedMisplaced);
                 this.meta.lastScan = cachedAt ? new Date(cachedAt).getTime() : Date.now();
                 this.showToast(`Switched to ${this.meta.sptPath} (loaded ${this.mods.length} cached mods).`, 'success');
-                setTimeout(() => this.checkDrift(), 500);
+                if (typeof this.scheduleDriftCheck === 'function') {
+                    this.scheduleDriftCheck(500);
+                }
             } else {
                 this.showToast(`SPT path switched to: ${this.meta.sptPath}`, 'success');
-                await this.handleScan();
+                shouldScan = Boolean(this.meta.sptVersion);
             }
-
-            return res;
         } catch (err) {
             this.showToast(`Failed to switch SPT path: ${err.message}`, 'error');
             return null;
+        } finally {
+            this.ui.switchingPath = false;
         }
+
+        if (shouldScan) {
+            await this.handleScan();
+        }
+        return res;
     }
 };

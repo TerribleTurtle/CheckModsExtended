@@ -5,7 +5,39 @@
 import { ApiService } from '../services/api.js';
 import { compareSemVer } from '../utils.js';
 
+/**
+ * Checks whether a mod candidate represents the same local mod entry as a target mod.
+ * @param {import('../types.js').ModDto|null|undefined} candidate - Mod in state.
+ * @param {import('../types.js').ModDto|{localGuid?: string, filePath?: string, localName?: string, name?: string}|null|undefined} target - Target mod reference.
+ * @returns {boolean}
+ */
+function matchesModIdentity(candidate, target) {
+    if (!candidate || !target) return false;
+    if (candidate.filePath && target.filePath && candidate.filePath.toLowerCase() === target.filePath.toLowerCase()) {
+        return true;
+    }
+    if (candidate.localGuid && target.localGuid && candidate.localGuid.toLowerCase() === target.localGuid.toLowerCase()) {
+        return true;
+    }
+    if (!target.localGuid && candidate.localName && target.localName && candidate.localName === target.localName) {
+        return true;
+    }
+    return false;
+}
+
 export const inspectorMethods = {
+    /**
+     * Captures the element to restore focus to when a modal closes, mapping hidden Tools menu items back to `.tools-menu-btn`.
+     * @returns {Element|null}
+     */
+    captureModalReturnFocus() {
+        const active = typeof document !== 'undefined' ? document.activeElement : null;
+        if (active && typeof active.closest === 'function' && active.closest('#tools-menu-dropdown')) {
+            return document.querySelector('.tools-menu-btn') || active;
+        }
+        return active;
+    },
+
     /**
      * Resets the inspector tab to `'overview'` if `'updater'` is active for a non-updatable or unselected mod.
      * @returns {void}
@@ -17,18 +49,25 @@ export const inspectorMethods = {
     },
 
     /**
-     * Selects a mod for the docked inspector pane and validates the active inspector tab.
+     * Selects a mod for the docked inspector pane, validates the active tab, and refreshes inspector backups when needed.
      * @param {import('../types.js').ModDto|null} mod - Mod to inspect.
      * @returns {void}
      */
     selectMod(mod) {
+        const prevKey = this.selectedMod ? this.getModKey(this.selectedMod) : null;
+        const nextKey = mod ? this.getModKey(mod) : null;
         this.selectedMod = mod;
         this.ui.keyboardFocusedKey = null;
         this.ensureValidInspectorTab();
+        if (!mod) {
+            this.backups.inspectorItems = [];
+        } else if (this.ui.inspectorTab === 'backups' && prevKey !== nextKey && typeof this.loadInspectorBackups === 'function') {
+            this.loadInspectorBackups(mod);
+        }
     },
 
     /**
-     * Switches the active inspector tab, gating `'updater'` on mod eligibility and loading backups when needed.
+     * Switches the active inspector tab, gating `'updater'` on mod eligibility and loading scoped inspector backups when needed.
      * @param {'overview'|'dependencies'|'updater'|'backups'|string} tab - Target tab name.
      * @returns {void}
      */
@@ -37,8 +76,8 @@ export const inspectorMethods = {
             return;
         }
         this.ui.inspectorTab = tab;
-        if (tab === 'backups' && typeof this.loadBackups === 'function') {
-            this.loadBackups(this.selectedMod);
+        if (tab === 'backups' && typeof this.loadInspectorBackups === 'function') {
+            this.loadInspectorBackups(this.selectedMod);
         }
     },
 
@@ -102,16 +141,22 @@ export const inspectorMethods = {
      * @returns {Promise<void>}
      */
     async confirmMatch(mod, accept, apiModId = null, skipUndo = false) {
+        if (!mod || this.ui.isConfirming) return;
         this.ui.isConfirming = true;
         this.ui.confirmingAction = accept ? 'accept' : 'reject';
         try {
             const updatedDto = await ApiService.confirmModMatch(mod.localGuid, accept, apiModId);
-            const idx = this.mods.findIndex(m => m.localGuid ? m.localGuid === mod.localGuid : m.localName === mod.localName);
+            const idx = this.mods.findIndex(m => matchesModIdentity(m, mod));
             if (idx >= 0) {
                 this.mods.splice(idx, 1, updatedDto);
             }
-            this.selectedMod = updatedDto;
-            this.ensureValidInspectorTab();
+            if (this.selectedMod && matchesModIdentity(this.selectedMod, mod)) {
+                this.selectedMod = updatedDto;
+                this.ensureValidInspectorTab();
+            }
+            if (typeof this.prunePlanResults === 'function') {
+                this.prunePlanResults();
+            }
             this.closeModals();
             this.updateFilteredMods();
             await this.loadConfirmedMatches();
@@ -130,10 +175,18 @@ export const inspectorMethods = {
             if (accept) {
                 const cached = await ApiService.fetchCache();
                 if (cached?.response?.mods) {
+                    const activeSelection = this.selectedMod;
+                    const activeKey = activeSelection ? this.getModKey(activeSelection) : null;
                     this.mods = cached.response.mods;
-                    this.selectedMod = this.mods.find(m =>
-                        (mod.localGuid && m.localGuid === mod.localGuid) || m.localName === mod.localName
-                    ) || this.selectedMod;
+                    if (activeSelection) {
+                        this.selectedMod = this.mods.find(m => activeKey && this.getModKey(m) === activeKey)
+                            || this.mods.find(m => matchesModIdentity(m, activeSelection))
+                            || activeSelection;
+                        this.ensureValidInspectorTab();
+                    }
+                    if (typeof this.prunePlanResults === 'function') {
+                        this.prunePlanResults();
+                    }
                     this.updateFilteredMods();
                 }
             }
@@ -204,6 +257,9 @@ export const inspectorMethods = {
                     this.selectedMod = result;
                     this.ensureValidInspectorTab();
                 }
+                if (typeof this.prunePlanResults === 'function') {
+                    this.prunePlanResults();
+                }
                 this.updateFilteredMods();
             }
             await this.loadConfirmedMatches();
@@ -230,18 +286,26 @@ export const inspectorMethods = {
      * @returns {void}
      */
     openConfirmModal(mod) {
-        this.ui.lastFocus = document.activeElement;
+        this.ui.lastFocus = this.captureModalReturnFocus();
         this.confirmTarget = mod;
         this.ui.showConfirmModal = true;
     },
 
     /**
-     * Toggles the header Tools dropdown menu and closes conflicting popovers.
+     * Toggles the header Tools dropdown menu, closes conflicting popovers, and focuses the first item on open.
      * @returns {void}
      */
     toggleToolsMenu() {
         this.ui.showPathSwitcher = false;
         this.ui.showToolsMenu = !this.ui.showToolsMenu;
+        if (this.ui.showToolsMenu) {
+            const focusFirst = () => this.focusToolsMenuItem(1);
+            if (typeof this.$nextTick === 'function') {
+                this.$nextTick(focusFirst);
+            } else {
+                queueMicrotask(focusFirst);
+            }
+        }
     },
 
     /**
@@ -297,9 +361,14 @@ export const inspectorMethods = {
      * @returns {Promise<void>}
      */
     async ignoreMod(id, localVer, latestVer, btnEvent) {
-        if (btnEvent) btnEvent.target.classList.add('is-loading');
+        const btnEl = btnEvent?.currentTarget || btnEvent?.target?.closest?.('button') || btnEvent?.target || null;
+        this.ui.ignoringMod = true;
+        if (btnEl?.classList) btnEl.classList.add('is-loading');
         try {
-            const target = this.mods.find(m => m.id === id);
+            const matchingMods = this.mods.filter(m => m.id === id);
+            const target = (this.selectedMod && this.selectedMod.id === id)
+                ? this.selectedMod
+                : (matchingMods[0] || null);
             await ApiService.ignoreMod(
                 id,
                 localVer,
@@ -307,21 +376,25 @@ export const inspectorMethods = {
                 target ? (target.name || target.localName || null) : null,
                 target ? (target.localGuid || null) : null
             );
-            if (target) {
-                target.isIgnored = true;
-                target.ignoreSource = 'User';
+            for (const m of matchingMods) {
+                m.isIgnored = true;
+                m.ignoreSource = 'User';
             }
             if (this.selectedMod && this.selectedMod.id === id) {
                 this.selectedMod.isIgnored = true;
                 this.selectedMod.ignoreSource = 'User';
                 this.ensureValidInspectorTab();
             }
+            if (typeof this.prunePlanResults === 'function') {
+                this.prunePlanResults();
+            }
             this.updateFilteredMods();
             this.showToast(`Successfully ignored ${target ? (target.name || target.localName) : id}.`, 'success');
         } catch (err) {
             this.showToast(`Error ignoring mod: ${err.message}`, 'error');
         } finally {
-            if (btnEvent) btnEvent.target.classList.remove('is-loading');
+            this.ui.ignoringMod = false;
+            if (btnEl?.classList) btnEl.classList.remove('is-loading');
         }
     },
 
@@ -333,7 +406,9 @@ export const inspectorMethods = {
      * @returns {Promise<void>}
      */
     async unignoreMod(id, btnEvent, fromModal = false) {
-        if (btnEvent) btnEvent.target.classList.add('is-loading');
+        const btnEl = btnEvent?.currentTarget || btnEvent?.target?.closest?.('button') || btnEvent?.target || null;
+        this.ui.ignoringMod = true;
+        if (btnEl?.classList) btnEl.classList.add('is-loading');
         try {
             await ApiService.unignoreMod(id);
             const recomputeStatus = (mod) => {
@@ -366,6 +441,7 @@ export const inspectorMethods = {
             if (this.selectedMod && this.selectedMod.id === id && !matchingMods.includes(this.selectedMod)) {
                 recomputeStatus(this.selectedMod);
             }
+            this.ensureValidInspectorTab();
             this.updateFilteredMods();
             this.showToast(`Successfully un-ignored ${target ? (target.name || target.localName) : id}.`, 'success');
             if (fromModal) {
@@ -374,7 +450,8 @@ export const inspectorMethods = {
         } catch (err) {
             this.showToast(`Error un-ignoring mod: ${err.message}`, 'error');
         } finally {
-            if (btnEvent) btnEvent.target.classList.remove('is-loading');
+            this.ui.ignoringMod = false;
+            if (btnEl?.classList) btnEl.classList.remove('is-loading');
         }
     },
 
@@ -384,12 +461,23 @@ export const inspectorMethods = {
      * @returns {Promise<void>}
      */
     async bulkIgnore(btnEvent) {
+        if (this.ui.bulkIgnoring) return;
         const selectedMods = this.selectedMods.filter(mod =>
             mod && mod.id > 0 && mod.localVersion && mod.latestVersion && mod.latestVersion !== 'Unknown' && mod.status === 'UpdateAvailable'
         );
-        if (btnEvent) btnEvent.target.classList.add('is-loading');
+        const uniqueById = [];
+        const seenIds = new Set();
+        for (const mod of selectedMods) {
+            if (!seenIds.has(mod.id)) {
+                seenIds.add(mod.id);
+                uniqueById.push(mod);
+            }
+        }
+        const btnEl = btnEvent?.currentTarget || btnEvent?.target?.closest?.('button') || btnEvent?.target || null;
+        this.ui.bulkIgnoring = true;
+        if (btnEl?.classList) btnEl.classList.add('is-loading');
         try {
-            for (const mod of selectedMods) {
+            for (const mod of uniqueById) {
                 try {
                     await ApiService.ignoreMod(
                         mod.id,
@@ -398,15 +486,28 @@ export const inspectorMethods = {
                         mod.name || mod.localName || null,
                         mod.localGuid || null
                     );
-                    mod.isIgnored = true;
-                    mod.ignoreSource = 'User';
+                    for (const m of this.mods) {
+                        if (m.id === mod.id) {
+                            m.isIgnored = true;
+                            m.ignoreSource = 'User';
+                        }
+                    }
+                    if (this.selectedMod && this.selectedMod.id === mod.id) {
+                        this.selectedMod.isIgnored = true;
+                        this.selectedMod.ignoreSource = 'User';
+                    }
                     this.showToast(`Successfully ignored ${mod.id}.`, 'success');
                 } catch (err) {
                     this.showToast(`Error ignoring mod ${mod.id}: ${err.message}`, 'error');
                 }
             }
         } finally {
-            if (btnEvent) btnEvent.target.classList.remove('is-loading');
+            this.ui.bulkIgnoring = false;
+            if (btnEl?.classList) btnEl.classList.remove('is-loading');
+        }
+        this.ensureValidInspectorTab();
+        if (typeof this.prunePlanResults === 'function') {
+            this.prunePlanResults();
         }
         this.selectedModIds = [];
         this.updateFilteredMods();
@@ -417,7 +518,7 @@ export const inspectorMethods = {
      * @returns {Promise<void>}
      */
     async showIgnoreDashboard() {
-        this.ui.lastFocus = document.activeElement;
+        this.ui.lastFocus = this.captureModalReturnFocus();
         this.ui.showIgnoreModal = true;
         await this.loadIgnores();
     },
@@ -561,15 +662,21 @@ export const inspectorMethods = {
             return;
         }
 
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable) return;
+
+        if (e.key === '/' && !modalOpen && !this.ui.showToolsMenu && !this.ui.showPathSwitcher) {
+            e.preventDefault();
+            (this.$refs?.searchInput || document.querySelector('.search-input'))?.focus();
+            return;
+        }
 
         if (!modalOpen && !this.ui.showPathSwitcher && !this.ui.showToolsMenu && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             if (this.filteredMods.length === 0) return;
             e.preventDefault();
+            const prevKey = this.selectedMod ? this.getModKey(this.selectedMod) : null;
             let idx = -1;
             if (this.selectedMod) {
-                const selectedKey = this.getModKey(this.selectedMod);
-                idx = this.filteredMods.findIndex(m => this.getModKey(m) === selectedKey);
+                idx = this.filteredMods.findIndex(m => this.getModKey(m) === prevKey);
             }
 
             if (idx === -1) {
@@ -583,6 +690,9 @@ export const inspectorMethods = {
             if (this.selectedMod) {
                 const modKey = this.getModKey(this.selectedMod);
                 this.ui.keyboardFocusedKey = modKey;
+                if (this.ui.inspectorTab === 'backups' && modKey !== prevKey && typeof this.loadInspectorBackups === 'function') {
+                    this.loadInspectorBackups(this.selectedMod);
+                }
                 const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
                     ? CSS.escape(modKey)
                     : String(modKey).replace(/["\\]/g, '\\$&');
