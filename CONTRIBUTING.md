@@ -12,6 +12,7 @@ This is an independently maintained project. Issues and pull requests are review
   - Windows: Built-in `tar` (`bsdtar`) on Windows 10/11
   - Linux: `libarchive-tools` (`bsdtar`) or `7zip` (`7z`/`7zz`) for `.7z` and `.rar` archive tests
   - macOS: Built-in `bsdtar`
+- Playwright Chromium browser binary for Web Manager E2E tests (installed after the first build via `pwsh tests/CheckModsExtended.Tests/bin/Debug/net10.0/playwright.ps1 install chromium`; set `CHECKMODS_SKIP_PLAYWRIGHT=true` only when explicitly opting out on unsupported hosts)
 - Docker (optional) for container packaging and multi-platform build testing (`docker build .` or `docker compose up`)
 
 ## Build & Verification
@@ -20,6 +21,7 @@ Before opening a pull request, run the following verification commands from the 
 
 ```powershell
 dotnet build CheckModsExtended.slnx
+pwsh tests/CheckModsExtended.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
 dotnet test CheckModsExtended.slnx --no-build
 dotnet format analyzers --verify-no-changes CheckModsExtended.slnx
 dotnet csharpier check .
