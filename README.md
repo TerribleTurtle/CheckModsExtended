@@ -202,7 +202,7 @@ CheckModsExtended provides subcommands for automated checking, updating, rollbac
 
 CheckModsExtended downloads, verifies, backs up, and installs mod updates while preserving existing user configurations:
 
-- **Archive Extraction**: `.zip` archives are extracted natively via .NET APIs (rejecting symlinks, reparse points, and traversal entries). Extraction of `.7z` and `.rar` archives uses system `tar` (`bsdtar` on Windows 10/11 and macOS) or `bsdtar` (`libarchive-tools`) / `7z` (`7zip`) on Linux.
+- **Archive Extraction**: `.zip` archives are extracted natively via .NET APIs (rejecting symlinks, reparse points, and traversal entries). Extraction of `.7z` and `.rar` archives pre-lists and validates entries (`tar -t -v -f` or `7z l -slt`) against path traversal, symlinks, entry-count caps, and uncompressed-size limits before extracting via system `tar` (`bsdtar` on Windows 10/11 and macOS) or `bsdtar` (`libarchive-tools`) / `7z` (`7zip`) on Linux.
 - **Configuration Preservation**: Existing configuration files (`BepInEx/config/**`, `user/mods/<Mod>/config/**`, `*.cfg`, `config*.json*`, `settings*.json*`) are never overwritten. If an updated mod archive includes a modified default configuration file, your existing file is kept and the incoming default is written alongside it as `<filename>.new` with any newly added keys listed in the summary.
 - **Rollback Backups**: Up to 3 backup archives are retained per mod per SPT installation in `<AppData>/backups` (legacy pathless backups remain readable across installations). You can create a manual backup snapshot without rolling back using `rollback -c|--create [<MOD>]`, list backups using `rollback -l|--list`, or restore a previous version using `rollback -m|--mod <ID_OR_NAME>` or `--file <PATH>`.
 
@@ -264,7 +264,7 @@ The application supports the following subcommands and options:
   CheckModsExtended-win-x64.exe ignore remove <ApiModId> [-f|--format <TYPE>]
   ```
 
-- **Clean Up**: Clear CheckModsExtended-owned cached scan data, ignored updates, confirmed matches, API keys, staging files, and logs while preserving user mod backups in `<AppData>/backups` and any non-owned files. Prompts for `[y/N]` confirmation when running interactively unless `-y|--no-prompt` or structured `-f json|csv` output is passed.
+- **Clean Up**: Clear CheckModsExtended-owned cached scan data, ignored updates, confirmed matches, API keys, staging files, and logs (unlinking directory symlinks or NTFS junctions without traversing external folders) while preserving user mod backups in `<AppData>/backups` and any non-owned files. Prompts for `[y/N]` confirmation when running interactively unless `-y|--no-prompt` or structured `-f json|csv` output is passed.
   ```bash
   CheckModsExtended-win-x64.exe clean [-y|--no-prompt] [-f|--format <TYPE>]
   ```
