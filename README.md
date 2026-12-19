@@ -228,7 +228,7 @@ The application supports the following subcommands and options:
   CheckModsExtended-win-x64.exe rollback [SptPath] [OPTIONS]
   ```
   Options:
-  - `-m`, `--mod <ID_OR_NAME>`: Mod Forge API ID, GUID, or name to back up or roll back (restores the most recent backup or backs up all mods when `--create` is passed without `--mod`)
+  - `-m`, `--mod <ID_OR_NAME>`: Mod Forge API ID, GUID, or name to back up or roll back (restores the most recent backup or backs up all mods when `--create` is passed without `--mod`; ambiguous substring filters matching multiple distinct mods are rejected)
   - `-c`, `--create`: Create a manual backup snapshot without rolling back (for `<MOD>` or all installed mods if omitted)
   - `-l`, `--list`: List available backups without restoring
   - `--file <PATH>`: Restore from a specific backup `.zip` file path
@@ -285,7 +285,7 @@ The application supports the following subcommands and options:
 **Global Options:**
 - `-v` or `--verbose`: Enables verbose logging output.
 - `-d` or `--debug`: Enables debug logging output (includes stack traces).
-- `-f` or `--format <TYPE>`: Sets output format (`table`, `json`, `csv`).
+- `-f` or `--format <TYPE>`: Sets output format (`table`, `json`, `csv`). Structured `json` and `csv` modes run headless, emit `[]` or the CSV header on zero-mod scans, and route errors and cancellation notices to `stderr`.
 - `-y` or `--no-prompt`: Runs headless without interactive prompts.
 
 ### Exit Codes
@@ -294,7 +294,7 @@ The application supports the following subcommands and options:
 - `1`: Invalid SPT installation path or unrecognized SPT version.
 - `2`: Unhandled error or failed update/rollback/diagnostic operation.
 - `3`: User requested exit during an interactive prompt.
-- `4`: Incompatible mods or missing/conflicting dependencies detected (when `--fail-on incompatible` or `--fail-on outdated` is specified).
+- `4`: Active installed-loadout incompatibilities, missing dependencies, or dependency conflicts detected (when `--fail-on incompatible` or `--fail-on outdated` is specified).
 - `5`: Available mod updates detected (when `--fail-on outdated` is specified).
 
 ## Troubleshooting
