@@ -1009,4 +1009,115 @@ public sealed class RollbackModsCommandTests
         Assert.Equal("1.0.0", cache.SavedRecord!.Response.Mods[0].LocalVersion);
         Assert.Equal("UpdateAvailable", cache.SavedRecord.Response.Mods[0].Status);
     }
+
+    [Fact]
+    public async Task Execute_async_restore_preserves_unknown_status_for_unmatched_mods_and_reapplies_ignored_update_store()
+    {
+        var sptPath = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "rollback-unknown-ignore-spt"));
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var unmatchedBackup = CreateBackupEntry(
+            "LocalUnmatchedMod",
+            apiModId: null,
+            version: "1.0.0",
+            backupZipPath: @"backups\unmatched-1.0.0.zip"
+        ) with
+        {
+            SptPath = sptPath,
+        };
+        var ignoredModBackup = CreateBackupEntry(
+            "IgnoredMod",
+            apiModId: 101,
+            version: "1.0.0.0",
+            backupZipPath: @"backups\ignored-1.0.0.zip"
+        ) with
+        {
+            SptPath = sptPath,
+        };
+        var backupService = new FakeModBackupService(_fileSystem) { Backups = [unmatchedBackup, ignoredModBackup] };
+        var cache = new FakeScanCacheService();
+        await cache.SaveCacheAsync(
+            new ScanCacheRecord(
+                DateTimeOffset.UtcNow.AddMinutes(-5),
+                sptPath,
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: null,
+                            Name: "LocalUnmatchedMod",
+                            LocalName: "LocalUnmatchedMod",
+                            Author: "LocalAuthor",
+                            LocalVersion: "2.0.0",
+                            LatestVersion: "Unknown",
+                            Status: "Unknown",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null
+                        ),
+                        new ModDto(
+                            Id: 101,
+                            Name: "IgnoredMod",
+                            LocalName: "IgnoredMod",
+                            Author: "Author",
+                            LocalVersion: "2.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpToDate",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: "https://sp-mod.com/dl/101.zip",
+                            IsIgnored: false,
+                            IgnoreSource: null
+                        ),
+                    ],
+                    null,
+                    "4.0.0"
+                )
+            )
+        );
+
+        var ignoredStore = new FakeIgnoredUpdateStore();
+        await ignoredStore.SaveAsync([
+            new IgnoredUpdate(
+                ApiModId: 101,
+                LocalVersion: "1.0.0",
+                IgnoredLatestVersion: "2.0.0",
+                Source: IgnoreSource.Remote
+            ),
+        ]);
+
+        var command = new RollbackModsCommand(
+            initService,
+            backupService,
+            null,
+            null,
+            new RuntimeConfig { IsHeadless = true },
+            cache,
+            null,
+            null,
+            ignoredStore
+        );
+
+        var unmatchedExit = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = sptPath, ModFilter = "LocalUnmatchedMod" },
+            CancellationToken.None
+        );
+        Assert.Equal(ExitCodes.Success, unmatchedExit);
+        var cachedUnmatched = cache.SavedRecord!.Response.Mods.Single(m => m.LocalName == "LocalUnmatchedMod");
+        Assert.Equal("1.0.0", cachedUnmatched.LocalVersion);
+        Assert.Equal("Unknown", cachedUnmatched.Status);
+        Assert.False(cachedUnmatched.IsIgnored);
+        Assert.Null(cachedUnmatched.IgnoreSource);
+
+        var ignoredExit = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = sptPath, ModFilter = "IgnoredMod" },
+            CancellationToken.None
+        );
+        Assert.Equal(ExitCodes.Success, ignoredExit);
+        var cachedIgnored = cache.SavedRecord.Response.Mods.Single(m => m.Id == 101);
+        Assert.Equal("1.0.0.0", cachedIgnored.LocalVersion);
+        Assert.Equal("UpdateAvailable", cachedIgnored.Status);
+        Assert.True(cachedIgnored.IsIgnored);
+        Assert.Equal("Remote", cachedIgnored.IgnoreSource);
+    }
 }

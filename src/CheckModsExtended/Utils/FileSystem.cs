@@ -98,4 +98,17 @@ public sealed class FileSystem : IFileSystem
     {
         return new FileInfo(path).Length;
     }
+
+    /// <inheritdoc />
+    public bool IsDirectoryReparsePoint(string path)
+    {
+        var info = new DirectoryInfo(path);
+        if (info.LinkTarget is not null)
+        {
+            return true;
+        }
+
+        var attributes = info.Attributes;
+        return attributes != (FileAttributes)(-1) && (attributes & FileAttributes.ReparsePoint) != 0;
+    }
 }

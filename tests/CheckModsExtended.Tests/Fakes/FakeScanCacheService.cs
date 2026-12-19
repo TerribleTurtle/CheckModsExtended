@@ -49,4 +49,48 @@ public class FakeScanCacheService : IScanCacheService
 
         return Task.FromResult(SavedRecord);
     }
+
+    public Task UpdateAllCachesAsync(
+        Func<ScanCacheRecord, ScanCacheRecord?> transform,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (ShouldThrow)
+        {
+            throw new Exception("Simulated exception from FakeScanCacheService");
+        }
+
+        if (SavedRecord is not null)
+        {
+            var updatedPrimary = transform(SavedRecord);
+            if (updatedPrimary is not null)
+            {
+                SavedRecord = updatedPrimary;
+                if (!string.IsNullOrWhiteSpace(updatedPrimary.SptPath))
+                {
+                    _recordsByPath[updatedPrimary.SptPath] = updatedPrimary;
+                }
+            }
+        }
+
+        foreach (var key in new List<string>(_recordsByPath.Keys))
+        {
+            var existing = _recordsByPath[key];
+            var updated = transform(existing);
+            if (updated is not null)
+            {
+                _recordsByPath[key] = updated;
+                if (
+                    SavedRecord is not null
+                    && !string.IsNullOrWhiteSpace(SavedRecord.SptPath)
+                    && string.Equals(SavedRecord.SptPath, key, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    SavedRecord = updated;
+                }
+            }
+        }
+
+        return Task.CompletedTask;
+    }
 }

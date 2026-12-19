@@ -338,8 +338,8 @@ public static class WebEndpoints
         IScanCacheService? cacheService,
         ISptInstallationService? sptInstall,
         string? activePath,
-        CancellationToken token,
-        IIgnoredUpdateStore? ignoredStore = null
+        IIgnoredUpdateStore? ignoredStore,
+        CancellationToken token
     )
     {
         if (pendingScanState == null || cacheService == null || pendingScanState.Mods.Count > 0)
@@ -602,16 +602,20 @@ public static class WebEndpoints
         [FromServices] IInitializationService? initService = null,
         [FromServices] CommandLineArgs? cmdArgs = null,
         [FromServices] ISptInstallationService? sptInstall = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken token = default
     )
     {
         if (
             req != null
             && req.Id > 0
-            && !string.IsNullOrEmpty(req.LocalVersion)
-            && !string.IsNullOrEmpty(req.LatestVersion)
+            && !string.IsNullOrWhiteSpace(req.LocalVersion)
+            && !string.IsNullOrWhiteSpace(req.LatestVersion)
         )
         {
+            var trimmedLocalVersion = req.LocalVersion.Trim();
+            var trimmedLatestVersion = req.LatestVersion.Trim();
+
             await WorkspaceLock.WaitAsync(token);
             try
             {
@@ -627,43 +631,73 @@ public static class WebEndpoints
                         cacheService,
                         sptInstall,
                         activePath,
+                        ignoredStore,
                         token
                     );
                     matches = pendingScanState.Mods.Where(m => m.Api.ApiModId == req.Id).ToList();
                 }
 
-                var resolvedName = !string.IsNullOrWhiteSpace(req.Name)
-                    ? req.Name
-                    : matches.FirstOrDefault()?.DisplayName;
+                var targetMatches = matches
+                    .Where(m =>
+                        m.Update.UpdateStatus == UpdateStatus.UpdateAvailable
+                        && !string.IsNullOrWhiteSpace(m.Update.LatestVersion)
+                        && SemVer.AreVersionsEquivalent(m.Local.LocalVersion, trimmedLocalVersion)
+                        && SemVer.AreVersionsEquivalent(m.Update.LatestVersion, trimmedLatestVersion)
+                    )
+                    .ToList();
+
+                var metadataMatch = targetMatches.FirstOrDefault() ?? matches.FirstOrDefault();
+                var resolvedName = !string.IsNullOrWhiteSpace(req.Name) ? req.Name : metadataMatch?.DisplayName;
                 var resolvedGuid = !string.IsNullOrWhiteSpace(req.LocalGuid)
                     ? req.LocalGuid
-                    : matches.FirstOrDefault()?.Local.Guid;
+                    : metadataMatch?.Local.Guid;
 
-                await ignoreService.AddIgnoreAsync(
+                var added = await ignoreService.AddIgnoreAsync(
                     req.Id,
-                    req.LocalVersion,
-                    req.LatestVersion,
+                    trimmedLocalVersion,
+                    trimmedLatestVersion,
                     resolvedName,
                     resolvedGuid,
                     token
                 );
 
-                if (pendingScanState != null)
+                if (pendingScanState != null && targetMatches.Count > 0)
                 {
-                    foreach (var match in matches)
+                    var stateMutated = false;
+                    foreach (var match in targetMatches)
                     {
+                        var storedEntry =
+                            ignoredStore != null ? await ignoredStore.GetIgnoredUpdateAsync(match, token) : null;
+                        if (!added && storedEntry is null && !match.Update.UpdateSuppressed)
+                        {
+                            continue;
+                        }
+
+                        var effectiveSource =
+                            storedEntry?.Source
+                            ?? (
+                                match.Update.UpdateSuppressed
+                                && match.Update.UpdateSuppressedSource == IgnoreSource.Remote
+                                    ? IgnoreSource.Remote
+                                    : IgnoreSource.User
+                            );
+
                         var updated = match with
                         {
                             Update = match.Update with
                             {
                                 UpdateSuppressed = true,
-                                UpdateSuppressedSource = IgnoreSource.User,
+                                UpdateSuppressedSource = effectiveSource,
                             },
                         };
                         pendingScanState.UpdateMod(updated);
+                        stateMutated = true;
                     }
 
-                    await SavePendingStateToCacheAsync(pendingScanState, cacheService, cmdArgs, activePath, token);
+                    if (stateMutated)
+                    {
+                        await SavePendingStateToCacheAsync(pendingScanState, cacheService, cmdArgs, activePath, token);
+                    }
                 }
 
                 return Results.Ok(new MessageResponse($"Ignored {req.Id}"));
@@ -710,8 +744,8 @@ public static class WebEndpoints
                     cacheService,
                     sptInstall,
                     activePath,
-                    token,
-                    ignoredStore
+                    ignoredStore,
+                    token
                 );
 
                 var matches = pendingScanState.Mods.Where(m => m.Api.ApiModId == modId).ToList();
@@ -754,6 +788,7 @@ public static class WebEndpoints
         [FromServices] ISptInstallationService sptInstall,
         [FromServices] ICompatibilityValidationService compatibilityService,
         [FromServices] IModSearchClient? modSearchClient = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken token = default
     )
     {
@@ -771,7 +806,7 @@ public static class WebEndpoints
                 ?? ResolveSafePositionalFallback(activeArgs)
                 ?? Environment.CurrentDirectory;
 
-            await EnsurePendingStateHydratedAsync(pendingState, cacheService, sptInstall, path, token);
+            await EnsurePendingStateHydratedAsync(pendingState, cacheService, sptInstall, path, ignoredStore, token);
             pendingState.TryGetConfirmation(req.LocalGuid, out var confirmation);
 
             if (confirmation == null && !(req.Accept && req.ApiModId is > 0))
@@ -938,6 +973,7 @@ public static class WebEndpoints
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IInitializationService initService,
         [FromServices] ISptInstallationService? sptInstall = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken token = default
     )
     {
@@ -957,7 +993,7 @@ public static class WebEndpoints
                 ?? ResolveSafePositionalFallback(activeArgs)
                 ?? Environment.CurrentDirectory;
 
-            await EnsurePendingStateHydratedAsync(pendingState, cacheService, sptInstall, path, token);
+            await EnsurePendingStateHydratedAsync(pendingState, cacheService, sptInstall, path, ignoredStore, token);
 
             var mod = pendingState.Mods.FirstOrDefault(m =>
                 string.Equals(m.Local.Guid, req.LocalGuid, StringComparison.OrdinalIgnoreCase)

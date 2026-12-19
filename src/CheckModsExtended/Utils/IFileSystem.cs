@@ -119,4 +119,21 @@ public interface IFileSystem
     /// <param name="path">The path to the file.</param>
     /// <returns>The size of the specified file in bytes.</returns>
     long GetFileLength(string path);
+
+    /// <summary>
+    /// Determines whether the specified directory path is a symbolic link or NTFS reparse point (such as a junction).
+    /// </summary>
+    /// <param name="path">The directory path to inspect.</param>
+    /// <returns><c>true</c> if the path is a symbolic link or reparse point; otherwise, <c>false</c>.</returns>
+    bool IsDirectoryReparsePoint(string path)
+    {
+        var info = new DirectoryInfo(path);
+        if (info.LinkTarget is not null)
+        {
+            return true;
+        }
+
+        var attributes = info.Attributes;
+        return attributes != (FileAttributes)(-1) && (attributes & FileAttributes.ReparsePoint) != 0;
+    }
 }

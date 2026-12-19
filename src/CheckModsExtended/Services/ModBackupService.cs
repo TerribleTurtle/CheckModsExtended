@@ -522,7 +522,7 @@ public sealed class ModBackupService(
                         );
                     if (isDedicatedSubfolder)
                     {
-                        foreach (var file in fs.GetFiles(parentDir, "*", SearchOption.AllDirectories))
+                        foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(parentDir, fs))
                         {
                             relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                         }
@@ -542,12 +542,9 @@ public sealed class ModBackupService(
                     if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
                     {
                         var modDir = Path.Combine(fullSptPath, "user", "mods", segments[0]);
-                        if (fs.DirectoryExists(modDir))
+                        foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(modDir, fs))
                         {
-                            foreach (var file in fs.GetFiles(modDir, "*", SearchOption.AllDirectories))
-                            {
-                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
-                            }
+                            relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                         }
                     }
                 }
@@ -558,12 +555,9 @@ public sealed class ModBackupService(
                     if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
                     {
                         var modDir = Path.Combine(fullSptPath, "SPT", "user", "mods", segments[0]);
-                        if (fs.DirectoryExists(modDir))
+                        foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(modDir, fs))
                         {
-                            foreach (var file in fs.GetFiles(modDir, "*", SearchOption.AllDirectories))
-                            {
-                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
-                            }
+                            relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                         }
                     }
                 }
@@ -574,21 +568,18 @@ public sealed class ModBackupService(
                     if (segments.Length > 0 && !string.IsNullOrWhiteSpace(segments[0]))
                     {
                         var modDir = Path.Combine(fullSptPath, "SPT_Runtime", "user", "mods", segments[0]);
-                        if (fs.DirectoryExists(modDir))
+                        foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(modDir, fs))
                         {
-                            foreach (var file in fs.GetFiles(modDir, "*", SearchOption.AllDirectories))
-                            {
-                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
-                            }
+                            relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                         }
                     }
                 }
                 else if (Path.GetFileName(fullPath).Equals("package.json", StringComparison.OrdinalIgnoreCase))
                 {
                     var dir = Path.GetDirectoryName(fullPath);
-                    if (!string.IsNullOrEmpty(dir) && fs.DirectoryExists(dir))
+                    if (!string.IsNullOrEmpty(dir))
                     {
-                        foreach (var file in fs.GetFiles(dir, "*", SearchOption.AllDirectories))
+                        foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(dir, fs))
                         {
                             relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                         }
@@ -601,12 +592,9 @@ public sealed class ModBackupService(
                     if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
                     {
                         var subDir = Path.Combine(clientRoot, "BepInEx", "plugins", segments[0]);
-                        if (fs.DirectoryExists(subDir))
+                        foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(subDir, fs))
                         {
-                            foreach (var file in fs.GetFiles(subDir, "*", SearchOption.AllDirectories))
-                            {
-                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
-                            }
+                            relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                         }
                     }
                     else if (segments.Length == 1 && segments[0].EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -615,12 +603,9 @@ public sealed class ModBackupService(
                         if (!string.IsNullOrWhiteSpace(stem))
                         {
                             var matchingSubdir = Path.Combine(clientRoot, "BepInEx", "plugins", stem);
-                            if (fs.DirectoryExists(matchingSubdir))
+                            foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(matchingSubdir, fs))
                             {
-                                foreach (var file in fs.GetFiles(matchingSubdir, "*", SearchOption.AllDirectories))
-                                {
-                                    relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
-                                }
+                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                             }
 
                             var stemCfg = Path.Combine(clientRoot, "BepInEx", "config", $"{stem}.cfg");
@@ -638,19 +623,16 @@ public sealed class ModBackupService(
                     if (segments.Length >= 2 && !string.IsNullOrWhiteSpace(segments[0]))
                     {
                         var subDir = Path.Combine(clientRoot, "BepInEx", "patchers", segments[0]);
-                        if (fs.DirectoryExists(subDir))
+                        foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(subDir, fs))
                         {
-                            foreach (var file in fs.GetFiles(subDir, "*", SearchOption.AllDirectories))
-                            {
-                                relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
-                            }
+                            relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                         }
                     }
                 }
             }
             else if (fs.DirectoryExists(fullPath))
             {
-                foreach (var file in fs.GetFiles(fullPath, "*", SearchOption.AllDirectories))
+                foreach (var file in ModPathUtils.GetFilesSkippingReparsePoints(fullPath, fs))
                 {
                     relativePaths.Add(Path.GetRelativePath(fullSptPath, file));
                 }
@@ -826,52 +808,18 @@ public sealed class ModBackupService(
 
         foreach (var dir in dedicatedDirs)
         {
-            if (!fileSystem.DirectoryExists(dir))
+            if (!fileSystem.DirectoryExists(dir) && !fileSystem.IsDirectoryReparsePoint(dir))
             {
                 continue;
             }
 
             try
             {
-                var filesOnDisk = fileSystem.GetFiles(dir, "*", SearchOption.AllDirectories);
-                foreach (var file in filesOnDisk)
-                {
-                    var fullFile = Path.GetFullPath(file);
-                    if (!backedUpFiles.Contains(fullFile) && !ArchiveLayoutAnalyzer.IsConfigFile(fullFile))
-                    {
-                        try
-                        {
-                            fileSystem.DeleteFile(fullFile);
-                            logger.LogInformation(
-                                "Removed newly added file {FilePath} before restoring backup",
-                                fullFile
-                            );
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(
-                                ex,
-                                "Failed to remove newly added file {FilePath} during rollback",
-                                fullFile
-                            );
-                        }
-                    }
-                }
-
-                if (
-                    fileSystem.GetFiles(dir, "*", SearchOption.AllDirectories).Length == 0
-                    && fileSystem.DirectoryExists(dir)
-                )
-                {
-                    try
-                    {
-                        fileSystem.DeleteDirectory(dir, true);
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogWarning(ex, "Failed to delete empty directory {Directory} during rollback", dir);
-                    }
-                }
+                CleanNewlyAddedEntriesInDirectory(dir, backedUpFiles);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -880,6 +828,88 @@ public sealed class ModBackupService(
                     "Failed to scan directory {Directory} for newly added files during rollback",
                     dir
                 );
+            }
+        }
+    }
+
+    private void CleanNewlyAddedEntriesInDirectory(string currentDir, HashSet<string> backedUpFiles)
+    {
+        if (fileSystem.IsDirectoryReparsePoint(currentDir))
+        {
+            try
+            {
+                fileSystem.DeleteDirectory(currentDir, recursive: false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Failed to unlink directory reparse point {Directory} during rollback",
+                    currentDir
+                );
+            }
+
+            return;
+        }
+
+        if (!fileSystem.DirectoryExists(currentDir))
+        {
+            return;
+        }
+
+        foreach (var file in fileSystem.GetFiles(currentDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            var fullFile = Path.GetFullPath(file);
+            if (!backedUpFiles.Contains(fullFile) && !ArchiveLayoutAnalyzer.IsConfigFile(fullFile))
+            {
+                try
+                {
+                    fileSystem.DeleteFile(fullFile);
+                    logger.LogInformation("Removed newly added file {FilePath} before restoring backup", fullFile);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to remove newly added file {FilePath} during rollback", fullFile);
+                }
+            }
+        }
+
+        foreach (var subDir in fileSystem.GetDirectories(currentDir))
+        {
+            if (fileSystem.IsDirectoryReparsePoint(subDir))
+            {
+                try
+                {
+                    fileSystem.DeleteDirectory(subDir, recursive: false);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(
+                        ex,
+                        "Failed to unlink subdirectory reparse point {Directory} during rollback",
+                        subDir
+                    );
+                }
+
+                continue;
+            }
+
+            CleanNewlyAddedEntriesInDirectory(subDir, backedUpFiles);
+        }
+
+        if (
+            fileSystem.DirectoryExists(currentDir)
+            && fileSystem.GetFiles(currentDir, "*", SearchOption.TopDirectoryOnly).Length == 0
+            && fileSystem.GetDirectories(currentDir).Length == 0
+        )
+        {
+            try
+            {
+                fileSystem.DeleteDirectory(currentDir, recursive: false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to delete empty directory {Directory} during rollback", currentDir);
             }
         }
     }

@@ -59,6 +59,7 @@ public static class BackupEndpoints
         [FromServices] ICompatibilityValidationService? compatibilityService = null,
         [FromServices] IUpdateOrchestrationService? updateOrchestrationService = null,
         [FromServices] IModDependencyService? dependencyService = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken token = default
     )
     {
@@ -136,6 +137,7 @@ public static class BackupEndpoints
                     cacheService,
                     sptInstall,
                     sptPath,
+                    ignoredStore,
                     token
                 );
 
@@ -157,7 +159,14 @@ public static class BackupEndpoints
                 if (match != null)
                 {
                     UpdateStatus nextStatus;
-                    if (string.IsNullOrWhiteSpace(match.Update.LatestVersion))
+                    if (
+                        string.IsNullOrWhiteSpace(match.Update.LatestVersion)
+                        || string.Equals(
+                            match.Update.LatestVersion.Trim(),
+                            "Unknown",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
                     {
                         nextStatus = UpdateStatus.Unknown;
                     }
@@ -326,6 +335,7 @@ public static class BackupEndpoints
         [FromServices] CommandLineArgs cmdArgs,
         [FromServices] IScanCacheService? cacheService = null,
         [FromServices] ISptInstallationService? sptInstall = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken token = default
     )
     {
@@ -343,6 +353,7 @@ public static class BackupEndpoints
                 cacheService,
                 sptInstall,
                 sptPath,
+                ignoredStore,
                 token
             );
 

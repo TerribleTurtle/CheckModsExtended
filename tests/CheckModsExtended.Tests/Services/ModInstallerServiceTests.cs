@@ -1518,21 +1518,24 @@ public sealed class ModInstallerServiceTests : IDisposable
     {
         public Process? Start(ProcessStartInfo startInfo)
         {
+            var isListing =
+                startInfo.ArgumentList.Count > 0
+                && (
+                    string.Equals(startInfo.ArgumentList[0], "-t", StringComparison.Ordinal)
+                    || string.Equals(startInfo.ArgumentList[0], "-tvf", StringComparison.Ordinal)
+                    || string.Equals(startInfo.ArgumentList[0], "l", StringComparison.Ordinal)
+                );
+
+            if (isListing)
+            {
+                var isSevenZipList = string.Equals(startInfo.ArgumentList[0], "l", StringComparison.Ordinal);
+                return StartSimulatedOutputProcess(isSevenZipList ? "----------" : string.Empty, exitCode: 0);
+            }
+
             var destDir = ExtractDestinationArgument(startInfo);
             populateDestination(destDir);
 
-            return Process.Start(
-                new ProcessStartInfo
-                {
-                    FileName = "dotnet",
-                    Arguments = "--version",
-                    RedirectStandardInput = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                }
-            );
+            return StartSimulatedOutputProcess(string.Empty, exitCode: 0);
         }
 
         private static string ExtractDestinationArgument(ProcessStartInfo startInfo)
@@ -1949,6 +1952,11 @@ public sealed class ModInstallerServiceTests : IDisposable
         {
             return inner.GetFileLength(path);
         }
+
+        public bool IsDirectoryReparsePoint(string path)
+        {
+            return inner.IsDirectoryReparsePoint(path);
+        }
     }
 
     private sealed class HangingArgumentListInspectingProcessRunner : IProcessRunner
@@ -1983,6 +1991,341 @@ public sealed class ModInstallerServiceTests : IDisposable
                 };
 
             return Process.Start(sleepInfo);
+        }
+    }
+
+    private static Process? StartSimulatedOutputProcess(string stdoutText, int exitCode, string stderrText = "")
+    {
+        var tempOutFile = Path.Combine(Path.GetTempPath(), "cme_proc_out_" + Guid.NewGuid().ToString("N") + ".txt");
+        var tempErrFile = Path.Combine(Path.GetTempPath(), "cme_proc_err_" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(tempOutFile, stdoutText);
+        File.WriteAllText(tempErrFile, stderrText);
+
+        var psi = OperatingSystem.IsWindows()
+            ? new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments =
+                    $"/c type \"{tempOutFile}\" & type \"{tempErrFile}\" 1>&2 & del /q \"{tempOutFile}\" \"{tempErrFile}\" & exit /b {exitCode}",
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            }
+            : new ProcessStartInfo
+            {
+                FileName = "/bin/sh",
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+        if (!OperatingSystem.IsWindows())
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(
+                $"cat \"{tempOutFile}\"; cat \"{tempErrFile}\" >&2; rm -f \"{tempOutFile}\" \"{tempErrFile}\"; exit {exitCode}"
+            );
+        }
+
+        return Process.Start(psi);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_ModDirectoryWithSubdirectoryJunction_UnlinksJunctionWithoutDeletingExternalTargetFiles()
+    {
+        var mod = CreateTestMod("JunctionCleanupMod", "1.0.0", "1.1.0");
+        var modDir = Path.Combine(_sptDir, "user", "mods", "JunctionCleanupMod");
+        Directory.CreateDirectory(modDir);
+        await File.WriteAllTextAsync(
+            Path.Combine(modDir, "package.json"),
+            "{\"name\":\"JunctionCleanupMod\",\"version\":\"1.0.0\"}"
+        );
+        var configPath = Path.Combine(modDir, "config.json");
+        await File.WriteAllTextAsync(configPath, "{\"KeepConfig\":true}");
+
+        var externalDir = Path.Combine(_testRoot, "ExternalProtectedFolder");
+        Directory.CreateDirectory(externalDir);
+        var externalCanary = Path.Combine(externalDir, "secret.txt");
+        await File.WriteAllTextAsync(externalCanary, "do-not-delete");
+        var cycleLink = Path.Combine(externalDir, "self_cycle");
+        var modJunction = Path.Combine(modDir, "linked_external");
+
+        CreateDirectoryReparsePoint(cycleLink, externalDir);
+        CreateDirectoryReparsePoint(modJunction, externalDir);
+
+        try
+        {
+            var zipSource = Path.Combine(_testRoot, "junction_mod_update.zip");
+            CreateZipArchive(
+                zipSource,
+                new Dictionary<string, string>
+                {
+                    ["package.json"] = "{\"name\":\"JunctionCleanupMod\",\"version\":\"1.1.0\"}",
+                    ["new_script.js"] = "console.log('updated');",
+                }
+            );
+
+            var backupService = new FakeModBackupService(_fileSystem);
+            var scanner = new FakeModScannerService();
+            scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "1.1.0" } });
+
+            var service = new ModInstallerService(
+                new FakeModArchiveDownloader(zipSource),
+                _layoutAnalyzer,
+                backupService,
+                scanner,
+                _processRunner,
+                _appPathsOptions,
+                NullLogger<ModInstallerService>.Instance
+            );
+
+            var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(CreateBackup: true));
+
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.False(Directory.Exists(modJunction));
+            Assert.True(File.Exists(Path.Combine(modDir, "new_script.js")));
+            Assert.True(File.Exists(configPath));
+            Assert.True(File.Exists(externalCanary));
+            Assert.Equal("do-not-delete", await File.ReadAllTextAsync(externalCanary));
+        }
+        finally
+        {
+            if (Directory.Exists(modJunction))
+            {
+                Directory.Delete(modJunction, recursive: false);
+            }
+
+            if (Directory.Exists(cycleLink))
+            {
+                Directory.Delete(cycleLink, recursive: false);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_SevenZipPreValidation_RejectsUnsafeArchivesBeforeExtractionAndPassesDoubleDashTo7z()
+    {
+        var sevenZipFile = Path.Combine(_testRoot, "-dash-prefixed.7z");
+        await File.WriteAllBytesAsync(sevenZipFile, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04]);
+        var mod = CreateTestMod("PreValMod", "1.0.0", "2.0.0", "https://sp-mod.com/files/preval.7z");
+
+        // 1. Path traversal in 7z l -slt is rejected before extraction runs
+        var traversal7zOutput = """
+            Listing archive: test.7z
+            --
+            Path = C:\Temp\-dash-prefixed.7z
+            Type = 7z
+            ----------
+            Path = user\mods\PreValMod\package.json
+            Size = 32
+            Attributes = A
+
+            Path = ..\..\escaped.dll
+            Size = 16
+            Attributes = A
+
+            """;
+        var traversalRunner = new ScriptedSevenZipOnlyProcessRunner(traversal7zOutput);
+        var traversalService = new ModInstallerService(
+            new FakeSevenZipArchiveDownloader(sevenZipFile),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            traversalRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var traversalResult = await traversalService.InstallModUpdateAsync(
+            mod,
+            _sptDir,
+            new ModInstallOptions(DryRun: true)
+        );
+        Assert.False(traversalResult.Success);
+        Assert.Contains("Zip-Slip", traversalResult.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.False(traversalRunner.ExtractionInvoked);
+        Assert.True(traversalRunner.ListingPassedDoubleDashBeforeArchive);
+
+        // 2. Symlink in tar -t -v -f is rejected before extraction runs
+        var symlinkTarOutput =
+            "drwxr-xr-x  0 0      0           0 Dec 19 17:32 user/mods/PreValMod/\n"
+            + "lrwxr-xr-x  0 0      0           0 Dec 19 17:32 user/mods/PreValMod/evil_link -> /etc/passwd\n";
+        var symlinkTarRunner = new ScriptedTarProcessRunner(symlinkTarOutput);
+        var symlinkService = new ModInstallerService(
+            new FakeSevenZipArchiveDownloader(sevenZipFile),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            symlinkTarRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var symlinkResult = await symlinkService.InstallModUpdateAsync(
+            mod,
+            _sptDir,
+            new ModInstallOptions(DryRun: true)
+        );
+        Assert.False(symlinkResult.Success);
+        Assert.Contains("symbolic link", symlinkResult.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.False(symlinkTarRunner.ExtractionInvoked);
+
+        // 3. Entry-count and uncompressed-byte caps reject before extraction runs
+        var oversized7zOutput = """
+            ----------
+            Path = user\mods\PreValMod\a.bin
+            Size = 600
+            Attributes = A
+
+            Path = user\mods\PreValMod\b.bin
+            Size = 600
+            Attributes = A
+
+            """;
+        var byteCapRunner = new ScriptedSevenZipOnlyProcessRunner(oversized7zOutput);
+        var byteCapService = new ModInstallerService(
+            new FakeSevenZipArchiveDownloader(sevenZipFile),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            byteCapRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        )
+        {
+            MaxExtractedBytes = 1000,
+        };
+
+        var byteCapResult = await byteCapService.InstallModUpdateAsync(
+            mod,
+            _sptDir,
+            new ModInstallOptions(DryRun: true)
+        );
+        Assert.False(byteCapResult.Success);
+        Assert.Contains("size", byteCapResult.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.False(byteCapRunner.ExtractionInvoked);
+
+        var entryCapRunner = new ScriptedSevenZipOnlyProcessRunner(oversized7zOutput);
+        var entryCapService = new ModInstallerService(
+            new FakeSevenZipArchiveDownloader(sevenZipFile),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            entryCapRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        )
+        {
+            MaxArchiveEntries = 1,
+        };
+
+        var entryCapResult = await entryCapService.InstallModUpdateAsync(
+            mod,
+            _sptDir,
+            new ModInstallOptions(DryRun: true)
+        );
+        Assert.False(entryCapResult.Success);
+        Assert.Contains("entry count", entryCapResult.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.False(entryCapRunner.ExtractionInvoked);
+
+        // 4. Valid 7z listing proceeds to extraction with '--' before archivePath and caps large stderr on extraction error
+        var valid7zListing = """
+            ----------
+            Path = user\mods\PreValMod\package.json
+            Size = 48
+            Attributes = A
+
+            """;
+        var hugeStderr = new string('E', 12_000);
+        var validListFailExtractRunner = new ScriptedSevenZipOnlyProcessRunner(
+            valid7zListing,
+            extractExitCode: 2,
+            extractStderr: hugeStderr
+        );
+        var extractFailService = new ModInstallerService(
+            new FakeSevenZipArchiveDownloader(sevenZipFile),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            validListFailExtractRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var extractFailResult = await extractFailService.InstallModUpdateAsync(
+            mod,
+            _sptDir,
+            new ModInstallOptions(DryRun: true)
+        );
+        Assert.False(extractFailResult.Success);
+        Assert.True(validListFailExtractRunner.ExtractionInvoked);
+        Assert.True(validListFailExtractRunner.ExtractionPassedDoubleDashBeforeArchive);
+        Assert.NotNull(extractFailResult.ErrorMessage);
+        Assert.Contains("[truncated]", extractFailResult.ErrorMessage, StringComparison.Ordinal);
+        Assert.True(extractFailResult.ErrorMessage.Length < 9500);
+    }
+
+    private sealed class ScriptedSevenZipOnlyProcessRunner(
+        string listStdout,
+        int extractExitCode = 0,
+        string extractStderr = ""
+    ) : IProcessRunner
+    {
+        public bool ExtractionInvoked { get; private set; }
+        public bool ListingPassedDoubleDashBeforeArchive { get; private set; }
+        public bool ExtractionPassedDoubleDashBeforeArchive { get; private set; }
+
+        public Process? Start(ProcessStartInfo startInfo)
+        {
+            if (
+                !string.Equals(startInfo.FileName, "7z", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(startInfo.FileName, "7zz", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                return null;
+            }
+
+            var args = startInfo.ArgumentList;
+            if (args.Count > 0 && string.Equals(args[0], "l", StringComparison.Ordinal))
+            {
+                ListingPassedDoubleDashBeforeArchive =
+                    args.Count >= 3 && string.Equals(args[^2], "--", StringComparison.Ordinal);
+                return StartSimulatedOutputProcess(listStdout, exitCode: 0);
+            }
+
+            ExtractionInvoked = true;
+            ExtractionPassedDoubleDashBeforeArchive =
+                args.Count >= 3 && string.Equals(args[^2], "--", StringComparison.Ordinal);
+            return StartSimulatedOutputProcess(string.Empty, extractExitCode, extractStderr);
+        }
+    }
+
+    private sealed class ScriptedTarProcessRunner(string listStdout) : IProcessRunner
+    {
+        public bool ExtractionInvoked { get; private set; }
+
+        public Process? Start(ProcessStartInfo startInfo)
+        {
+            if (
+                !string.Equals(startInfo.FileName, "tar", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(startInfo.FileName, "bsdtar", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                return null;
+            }
+
+            var args = startInfo.ArgumentList;
+            if (args.Count > 0 && string.Equals(args[0], "-t", StringComparison.Ordinal))
+            {
+                return StartSimulatedOutputProcess(listStdout, exitCode: 0);
+            }
+
+            ExtractionInvoked = true;
+            return StartSimulatedOutputProcess(string.Empty, exitCode: 0);
         }
     }
 }

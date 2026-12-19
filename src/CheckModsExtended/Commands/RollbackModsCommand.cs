@@ -31,6 +31,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
     private readonly IScanCacheService? _scanCacheService;
     private readonly IMisplacedModAnalyzerService? _misplacedModAnalyzer;
     private readonly IUserPromptService? _promptService;
+    private readonly IIgnoredUpdateStore? _ignoredUpdateStore;
 
     internal Func<bool> IsConsoleRedirected { get; set; } =
         static () => Console.IsInputRedirected || Console.IsOutputRedirected;
@@ -84,10 +85,10 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         IModBackupService backupService,
         RuntimeConfig? runtimeConfig = null
     )
-        : this(initializationService, backupService, null, null, runtimeConfig, null, null, null) { }
+        : this(initializationService, backupService, null, null, runtimeConfig, null, null, null, null) { }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class with scanner, cache, analyzer, and prompt dependencies.
+    /// Initializes a new instance of the <see cref="RollbackModsCommand"/> class with scanner, cache, analyzer, prompt, and ignore store dependencies.
     /// </summary>
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public RollbackModsCommand(
@@ -98,7 +99,8 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         RuntimeConfig? runtimeConfig = null,
         IScanCacheService? scanCacheService = null,
         IMisplacedModAnalyzerService? misplacedModAnalyzer = null,
-        IUserPromptService? promptService = null
+        IUserPromptService? promptService = null,
+        IIgnoredUpdateStore? ignoredUpdateStore = null
     )
     {
         _initializationService = initializationService;
@@ -109,6 +111,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         _scanCacheService = scanCacheService;
         _misplacedModAnalyzer = misplacedModAnalyzer;
         _promptService = promptService;
+        _ignoredUpdateStore = ignoredUpdateStore;
     }
 
     /// <inheritdoc />
@@ -536,6 +539,7 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
 
         var updatedDtos = new List<ModDto>(cachedMods.Count);
         var changed = false;
+        IReadOnlyList<IgnoredUpdate>? ignores = null;
 
         foreach (var dto in cachedMods)
         {
@@ -550,16 +554,20 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
                 continue;
             }
 
+            var hasKnownLatestVersion =
+                !string.IsNullOrWhiteSpace(dto.LatestVersion)
+                && !string.Equals(dto.LatestVersion.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase);
+
             UpdateStatus nextStatus;
-            if (string.IsNullOrWhiteSpace(dto.LatestVersion))
+            if (!hasKnownLatestVersion)
             {
                 nextStatus = UpdateStatus.Unknown;
             }
-            else if (SemVer.AreVersionsEquivalent(targetBackup.Version, dto.LatestVersion))
+            else if (SemVer.AreVersionsEquivalent(targetBackup.Version, dto.LatestVersion!))
             {
                 nextStatus = UpdateStatus.UpToDate;
             }
-            else if (SemVer.CompareVersions(targetBackup.Version, dto.LatestVersion) > 0)
+            else if (SemVer.CompareVersions(targetBackup.Version, dto.LatestVersion!) > 0)
             {
                 nextStatus = UpdateStatus.NewerInstalled;
             }
@@ -572,6 +580,22 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
                 nextStatus = UpdateStatus.UpdateAvailable;
             }
 
+            IgnoredUpdate? matchedIgnore = null;
+            if (
+                nextStatus == UpdateStatus.UpdateAvailable
+                && hasKnownLatestVersion
+                && dto.Id is > 0
+                && _ignoredUpdateStore is not null
+            )
+            {
+                ignores ??= await _ignoredUpdateStore.LoadAsync(cancellationToken);
+                matchedIgnore = ignores.FirstOrDefault(i =>
+                    i.ApiModId == dto.Id.Value
+                    && SemVer.AreVersionsEquivalent(i.LocalVersion, targetBackup.Version)
+                    && SemVer.AreVersionsEquivalent(i.IgnoredLatestVersion, dto.LatestVersion!)
+                );
+            }
+
             updatedDtos.Add(
                 dto with
                 {
@@ -579,8 +603,8 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
                     LocalSptVersion = null,
                     Status = nextStatus.ToString(),
                     IncompatibilityReason = null,
-                    IsIgnored = false,
-                    IgnoreSource = null,
+                    IsIgnored = matchedIgnore is not null,
+                    IgnoreSource = matchedIgnore?.Source.ToString(),
                     AddedDependencies = null,
                     RemovedDependencies = null,
                 }

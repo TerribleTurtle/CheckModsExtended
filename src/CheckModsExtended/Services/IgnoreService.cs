@@ -134,6 +134,7 @@ public sealed class IgnoreService : IIgnoreService
                     await _store.SaveAsync(ignores, cancellationToken);
                 }
 
+                await SyncScanCacheIgnoresAsync(ignores, cancellationToken);
                 return false;
             }
 
@@ -196,10 +197,20 @@ public sealed class IgnoreService : IIgnoreService
             return;
         }
 
-        var cached = await _scanCacheService.LoadCacheAsync(cancellationToken);
-        if (cached?.Response?.Mods is not { Count: > 0 } cachedMods)
+        await _scanCacheService.UpdateAllCachesAsync(
+            cached => ApplyIgnoresToCacheRecord(cached, ignores),
+            cancellationToken
+        );
+    }
+
+    private static ScanCacheRecord? ApplyIgnoresToCacheRecord(
+        ScanCacheRecord cached,
+        IReadOnlyList<IgnoredUpdate> ignores
+    )
+    {
+        if (cached.Response?.Mods is not { Count: > 0 } cachedMods)
         {
-            return;
+            return null;
         }
 
         var updatedMods = new List<ModDto>(cachedMods.Count);
@@ -211,6 +222,7 @@ public sealed class IgnoreService : IIgnoreService
                 dto.Id is > 0
                 && string.Equals(dto.Status, nameof(UpdateStatus.UpdateAvailable), StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(dto.LatestVersion)
+                && !string.Equals(dto.LatestVersion.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase)
             )
             {
                 var match = ignores.FirstOrDefault(i =>
@@ -234,15 +246,16 @@ public sealed class IgnoreService : IIgnoreService
             updatedMods.Add(dto);
         }
 
-        if (changed)
+        if (!changed)
         {
-            var updatedRecord = cached with
-            {
-                CachedAtUtc = DateTimeOffset.UtcNow,
-                Response = cached.Response with { Mods = updatedMods },
-            };
-            await _scanCacheService.SaveCacheAsync(updatedRecord, cancellationToken);
+            return null;
         }
+
+        return cached with
+        {
+            CachedAtUtc = DateTimeOffset.UtcNow,
+            Response = cached.Response with { Mods = updatedMods },
+        };
     }
 
     /// <inheritdoc />

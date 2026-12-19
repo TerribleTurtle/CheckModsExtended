@@ -13,6 +13,7 @@ public class FakeFileSystem : IFileSystem
 {
     public readonly Dictionary<string, byte[]> Files = new(StringComparer.OrdinalIgnoreCase);
     public readonly HashSet<string> Directories = new(StringComparer.OrdinalIgnoreCase);
+    public readonly HashSet<string> ReparsePointDirectories = new(StringComparer.OrdinalIgnoreCase);
     public readonly List<Stream> OpenedStreams = [];
 
     public readonly HashSet<string> UnauthorizedPaths = new(StringComparer.OrdinalIgnoreCase);
@@ -249,6 +250,7 @@ public class FakeFileSystem : IFileSystem
         if (!recursive)
         {
             Directories.Remove(path);
+            ReparsePointDirectories.Remove(path);
             return;
         }
 
@@ -330,5 +332,11 @@ public class FakeFileSystem : IFileSystem
     {
         ThrowIfFaulted(path);
         return Files.TryGetValue(path, out var c) ? c.Length : 0;
+    }
+
+    public bool IsDirectoryReparsePoint(string path)
+    {
+        ThrowIfFaulted(path);
+        return ReparsePointDirectories.Contains(path);
     }
 }

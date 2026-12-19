@@ -265,4 +265,46 @@ public static class ModPathUtils
             directory = parent;
         }
     }
+
+    /// <summary>
+    /// Recursively enumerates all files under <paramref name="rootDirectory"/> without traversing into
+    /// symbolic links or NTFS directory reparse points (junctions).
+    /// </summary>
+    /// <param name="rootDirectory">The root directory to enumerate.</param>
+    /// <param name="fileSystem">The file system abstraction.</param>
+    /// <returns>All non-reparse-point descendant file paths under <paramref name="rootDirectory"/>.</returns>
+    public static List<string> GetFilesSkippingReparsePoints(string rootDirectory, IFileSystem fileSystem)
+    {
+        var files = new List<string>();
+        if (
+            string.IsNullOrWhiteSpace(rootDirectory)
+            || !fileSystem.DirectoryExists(rootDirectory)
+            || fileSystem.IsDirectoryReparsePoint(rootDirectory)
+        )
+        {
+            return files;
+        }
+
+        var pending = new Queue<string>();
+        pending.Enqueue(rootDirectory);
+
+        while (pending.Count > 0)
+        {
+            var current = pending.Dequeue();
+            foreach (var file in fileSystem.GetFiles(current, "*", SearchOption.TopDirectoryOnly))
+            {
+                files.Add(file);
+            }
+
+            foreach (var subDir in fileSystem.GetDirectories(current))
+            {
+                if (!fileSystem.IsDirectoryReparsePoint(subDir))
+                {
+                    pending.Enqueue(subDir);
+                }
+            }
+        }
+
+        return files;
+    }
 }

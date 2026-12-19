@@ -134,6 +134,12 @@ public sealed class MaintenanceService : IMaintenanceService
     {
         try
         {
+            if (_fileSystem.IsDirectoryReparsePoint(directory))
+            {
+                _fileSystem.DeleteDirectory(directory, false);
+                return;
+            }
+
             foreach (var file in _fileSystem.GetFiles(directory, "*", SearchOption.TopDirectoryOnly))
             {
                 cancellationToken.ThrowIfCancellationRequested();

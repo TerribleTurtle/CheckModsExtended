@@ -60,7 +60,11 @@ export const inspectorMethods = {
         this.ui.keyboardFocusedKey = null;
         this.ensureValidInspectorTab();
         if (!mod) {
-            this.backups.inspectorItems = [];
+            if (typeof this.loadInspectorBackups === 'function') {
+                this.loadInspectorBackups(null);
+            } else {
+                this.backups.inspectorItems = [];
+            }
         } else if (this.ui.inspectorTab === 'backups' && prevKey !== nextKey && typeof this.loadInspectorBackups === 'function') {
             this.loadInspectorBackups(mod);
         }
@@ -226,11 +230,14 @@ export const inspectorMethods = {
      * @returns {Promise<void>}
      */
     async confirmMatch(mod, accept, apiModId = null, skipUndo = false) {
-        if (!mod || this.ui.isConfirming) return;
+        if (!mod || this.ui.isConfirming || this.isWorkspaceBusy) return;
+        const capturedPath = this.meta?.sptPath;
         this.ui.isConfirming = true;
         this.ui.confirmingAction = accept ? 'accept' : 'reject';
         try {
             const updatedDto = await ApiService.confirmModMatch(mod.localGuid, accept, apiModId);
+            if (this.meta?.sptPath !== capturedPath) return;
+
             const idx = this.mods.findIndex(m => matchesModIdentity(m, mod));
             if (idx >= 0) {
                 this.mods.splice(idx, 1, updatedDto);
@@ -242,23 +249,11 @@ export const inspectorMethods = {
             if (typeof this.prunePlanResults === 'function') {
                 this.prunePlanResults();
             }
-            this.closeModals();
             this.updateFilteredMods();
-            await this.loadConfirmedMatches();
-
-            const displayName = updatedDto.name || mod.name || mod.localName;
-            if (accept && !skipUndo && mod.localGuid) {
-                this.showToast(`Confirmed: ${displayName}`, 'success', {
-                    duration: 6000,
-                    actionLabel: 'Undo',
-                    onAction: () => this.unlinkConfirmedMatch(mod.localGuid, true)
-                });
-            } else {
-                this.showToast(accept ? `Confirmed: ${displayName}` : `Rejected match for ${mod.localName}`, accept ? 'success' : 'info');
-            }
 
             if (accept) {
                 const cached = await ApiService.fetchCache();
+                if (this.meta?.sptPath !== capturedPath) return;
                 if (cached?.response?.mods) {
                     const activeSelection = this.selectedMod;
                     const activeKey = activeSelection ? this.getModKey(activeSelection) : null;
@@ -275,8 +270,24 @@ export const inspectorMethods = {
                     this.updateFilteredMods();
                 }
             }
+
+            await this.loadConfirmedMatches();
+            if (this.meta?.sptPath !== capturedPath) return;
+
+            const displayName = updatedDto.name || mod.name || mod.localName;
+            if (accept && !skipUndo && mod.localGuid) {
+                this.showToast(`Confirmed: ${displayName}`, 'success', {
+                    duration: 6000,
+                    actionLabel: 'Undo',
+                    onAction: () => this.unlinkConfirmedMatch(mod.localGuid, true)
+                });
+            } else {
+                this.showToast(accept ? `Confirmed: ${displayName}` : `Rejected match for ${mod.localName}`, accept ? 'success' : 'info');
+            }
         } catch (err) {
-            this.showToast(`Confirmation failed: ${err.message}`, 'error');
+            if (this.meta?.sptPath === capturedPath) {
+                this.showToast(`Confirmation failed: ${err.message}`, 'error');
+            }
         } finally {
             this.ui.isConfirming = false;
             this.ui.confirmingAction = null;
@@ -288,8 +299,10 @@ export const inspectorMethods = {
      * @returns {Promise<void>}
      */
     async loadConfirmedMatches() {
+        const capturedPath = this.meta?.sptPath;
         try {
             const list = await ApiService.fetchConfirmedMatches();
+            if (this.meta?.sptPath !== capturedPath) return;
             this.confirmedMatches = (list || []).map(item => {
                 const localGuid = item.localGuid || item.LocalGuid || '';
                 const apiModId = item.apiModId || item.ApiModId || 0;
@@ -302,7 +315,9 @@ export const inspectorMethods = {
                 };
             });
         } catch (e) {
-            this.confirmedMatches = [];
+            if (this.meta?.sptPath === capturedPath) {
+                this.confirmedMatches = [];
+            }
         }
     },
 
@@ -324,7 +339,8 @@ export const inspectorMethods = {
      * @returns {Promise<void>}
      */
     async unlinkConfirmedMatch(localGuid, skipUndo = false) {
-        if (!localGuid || this.ui.isUnlinking) return;
+        if (!localGuid || this.ui.isUnlinking || this.isWorkspaceBusy) return;
+        const capturedPath = this.meta?.sptPath;
         this.ui.isUnlinking = true;
         const prevEntry = (this.confirmedMatches || []).find(cm => (cm.localGuid || '').toLowerCase() === localGuid.toLowerCase());
         const targetMod = (this.mods || []).find(m => m.localGuid && m.localGuid.toLowerCase() === localGuid.toLowerCase());
@@ -333,6 +349,8 @@ export const inspectorMethods = {
 
         try {
             const result = await ApiService.unlinkConfirmedMatch(localGuid);
+            if (this.meta?.sptPath !== capturedPath) return;
+
             if (result && (result.localGuid || result.localName)) {
                 const idx = this.mods.findIndex(m => m.localGuid && m.localGuid.toLowerCase() === localGuid.toLowerCase());
                 if (idx >= 0) {
@@ -348,6 +366,7 @@ export const inspectorMethods = {
                 this.updateFilteredMods();
             }
             await this.loadConfirmedMatches();
+            if (this.meta?.sptPath !== capturedPath) return;
 
             if (!skipUndo && prevApiModId) {
                 this.showToast(`Unlinked: ${displayName}`, 'info', {
@@ -359,7 +378,9 @@ export const inspectorMethods = {
                 this.showToast(`Unlinked: ${displayName}`, 'info');
             }
         } catch (err) {
-            this.showToast(`Failed to unlink mod: ${err.message}`, 'error');
+            if (this.meta?.sptPath === capturedPath) {
+                this.showToast(`Failed to unlink mod: ${err.message}`, 'error');
+            }
         } finally {
             this.ui.isUnlinking = false;
         }
@@ -595,13 +616,28 @@ export const inspectorMethods = {
                 target ? (target.name || target.localName || null) : null,
                 target ? (target.localGuid || null) : null
             );
+            const matchesIgnoredTriple = (candidate) =>
+                candidate &&
+                candidate.id === id &&
+                candidate.status === 'UpdateAvailable' &&
+                Boolean(candidate.localVersion) &&
+                Boolean(candidate.latestVersion) &&
+                candidate.latestVersion !== 'Unknown' &&
+                compareSemVer(candidate.localVersion, localVer) === 0 &&
+                compareSemVer(candidate.latestVersion, latestVer) === 0;
+            const preserveExistingRemoteSource = (candidate) =>
+                candidate.isIgnored && (candidate.ignoreSource === 'Remote' || candidate.ignoreSource === 'Community')
+                    ? candidate.ignoreSource
+                    : 'User';
             for (const m of matchingMods) {
-                m.isIgnored = true;
-                m.ignoreSource = 'User';
+                if (matchesIgnoredTriple(m)) {
+                    m.isIgnored = true;
+                    m.ignoreSource = preserveExistingRemoteSource(m);
+                }
             }
-            if (this.selectedMod && this.selectedMod.id === id) {
+            if (this.selectedMod && matchesIgnoredTriple(this.selectedMod)) {
                 this.selectedMod.isIgnored = true;
-                this.selectedMod.ignoreSource = 'User';
+                this.selectedMod.ignoreSource = preserveExistingRemoteSource(this.selectedMod);
                 this.ensureValidInspectorTab();
             }
             if (typeof this.prunePlanResults === 'function') {
@@ -712,15 +748,26 @@ export const inspectorMethods = {
                         mod.name || mod.localName || null,
                         mod.localGuid || null
                     );
+                    const matchesBulkTriple = (candidate) =>
+                        candidate &&
+                        candidate.id === mod.id &&
+                        candidate.status === 'UpdateAvailable' &&
+                        Boolean(candidate.localVersion) &&
+                        Boolean(candidate.latestVersion) &&
+                        candidate.latestVersion !== 'Unknown' &&
+                        compareSemVer(candidate.localVersion, mod.localVersion) === 0 &&
+                        compareSemVer(candidate.latestVersion, mod.latestVersion) === 0;
                     for (const m of this.mods) {
-                        if (m.id === mod.id) {
+                        if (matchesBulkTriple(m)) {
+                            const keepRemote = m.isIgnored && (m.ignoreSource === 'Remote' || m.ignoreSource === 'Community');
                             m.isIgnored = true;
-                            m.ignoreSource = 'User';
+                            m.ignoreSource = keepRemote ? m.ignoreSource : 'User';
                         }
                     }
-                    if (this.selectedMod && this.selectedMod.id === mod.id) {
+                    if (this.selectedMod && matchesBulkTriple(this.selectedMod)) {
+                        const keepRemote = this.selectedMod.isIgnored && (this.selectedMod.ignoreSource === 'Remote' || this.selectedMod.ignoreSource === 'Community');
                         this.selectedMod.isIgnored = true;
-                        this.selectedMod.ignoreSource = 'User';
+                        this.selectedMod.ignoreSource = keepRemote ? this.selectedMod.ignoreSource : 'User';
                     }
                     succeededCount++;
                 } catch (err) {

@@ -117,8 +117,8 @@ public static class UpdateEndpoints
                 cacheService,
                 sptInstall,
                 sptPath,
-                cancellationToken,
-                ignoredStore
+                ignoredStore,
+                cancellationToken
             );
 
             var req = request ?? new UpdateModsRequest();

@@ -238,7 +238,11 @@ public static class ScanResponseMapper
             Update = new ModUpdateState
             {
                 UpdateStatus = Enum.TryParse<UpdateStatus>(dto.Status, out var status) ? status : UpdateStatus.Unknown,
-                LatestVersion = dto.LatestVersion == "Unknown" ? null : dto.LatestVersion,
+                LatestVersion =
+                    string.IsNullOrWhiteSpace(dto.LatestVersion)
+                    || string.Equals(dto.LatestVersion.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase)
+                        ? null
+                        : dto.LatestVersion,
                 DownloadLink = dto.DownloadUrl,
                 IncompatibilityReason = dto.IncompatibilityReason,
                 CompatibleVersionString = dto.CompatibleVersion,

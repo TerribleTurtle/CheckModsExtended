@@ -868,5 +868,109 @@ public sealed class ModBackupServiceTests : IDisposable
         {
             return inner.GetFileLength(path);
         }
+
+        public bool IsDirectoryReparsePoint(string path)
+        {
+            return inner.IsDirectoryReparsePoint(path);
+        }
+    }
+
+    [Fact]
+    public async Task CollectAndRestoreBackup_ModDirectoryWithSubdirectoryJunction_UnlinksJunctionWithoutDeletingExternalFiles()
+    {
+        var service = CreateService();
+        var modRelDir = Path.Combine("user", "mods", "JunctionRestoreMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        Directory.CreateDirectory(absModDir);
+
+        var relPkg = Path.Combine(modRelDir, "package.json");
+        var absPkg = Path.Combine(_sptDirectory, relPkg);
+        await File.WriteAllTextAsync(absPkg, "{\"name\":\"JunctionRestoreMod\",\"version\":\"1.0.0\"}");
+
+        var externalDir = Path.Combine(_testRoot, "ExternalProtectedRestoreTarget");
+        Directory.CreateDirectory(externalDir);
+        var externalFile = Path.Combine(externalDir, "precious.dll");
+        await File.WriteAllTextAsync(externalFile, "external-must-survive");
+        var cycleLink = Path.Combine(externalDir, "self_cycle");
+        var modJunction = Path.Combine(absModDir, "linked_external");
+
+        CreateDirectoryReparsePoint(cycleLink, externalDir);
+        CreateDirectoryReparsePoint(modJunction, externalDir);
+
+        try
+        {
+            var mod = new Mod
+            {
+                Local = new LocalModIdentity
+                {
+                    Guid = "com.test.junctionrestore",
+                    LocalName = "JunctionRestoreMod",
+                    LocalAuthor = "Author",
+                    LocalVersion = "1.0.0",
+                    IsServerMod = true,
+                    FilePath = absPkg,
+                },
+                Api = new ForgeApiMetadata { ApiModId = 909, ApiName = "JunctionRestoreMod" },
+            };
+
+            var collected = service.CollectModRelativePaths(mod, _sptDirectory);
+            Assert.Single(collected);
+            Assert.DoesNotContain(collected, p => p.Contains("precious.dll", StringComparison.OrdinalIgnoreCase));
+
+            var backupRes = await service.CreateBackupAsync(mod, _sptDirectory, collected);
+            Assert.True(backupRes.IsT0);
+
+            var addedFile = Path.Combine(absModDir, "added_in_v2.js");
+            await File.WriteAllTextAsync(addedFile, "v2");
+            await File.WriteAllTextAsync(absPkg, "{\"name\":\"JunctionRestoreMod\",\"version\":\"2.0.0\"}");
+
+            var restoreRes = await service.RestoreBackupAsync(backupRes.AsT0, _sptDirectory);
+            Assert.True(restoreRes.IsT0);
+
+            Assert.False(File.Exists(addedFile));
+            Assert.False(Directory.Exists(modJunction));
+            Assert.Contains("1.0.0", await File.ReadAllTextAsync(absPkg));
+            Assert.True(File.Exists(externalFile));
+            Assert.Equal("external-must-survive", await File.ReadAllTextAsync(externalFile));
+        }
+        finally
+        {
+            if (Directory.Exists(modJunction))
+            {
+                Directory.Delete(modJunction, recursive: false);
+            }
+
+            if (Directory.Exists(cycleLink))
+            {
+                Directory.Delete(cycleLink, recursive: false);
+            }
+        }
+    }
+
+    private static void CreateDirectoryReparsePoint(string linkPath, string targetPath)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var mklink = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c mklink /J \"{linkPath}\" \"{targetPath}\"",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                }
+            )!;
+            mklink.WaitForExit();
+            if (mklink.ExitCode != 0)
+            {
+                throw new IOException($"mklink /J failed with exit code {mklink.ExitCode}");
+            }
+
+            return;
+        }
+
+        Directory.CreateSymbolicLink(linkPath, targetPath);
     }
 }

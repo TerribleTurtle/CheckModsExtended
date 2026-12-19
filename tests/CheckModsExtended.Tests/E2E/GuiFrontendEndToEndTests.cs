@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -202,9 +203,9 @@ public sealed class GuiFrontendEndToEndTests
     private sealed class TrackedPage : IAsyncDisposable
     {
         public IPage Page { get; }
-        public List<string> ExternalRequests { get; } = [];
-        public List<string> PageErrors { get; } = [];
-        public List<string> ConsoleErrors { get; } = [];
+        public ConcurrentQueue<string> ExternalRequests { get; } = new();
+        public ConcurrentQueue<string> PageErrors { get; } = new();
+        public ConcurrentQueue<string> ConsoleErrors { get; } = new();
 
         public TrackedPage(IPage page, IReadOnlyList<string>? expectedHttpErrorPaths = null)
         {
@@ -217,10 +218,10 @@ public sealed class GuiFrontendEndToEndTests
                     && !reqUri.IsLoopback
                 )
                 {
-                    ExternalRequests.Add(req.Url);
+                    ExternalRequests.Enqueue(req.Url);
                 }
             };
-            page.PageError += (_, err) => PageErrors.Add(err);
+            page.PageError += (_, err) => PageErrors.Enqueue(err);
             page.Console += (_, msg) =>
             {
                 if (!string.Equals(msg.Type, "error", StringComparison.OrdinalIgnoreCase))
@@ -242,7 +243,7 @@ public sealed class GuiFrontendEndToEndTests
                     return;
                 }
 
-                ConsoleErrors.Add($"{msg.Text} ({msg.Location})");
+                ConsoleErrors.Enqueue($"{msg.Text} ({msg.Location})");
             };
         }
 
@@ -688,7 +689,13 @@ public sealed class GuiFrontendEndToEndTests
                 );
 
                 // Verify clicking Local Scan after a Forge scan reconciles disk mods WITHOUT wiping cached Forge status/version
-                await ClickToolsMenuItemAsync(page, "Local Scan");
+                await page.RunAndWaitForResponseAsync(
+                    () => ClickToolsMenuItemAsync(page, "Local Scan"),
+                    res => res.Url.Contains("/api/local", StringComparison.OrdinalIgnoreCase) && res.Status == 200
+                );
+                await page.WaitForFunctionAsync(
+                    "() => !document.querySelector('.header-controls .btn-primary')?.disabled"
+                );
                 await versionCell.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await patchBadge.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
@@ -2505,12 +2512,12 @@ public sealed class GuiFrontendEndToEndTests
                 );
                 var page = tracked.Page;
 
-                var systemOpenTargets = new List<string>();
+                var systemOpenTargets = new ConcurrentQueue<string>();
                 page.Request += (_, req) =>
                 {
                     if (req.Url.EndsWith("/api/system/open", StringComparison.OrdinalIgnoreCase))
                     {
-                        systemOpenTargets.Add(req.PostData ?? string.Empty);
+                        systemOpenTargets.Enqueue(req.PostData ?? string.Empty);
                     }
                 };
 
@@ -3512,12 +3519,12 @@ public sealed class GuiFrontendEndToEndTests
                 await using var tracked = await CreateTrackedPageAsync(browser, width: 1440, height: 900);
                 var page = tracked.Page;
 
-                var openedTargets = new List<string>();
+                var openedTargets = new ConcurrentQueue<string>();
                 page.Request += (_, req) =>
                 {
                     if (req.Url.EndsWith("/api/system/open", StringComparison.OrdinalIgnoreCase))
                     {
-                        openedTargets.Add(req.PostData ?? string.Empty);
+                        openedTargets.Enqueue(req.PostData ?? string.Empty);
                     }
                 };
 
@@ -3646,15 +3653,22 @@ public sealed class GuiFrontendEndToEndTests
                 var misplacedRows = page.Locator(".misplaced-table tbody tr");
                 Assert.Equal(2, await misplacedRows.CountAsync());
                 openedTargets.Clear();
-                await misplacedRows
-                    .Nth(0)
-                    .Locator("button", new LocatorLocatorOptions { HasText = "Open Folder" })
-                    .ClickAsync();
-                await misplacedRows
-                    .Nth(1)
-                    .Locator("button", new LocatorLocatorOptions { HasText = "Open Folder" })
-                    .ClickAsync();
-                await page.WaitForTimeoutAsync(250);
+                await page.RunAndWaitForResponseAsync(
+                    () =>
+                        misplacedRows
+                            .Nth(0)
+                            .Locator("button", new LocatorLocatorOptions { HasText = "Open Folder" })
+                            .ClickAsync(),
+                    res => res.Url.EndsWith("/api/system/open", StringComparison.OrdinalIgnoreCase)
+                );
+                await page.RunAndWaitForResponseAsync(
+                    () =>
+                        misplacedRows
+                            .Nth(1)
+                            .Locator("button", new LocatorLocatorOptions { HasText = "Open Folder" })
+                            .ClickAsync(),
+                    res => res.Url.EndsWith("/api/system/open", StringComparison.OrdinalIgnoreCase)
+                );
                 Assert.Contains(
                     openedTargets,
                     payload => payload.Contains("WrongServerMod") && !payload.Contains("package.json")
@@ -3699,15 +3713,22 @@ public sealed class GuiFrontendEndToEndTests
                 openedTargets.Clear();
                 await page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "ConfirmWithSlug" })
                     .ClickAsync();
-                await inspectorDock
-                    .Locator("button", new LocatorLocatorOptions { HasText = "View on Forge" })
-                    .ClickAsync();
+                await page.RunAndWaitForResponseAsync(
+                    () =>
+                        inspectorDock
+                            .Locator("button", new LocatorLocatorOptions { HasText = "View on Forge" })
+                            .ClickAsync(),
+                    res => res.Url.EndsWith("/api/system/open", StringComparison.OrdinalIgnoreCase)
+                );
                 await page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "ConfirmNoSlug" })
                     .ClickAsync();
-                await inspectorDock
-                    .Locator("button", new LocatorLocatorOptions { HasText = "View on Forge" })
-                    .ClickAsync();
-                await page.WaitForTimeoutAsync(250);
+                await page.RunAndWaitForResponseAsync(
+                    () =>
+                        inspectorDock
+                            .Locator("button", new LocatorLocatorOptions { HasText = "View on Forge" })
+                            .ClickAsync(),
+                    res => res.Url.EndsWith("/api/system/open", StringComparison.OrdinalIgnoreCase)
+                );
                 Assert.Contains(openedTargets, p => p.Contains("https://sp-mod.com/mod/605/cool%20mod%2Fv2"));
                 Assert.Contains(openedTargets, p => p.Contains("https://sp-mod.com/mod/606\"") && !p.Contains("/null"));
 
@@ -4003,7 +4024,13 @@ public sealed class GuiFrontendEndToEndTests
                     new PageLocatorOptions { HasText = "AcceptCandMod" }
                 );
                 await acceptRow.ClickAsync();
-                await inspectorDock.Locator("button.btn-confirm-accept").ClickAsync();
+                await page.RunAndWaitForResponseAsync(
+                    () => inspectorDock.Locator("button.btn-confirm-accept").ClickAsync(),
+                    res =>
+                        res.Url.EndsWith("/api/confirm", StringComparison.OrdinalIgnoreCase)
+                        && res.Request.Method == "POST"
+                        && res.Status == 200
+                );
                 var confirmedToast = page.Locator(
                     "#toast-container .toast",
                     new PageLocatorOptions { HasText = "Confirmed:" }
@@ -4022,7 +4049,13 @@ public sealed class GuiFrontendEndToEndTests
                 await inspectorUnlinkBtn.WaitForAsync(
                     new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
                 );
-                await inspectorUnlinkBtn.ClickAsync();
+                await page.RunAndWaitForResponseAsync(
+                    () => inspectorUnlinkBtn.ClickAsync(),
+                    res =>
+                        res.Url.EndsWith("/api/confirm/unlink", StringComparison.OrdinalIgnoreCase)
+                        && res.Request.Method == "POST"
+                        && res.Status == 200
+                );
                 var unlinkedToast = page.Locator(
                     "#toast-container .toast",
                     new PageLocatorOptions { HasText = "Unlinked:" }
@@ -4030,23 +4063,74 @@ public sealed class GuiFrontendEndToEndTests
                 await unlinkedToast.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 Assert.False(fakeConfirmedStore.Matches.ContainsKey("com.wave6.acceptmod"));
 
-                await unlinkedToast
-                    .Locator("button.toast-action-btn", new LocatorLocatorOptions { HasText = "Undo" })
-                    .ClickAsync();
-                await page.WaitForFunctionAsync(
-                    "() => document.querySelectorAll('#toast-container .toast').length >= 1"
-                );
-                await page.Locator("#toast-container .toast")
-                    .Filter(new LocatorFilterOptions { HasText = "Confirmed:" })
-                    .Last.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-                Assert.True(fakeConfirmedStore.Matches.ContainsKey("com.wave6.acceptmod"));
-
-                // Unlink via Tools -> Settings & Shortcuts -> Manually Linked Mods
+                // Verify Undo from inside open Settings modal re-links via POST /api/confirm WITHOUT closing Settings modal
                 await ClickToolsMenuItemAsync(page, "Settings & Shortcuts");
                 var settingsModal = page.Locator(".modal-overlay[aria-label='Application Settings']");
+                await settingsModal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                await page.RunAndWaitForResponseAsync(
+                    () =>
+                        unlinkedToast
+                            .Locator("button.toast-action-btn", new LocatorLocatorOptions { HasText = "Undo" })
+                            .ClickAsync(),
+                    res =>
+                        res.Url.EndsWith("/api/confirm", StringComparison.OrdinalIgnoreCase)
+                        && res.Request.Method == "POST"
+                        && res.Status == 200
+                );
                 await settingsModal
                     .Locator("text='com.wave6.acceptmod'")
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.True(await settingsModal.IsVisibleAsync());
+                Assert.True(fakeConfirmedStore.Matches.ContainsKey("com.wave6.acceptmod"));
+
+                // Verify isWorkspaceBusy mutex and stale backup fetch rejection in browser runtime
+                var raceGuardsVerified = await page.EvaluateAsync<bool>(
+                    """
+                    async () => {
+                        const { createModManager } = await import('./js/main.js');
+                        const { ApiService } = await import('./js/services/api.js');
+                        const mgr = createModManager();
+                        mgr.meta.sptPath = 'C:\\SPT_A';
+                        if (mgr.isWorkspaceBusy) return false;
+                        mgr.ui.isConfirming = true;
+                        if (!mgr.isWorkspaceBusy) return false;
+                        mgr.ui.isConfirming = false;
+                        mgr.ui.isUnlinking = true;
+                        if (!mgr.isWorkspaceBusy) return false;
+                        mgr.ui.isUnlinking = false;
+
+                        const origGetBackups = ApiService.getBackups;
+                        try {
+                            let resolveSlowInspector;
+                            let resolveSlowModal;
+                            const modA = { localName: 'ModA', filePath: 'user/mods/ModA/package.json' };
+                            mgr.selectedMod = modA;
+
+                            ApiService.getBackups = () => new Promise(r => { resolveSlowInspector = r; });
+                            const pInspector = mgr.loadInspectorBackups(modA);
+                            mgr.selectedMod = null;
+                            resolveSlowInspector({ backups: [{ modName: 'StaleModA', version: '1.0.0' }] });
+                            await pInspector;
+                            if (mgr.backups.inspectorItems.length !== 0) return false;
+
+                            ApiService.getBackups = () => new Promise(r => { resolveSlowModal = r; });
+                            const pModal = mgr.loadModalBackups(null);
+                            mgr.meta.sptPath = 'C:\\SPT_B';
+                            resolveSlowModal({ backups: [{ modName: 'StalePathMod', version: '1.0.0' }] });
+                            await pModal;
+                            if (mgr.backups.modalItems.length !== 0) return false;
+
+                            return true;
+                        } finally {
+                            ApiService.getBackups = origGetBackups;
+                        }
+                    }
+                    """
+                );
+                Assert.True(raceGuardsVerified);
+
+                // Unlink via open Settings -> Manually Linked Mods
                 await settingsModal.Locator("button", new LocatorLocatorOptions { HasText = "Unlink" }).ClickAsync();
                 await settingsModal
                     .Locator("text='No manually linked mods.'")

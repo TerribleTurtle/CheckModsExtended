@@ -2154,4 +2154,416 @@ public class WebEndpointsTests
             await app.DisposeAsync();
         }
     }
+
+    [Fact]
+    public async Task Cold_start_mutating_endpoints_hydrate_ignored_update_store_and_preserve_ignored_flags()
+    {
+        var sptRoot = Path.GetFullPath(
+            Path.Combine(Path.GetTempPath(), "cme_cold_hydrate_" + System.Guid.NewGuid().ToString("N"))
+        );
+        var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+        var pkgPath = Path.Combine(sptRoot, "user", "mods", "SiblingTarget", "package.json");
+        fakeFs.CreateDirectory(Path.GetDirectoryName(pkgPath)!);
+        fakeFs.Files[pkgPath] = [1, 2, 3];
+
+        ScanCacheRecord BuildStaleCacheRecord()
+        {
+            return new ScanCacheRecord(
+                System.DateTimeOffset.UtcNow,
+                sptRoot,
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 501,
+                            Name: "RemotelyIgnoredMod",
+                            LocalName: "RemotelyIgnoredMod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: "https://sp-mod.com/dl/501.zip",
+                            IsIgnored: false,
+                            IgnoreSource: null,
+                            LocalGuid: "com.test.remote501",
+                            FilePath: Path.Combine(sptRoot, "user", "mods", "RemotelyIgnoredMod", "package.json")
+                        ),
+                        new ModDto(
+                            Id: 502,
+                            Name: "SiblingTarget",
+                            LocalName: "SiblingTarget",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "1.1.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: "https://sp-mod.com/dl/502.zip",
+                            IsIgnored: false,
+                            IgnoreSource: null,
+                            LocalGuid: "com.test.sibling502",
+                            FilePath: pkgPath
+                        ),
+                        new ModDto(
+                            Id: null,
+                            Name: "PendingCand",
+                            LocalName: "PendingCand",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "Unknown",
+                            Status: "Unknown",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            NeedsConfirmation: true,
+                            ConfidenceScore: 80,
+                            CandidateApiModId: 503,
+                            CandidateApiName: "PendingCandForge",
+                            LocalGuid: "com.test.pending503",
+                            FilePath: Path.Combine(sptRoot, "user", "mods", "PendingCand", "package.json")
+                        ),
+                    ],
+                    null,
+                    "4.0.0",
+                    1
+                )
+            );
+        }
+
+        async Task AssertHydrated501AcrossColdActionAsync(
+            System.Func<HttpClient, Task> triggerColdMutationAsync,
+            bool savesCache = true
+        )
+        {
+            var cacheService = new FakeScanCacheService();
+            await cacheService.SaveCacheAsync(BuildStaleCacheRecord());
+
+            var ignoredStore = new FakeIgnoredUpdateStore();
+            await ignoredStore.SaveAsync([
+                new IgnoredUpdate(
+                    ApiModId: 501,
+                    LocalVersion: "1.0.0",
+                    IgnoredLatestVersion: "2.0.0",
+                    Source: IgnoreSource.Remote
+                ),
+            ]);
+
+            var pendingState = new PendingScanState();
+            var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = sptRoot };
+            var fakeSptInstall = new FakeSptInstallationService
+            {
+                ValidatedVersion = new SemanticVersioning.Version(4, 0, 0),
+            };
+            var fakeBackup = new ColdHydrationStubBackupService(sptRoot);
+
+            var app = WebManagerHost.BuildApp(
+                [sptRoot, "--port", "0", "--no-browser"],
+                services =>
+                {
+                    services.AddSingleton<CheckModsExtended.Utils.IFileSystem>(fakeFs);
+                    services.AddSingleton<IScanCacheService>(cacheService);
+                    services.AddSingleton<IIgnoredUpdateStore>(ignoredStore);
+                    services.AddSingleton<IIgnoreService>(new IgnoreService(ignoredStore, cacheService));
+                    services.AddSingleton<IPendingScanState>(pendingState);
+                    services.AddSingleton<IInitializationService>(fakeInit);
+                    services.AddSingleton<ISptInstallationService>(fakeSptInstall);
+                    services.AddSingleton<IConfirmedMatchStore>(new FakeConfirmedMatchStore());
+                    services.AddSingleton<IModEnrichmentService>(new FakeModEnrichmentService());
+                    services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                    services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
+                    services.AddSingleton<IModBackupService>(fakeBackup);
+                }
+            );
+
+            await app.StartAsync();
+            try
+            {
+                var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+                var address = server
+                    .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                    .Addresses.First();
+                using var client = new HttpClient { BaseAddress = new System.Uri(address) };
+
+                await triggerColdMutationAsync(client);
+
+                var mod501 = pendingState.Mods.Single(m => m.Api.ApiModId == 501);
+                Assert.True(mod501.Update.UpdateSuppressed);
+                Assert.Equal(IgnoreSource.Remote, mod501.Update.UpdateSuppressedSource);
+
+                if (savesCache)
+                {
+                    var persistedCache = await cacheService.LoadCacheForPathAsync(sptRoot);
+                    var cached501 = persistedCache!.Response.Mods.Single(m => m.Id == 501);
+                    Assert.True(cached501.IsIgnored);
+                    Assert.Equal("Remote", cached501.IgnoreSource);
+                }
+            }
+            finally
+            {
+                await app.StopAsync();
+                await app.DisposeAsync();
+            }
+        }
+
+        // 1. Cold POST /api/ignore on sibling 502 hydrates 501's Remote ignore into pendingState & persisted cache
+        await AssertHydrated501AcrossColdActionAsync(async client =>
+        {
+            var resp = await client.PostAsJsonAsync("/api/ignore", new IgnoreRequest(502, "1.0.0", "1.1.0"));
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        });
+
+        // 2. Cold POST /api/confirm (reject 503) hydrates 501's Remote ignore
+        await AssertHydrated501AcrossColdActionAsync(async client =>
+        {
+            var resp = await client.PostAsJsonAsync(
+                "/api/confirm",
+                new ConfirmMatchRequest("com.test.pending503", Accept: false)
+            );
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        });
+
+        // 3. Cold POST /api/confirm/unlink hydrates 501's Remote ignore
+        await AssertHydrated501AcrossColdActionAsync(async client =>
+        {
+            var resp = await client.PostAsJsonAsync(
+                "/api/confirm/unlink",
+                new UnlinkMatchRequest("com.test.sibling502")
+            );
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        });
+
+        // 4. Cold POST /api/backups/create hydrates 501's Remote ignore
+        await AssertHydrated501AcrossColdActionAsync(
+            async client =>
+            {
+                var resp = await client.PostAsJsonAsync(
+                    "/api/backups/create",
+                    new CreateBackupRequest(ModIds: [502]),
+                    CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.CreateBackupRequest
+                );
+                Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            },
+            savesCache: false
+        );
+
+        // 5. Cold POST /api/backups/restore hydrates 501's Remote ignore
+        await AssertHydrated501AcrossColdActionAsync(async client =>
+        {
+            var resp = await client.PostAsJsonAsync(
+                "/api/backups/restore",
+                new RestoreBackupRequest(ModIdOrName: "SiblingTarget"),
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        });
+    }
+
+    [Fact]
+    public async Task Post_ignore_scopes_to_matching_update_available_versions_and_preserves_remote_source()
+    {
+        var sptRoot = Path.GetFullPath(
+            Path.Combine(Path.GetTempPath(), "cme_ignore_scope_" + System.Guid.NewGuid().ToString("N"))
+        );
+        var cacheService = new FakeScanCacheService();
+        var ignoredStore = new FakeIgnoredUpdateStore();
+        await ignoredStore.SaveAsync([
+            new IgnoredUpdate(
+                ApiModId: 701,
+                LocalVersion: "1.0.0",
+                IgnoredLatestVersion: "1.1.0",
+                Source: IgnoreSource.Remote
+            ),
+        ]);
+
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState(
+            [
+                new Mod
+                {
+                    Local = new LocalModIdentity
+                    {
+                        Guid = "com.test.dupA",
+                        LocalName = "DupModA",
+                        LocalAuthor = "Author",
+                        LocalVersion = "1.0.0.0",
+                        IsServerMod = true,
+                        FilePath = "user/mods/DupModA/package.json",
+                    },
+                    Api = new ForgeApiMetadata { ApiModId = 700, ApiName = "DupMod" },
+                    Update = new ModUpdateState
+                    {
+                        UpdateStatus = UpdateStatus.UpdateAvailable,
+                        LatestVersion = "2.0.0",
+                    },
+                    Status = ModStatus.Verified,
+                },
+                new Mod
+                {
+                    Local = new LocalModIdentity
+                    {
+                        Guid = "com.test.dupB_uptodate",
+                        LocalName = "DupModB",
+                        LocalAuthor = "Author",
+                        LocalVersion = "2.0.0",
+                        IsServerMod = false,
+                        FilePath = "BepInEx/plugins/DupModB.dll",
+                    },
+                    Api = new ForgeApiMetadata { ApiModId = 700, ApiName = "DupMod" },
+                    Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, LatestVersion = "2.0.0" },
+                    Status = ModStatus.Verified,
+                },
+                new Mod
+                {
+                    Local = new LocalModIdentity
+                    {
+                        Guid = "com.test.dupC_otherver",
+                        LocalName = "DupModC",
+                        LocalAuthor = "Author",
+                        LocalVersion = "0.8.0",
+                        IsServerMod = false,
+                        FilePath = "BepInEx/plugins/DupModC.dll",
+                    },
+                    Api = new ForgeApiMetadata { ApiModId = 700, ApiName = "DupMod" },
+                    Update = new ModUpdateState
+                    {
+                        UpdateStatus = UpdateStatus.UpdateAvailable,
+                        LatestVersion = "2.0.0",
+                    },
+                    Status = ModStatus.Verified,
+                },
+                new Mod
+                {
+                    Local = new LocalModIdentity
+                    {
+                        Guid = "com.test.remote701",
+                        LocalName = "RemoteMod",
+                        LocalAuthor = "Author",
+                        LocalVersion = "1.0.0",
+                        IsServerMod = true,
+                        FilePath = "user/mods/RemoteMod/package.json",
+                    },
+                    Api = new ForgeApiMetadata { ApiModId = 701, ApiName = "RemoteMod" },
+                    Update = new ModUpdateState
+                    {
+                        UpdateStatus = UpdateStatus.UpdateAvailable,
+                        LatestVersion = "1.1.0",
+                        UpdateSuppressed = true,
+                        UpdateSuppressedSource = IgnoreSource.Remote,
+                    },
+                    Status = ModStatus.Verified,
+                },
+            ],
+            [],
+            new SemanticVersioning.Version(4, 0, 0)
+        );
+
+        var app = WebManagerHost.BuildApp(
+            [sptRoot, "--port", "0", "--no-browser"],
+            services =>
+            {
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IIgnoredUpdateStore>(ignoredStore);
+                services.AddSingleton<IIgnoreService>(new IgnoreService(ignoredStore, cacheService));
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IInitializationService>(
+                    new FakeInitializationService { ValidatedSptPathToReturn = sptRoot }
+                );
+            }
+        );
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var address = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses.First();
+            using var client = new HttpClient { BaseAddress = new System.Uri(address) };
+
+            // Whitespace versions are rejected with 400 BadRequest
+            var badResp = await client.PostAsJsonAsync("/api/ignore", new IgnoreRequest(700, "   ", "2.0.0"));
+            Assert.Equal(HttpStatusCode.BadRequest, badResp.StatusCode);
+
+            // SemVer-equivalent (1.0.0 vs 1.0.0.0) UpdateAvailable mod is ignored; UpToDate and 0.8.0 siblings are untouched
+            var okResp = await client.PostAsJsonAsync("/api/ignore", new IgnoreRequest(700, "1.0.0", "2.0.0"));
+            Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+
+            var dupA = pendingState.Mods.Single(m => m.Local.Guid == "com.test.dupA");
+            var dupB = pendingState.Mods.Single(m => m.Local.Guid == "com.test.dupB_uptodate");
+            var dupC = pendingState.Mods.Single(m => m.Local.Guid == "com.test.dupC_otherver");
+            Assert.True(dupA.Update.UpdateSuppressed);
+            Assert.Equal(IgnoreSource.User, dupA.Update.UpdateSuppressedSource);
+            Assert.False(dupB.Update.UpdateSuppressed);
+            Assert.Null(dupB.Update.UpdateSuppressedSource);
+            Assert.False(dupC.Update.UpdateSuppressed);
+            Assert.Null(dupC.Update.UpdateSuppressedSource);
+
+            // Re-ignoring an already Remote-ignored triple preserves IgnoreSource.Remote
+            var remoteResp = await client.PostAsJsonAsync("/api/ignore", new IgnoreRequest(701, "1.0.0", "1.1.0"));
+            Assert.Equal(HttpStatusCode.OK, remoteResp.StatusCode);
+            var remoteMod = pendingState.Mods.Single(m => m.Local.Guid == "com.test.remote701");
+            Assert.True(remoteMod.Update.UpdateSuppressed);
+            Assert.Equal(IgnoreSource.Remote, remoteMod.Update.UpdateSuppressedSource);
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    private sealed class ColdHydrationStubBackupService(string sptRoot) : IModBackupService
+    {
+        private readonly ModBackupEntry _entry = new(
+            BackupZipPath: Path.Combine(sptRoot, "backups", "SiblingTarget-1.0.0.zip"),
+            ApiModId: 502,
+            ModName: "SiblingTarget",
+            Version: "1.0.0",
+            CreatedAtUtc: System.DateTimeOffset.UtcNow,
+            BackedUpRelativePaths: ["user/mods/SiblingTarget/package.json"],
+            SptPath: sptRoot
+        );
+
+        public Task<OneOf.OneOf<ModBackupEntry, BackupRestoreError>> CreateBackupAsync(
+            Mod mod,
+            string sptPath,
+            IReadOnlyList<string> relativePathsToBackup,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<OneOf.OneOf<ModBackupEntry, BackupRestoreError>>(_entry);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<IReadOnlyList<ModBackupEntry>>([_entry]);
+        }
+
+        public Task<IReadOnlyList<ModBackupEntry>> GetBackupsAsync(
+            string? modIdOrName,
+            string? sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<IReadOnlyList<ModBackupEntry>>([_entry]);
+        }
+
+        public Task<OneOf.OneOf<OneOf.Types.Success, BackupRestoreError>> RestoreBackupAsync(
+            ModBackupEntry backup,
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult<OneOf.OneOf<OneOf.Types.Success, BackupRestoreError>>(new OneOf.Types.Success());
+        }
+
+        public IReadOnlyList<string> CollectModRelativePaths(Mod mod, string sptPath)
+        {
+            return ["user/mods/SiblingTarget/package.json"];
+        }
+    }
 }

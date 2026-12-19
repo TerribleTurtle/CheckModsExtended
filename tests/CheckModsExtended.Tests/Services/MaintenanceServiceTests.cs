@@ -218,4 +218,97 @@ public sealed class MaintenanceServiceTests : IDisposable
         Assert.True(fakeFs.FileExists(clientPluginDll));
         Assert.True(fakeFs.DirectoryExists(appData));
     }
+
+    [Fact]
+    public async Task CleanAppDataAsync_unlinks_directory_symlinks_and_junctions_without_deleting_external_target_files()
+    {
+        var externalRoot = Path.Combine(Path.GetTempPath(), "MaintenanceExternal_" + Guid.NewGuid().ToString("N"));
+        var externalStagingTarget = Path.Combine(externalRoot, "ExternalStagingTarget");
+        var externalLogsTarget = Path.Combine(externalRoot, "ExternalLogsTarget");
+        Directory.CreateDirectory(externalStagingTarget);
+        Directory.CreateDirectory(externalLogsTarget);
+
+        var stagingCanary = Path.Combine(externalStagingTarget, "do_not_delete.txt");
+        var logsCanary = Path.Combine(externalLogsTarget, "keep_external_log.txt");
+        await File.WriteAllTextAsync(stagingCanary, "external-staging-data");
+        await File.WriteAllTextAsync(logsCanary, "external-logs-data");
+
+        var stagingDir = Path.Combine(_appDataDir, "staging");
+        Directory.CreateDirectory(stagingDir);
+        var realStagedFile = Path.Combine(stagingDir, "temp.zip");
+        await File.WriteAllTextAsync(realStagedFile, "staged");
+
+        var nestedLink = Path.Combine(stagingDir, "escaped_junction");
+        var rootOwnedLink = Path.Combine(_appDataDir, "logs");
+
+        try
+        {
+            CreateDirectoryReparsePoint(nestedLink, externalStagingTarget);
+            CreateDirectoryReparsePoint(rootOwnedLink, externalLogsTarget);
+
+            var service = new MaintenanceService(
+                Options.Create(new AppPaths { AppDataDirectory = _appDataDir }),
+                new FileSystem()
+            );
+
+            var result = await service.CleanAppDataAsync();
+
+            Assert.True(result);
+            Assert.False(Directory.Exists(nestedLink));
+            Assert.False(Directory.Exists(stagingDir));
+            Assert.False(Directory.Exists(rootOwnedLink));
+            Assert.True(File.Exists(stagingCanary));
+            Assert.Equal("external-staging-data", await File.ReadAllTextAsync(stagingCanary));
+            Assert.True(File.Exists(logsCanary));
+            Assert.Equal("external-logs-data", await File.ReadAllTextAsync(logsCanary));
+        }
+        finally
+        {
+            if (Directory.Exists(nestedLink))
+            {
+                Directory.Delete(nestedLink, recursive: false);
+            }
+
+            if (Directory.Exists(rootOwnedLink))
+            {
+                Directory.Delete(rootOwnedLink, recursive: false);
+            }
+
+            if (Directory.Exists(externalRoot))
+            {
+                try
+                {
+                    Directory.Delete(externalRoot, recursive: true);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    private static void CreateDirectoryReparsePoint(string linkPath, string targetPath)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var mklink = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c mklink /J \"{linkPath}\" \"{targetPath}\"",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                }
+            )!;
+            mklink.WaitForExit();
+            if (mklink.ExitCode != 0)
+            {
+                throw new IOException($"mklink /J failed with exit code {mklink.ExitCode}");
+            }
+
+            return;
+        }
+
+        Directory.CreateSymbolicLink(linkPath, targetPath);
+    }
 }

@@ -34,4 +34,27 @@ public interface IScanCacheService
     {
         return LoadCacheAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// Applies a transformation to all persisted scan cache records (both the primary cache and any per-installation caches),
+    /// persisting changed records without altering which installation is stored as the primary cache.
+    /// </summary>
+    /// <param name="transform">A callback returning an updated <see cref="ScanCacheRecord"/>, or <see langword="null"/> if unchanged.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>A task representing the asynchronous update operation.</returns>
+    async Task UpdateAllCachesAsync(
+        System.Func<ScanCacheRecord, ScanCacheRecord?> transform,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var primary = await LoadCacheAsync(cancellationToken);
+        if (primary is not null)
+        {
+            var updated = transform(primary);
+            if (updated is not null)
+            {
+                await SaveCacheAsync(updated, cancellationToken);
+            }
+        }
+    }
 }

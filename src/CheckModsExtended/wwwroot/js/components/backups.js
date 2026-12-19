@@ -7,6 +7,7 @@ import { ApiService } from '../services/api.js';
 import { compareSemVer } from '../utils.js';
 
 let inspectorLoadSeq = 0;
+let modalLoadSeq = 0;
 
 export const backupsMethods = {
     /**
@@ -112,6 +113,8 @@ export const backupsMethods = {
      * @returns {Promise<import('../types.js').ModBackupEntry[]>}
      */
     async loadModalBackups(mod = null) {
+        const seq = ++modalLoadSeq;
+        const capturedPath = this.meta?.sptPath;
         this.backups.modalLoading = true;
         this.backups.loading = true;
         try {
@@ -119,33 +122,46 @@ export const backupsMethods = {
                 ? (mod.localName || mod.name || (mod.id > 0 ? String(mod.id) : null))
                 : mod;
             const res = await ApiService.getBackups(modFilter);
+            if (seq !== modalLoadSeq || capturedPath !== this.meta?.sptPath) {
+                return this.backups.modalItems;
+            }
             this.backups.modalItems = res.backups || res.Backups || [];
             return this.backups.modalItems;
         } catch (err) {
-            this.showToast(`Failed to load backups: ${err.message}`, 'error');
-            this.backups.modalItems = [];
+            if (seq === modalLoadSeq && capturedPath === this.meta?.sptPath) {
+                this.showToast(`Failed to load backups: ${err.message}`, 'error');
+                this.backups.modalItems = [];
+            }
             return [];
         } finally {
-            this.backups.modalLoading = false;
-            this.backups.loading = Boolean(this.backups.modalLoading || this.backups.inspectorLoading);
+            if (seq === modalLoadSeq) {
+                this.backups.modalLoading = false;
+                this.backups.loading = Boolean(this.backups.modalLoading || this.backups.inspectorLoading);
+            }
         }
     },
 
     /**
      * Fetches mod backup archives for the inspected mod into `backups.inspectorItems`.
-     * Guards against out-of-order responses when rapidly switching inspected rows.
+     * Guards against out-of-order responses when rapidly switching inspected rows or SPT paths.
      * @param {import('../types.js').ModDto|null} [mod=null] - Target mod, defaulting to `selectedMod`.
      * @returns {Promise<import('../types.js').ModBackupEntry[]>}
      */
     async loadInspectorBackups(mod = null) {
         const target = mod || this.selectedMod;
         if (!target) {
+            ++inspectorLoadSeq;
+            this.backups.inspectorLoading = false;
+            this.backups.loading = Boolean(this.backups.modalLoading || this.backups.inspectorLoading);
             this.backups.inspectorItems = [];
             return [];
         }
 
         const seq = ++inspectorLoadSeq;
-        const targetKey = typeof this.getModKey === 'function' ? this.getModKey(target) : null;
+        const capturedPath = this.meta?.sptPath;
+        const targetKey = typeof target === 'object' && typeof this.getModKey === 'function'
+            ? this.getModKey(target)
+            : null;
         this.backups.inspectorLoading = true;
         this.backups.loading = true;
         try {
@@ -156,13 +172,18 @@ export const backupsMethods = {
             const activeKey = this.selectedMod && typeof this.getModKey === 'function'
                 ? this.getModKey(this.selectedMod)
                 : null;
-            if (seq !== inspectorLoadSeq || (targetKey && activeKey && activeKey !== targetKey)) {
+            if (
+                seq !== inspectorLoadSeq ||
+                !this.selectedMod ||
+                (targetKey !== null && activeKey !== targetKey) ||
+                capturedPath !== this.meta?.sptPath
+            ) {
                 return this.backups.inspectorItems;
             }
             this.backups.inspectorItems = res.backups || res.Backups || [];
             return this.backups.inspectorItems;
         } catch (err) {
-            if (seq === inspectorLoadSeq) {
+            if (seq === inspectorLoadSeq && capturedPath === this.meta?.sptPath) {
                 this.showToast(`Failed to load backups: ${err.message}`, 'error');
                 this.backups.inspectorItems = [];
             }

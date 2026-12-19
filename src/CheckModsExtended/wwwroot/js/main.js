@@ -270,7 +270,9 @@ export function createModManager() {
                 this.backups.restoring ||
                 this.backups.creating ||
                 this.ui.switchingPath ||
-                this.ui.cleaning
+                this.ui.cleaning ||
+                this.ui.isConfirming ||
+                this.ui.isUnlinking
             );
         },
 

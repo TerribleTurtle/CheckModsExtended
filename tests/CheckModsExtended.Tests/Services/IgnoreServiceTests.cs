@@ -225,4 +225,78 @@ public class IgnoreServiceTests
         Assert.False(afterRemove!.Response.Mods[0].IsIgnored);
         Assert.Null(afterRemove.Response.Mods[0].IgnoreSource);
     }
+
+    [Fact]
+    public async Task Add_and_remove_ignore_sync_both_primary_and_per_path_scan_caches_without_overwriting_active_primary_path()
+    {
+        var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+        var appDataDir = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            "IgnorePerPathSync_" + Guid.NewGuid().ToString("N")
+        );
+        using var scanCacheService = new ScanCacheService(
+            fakeFs,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ScanCacheService>.Instance,
+            Microsoft.Extensions.Options.Options.Create(
+                new CheckModsExtended.Configuration.AppPaths { AppDataDirectory = appDataDir }
+            )
+        );
+
+        var pathA = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Games", "SPT_40");
+        var pathB = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Games", "SPT_41");
+
+        var modDto = new ModDto(
+            Id: 200,
+            Name: "Shared Mod",
+            LocalName: "sharedmod",
+            Author: "Author",
+            LocalVersion: "1.0.0",
+            LatestVersion: "2.0.0",
+            Status: "UpdateAvailable",
+            IsServerMod: true,
+            ModUrl: null,
+            DownloadUrl: null,
+            IsIgnored: false,
+            IgnoreSource: null
+        );
+
+        await scanCacheService.SaveCacheAsync(
+            new ScanCacheRecord(DateTimeOffset.UtcNow, pathA, new ScanResponse([modDto], null, "4.0.13"))
+        );
+        await scanCacheService.SaveCacheAsync(
+            new ScanCacheRecord(DateTimeOffset.UtcNow, pathB, new ScanResponse([modDto], null, "4.1.6"))
+        );
+
+        var store = new FakeIgnoredUpdateStore();
+        var service = new IgnoreService(store, scanCacheService);
+
+        Assert.True(await service.AddIgnoreAsync(200, "1.0.0", "2.0.0"));
+
+        var primaryAfterAdd = await scanCacheService.LoadCacheAsync();
+        var pathAAfterAdd = await scanCacheService.LoadCacheForPathAsync(pathA);
+        var pathBAfterAdd = await scanCacheService.LoadCacheForPathAsync(pathB);
+
+        Assert.NotNull(primaryAfterAdd);
+        Assert.Equal(pathB, primaryAfterAdd!.SptPath);
+        Assert.True(primaryAfterAdd.Response.Mods[0].IsIgnored);
+        Assert.Equal("User", primaryAfterAdd.Response.Mods[0].IgnoreSource);
+
+        Assert.NotNull(pathAAfterAdd);
+        Assert.Equal(pathA, pathAAfterAdd!.SptPath);
+        Assert.True(pathAAfterAdd.Response.Mods[0].IsIgnored);
+        Assert.Equal("User", pathAAfterAdd.Response.Mods[0].IgnoreSource);
+
+        Assert.NotNull(pathBAfterAdd);
+        Assert.True(pathBAfterAdd!.Response.Mods[0].IsIgnored);
+
+        Assert.Equal(1, await service.RemoveIgnoreAsync(200));
+
+        var pathAAfterRemove = await scanCacheService.LoadCacheForPathAsync(pathA);
+        var pathBAfterRemove = await scanCacheService.LoadCacheForPathAsync(pathB);
+
+        Assert.False(pathAAfterRemove!.Response.Mods[0].IsIgnored);
+        Assert.Null(pathAAfterRemove.Response.Mods[0].IgnoreSource);
+        Assert.False(pathBAfterRemove!.Response.Mods[0].IsIgnored);
+        Assert.Null(pathBAfterRemove.Response.Mods[0].IgnoreSource);
+    }
 }
