@@ -50,4 +50,25 @@ public class CacheResultsStepTests
         // Assert
         Assert.Null(cacheService.SavedRecord);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_when_component_filter_is_not_all_skips_overwriting_full_cache()
+    {
+        var cacheService = new FakeScanCacheService();
+        var step = new CacheResultsStep(
+            cacheService,
+            new CheckModsExtended.Configuration.RuntimeConfig { ComponentFilter = "server" }
+        );
+
+        var context = new UpdateWorkflowContext
+        {
+            Args = [],
+            Mods = new List<Mod>(),
+            SptPath = "C:\\SPT",
+        };
+
+        await step.ExecuteAsync(context, CancellationToken.None);
+
+        Assert.Null(cacheService.SavedRecord);
+    }
 }

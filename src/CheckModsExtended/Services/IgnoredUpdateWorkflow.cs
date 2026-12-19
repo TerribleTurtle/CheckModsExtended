@@ -33,7 +33,11 @@ public sealed class IgnoredUpdateWorkflow(
 
             // One row per Forge mod id (paired server/client mods share an id and a single table row).
             var candidates = currentMods
-                .Where(m => m.Update.UpdateStatus == UpdateStatus.UpdateAvailable && m.Api.ApiModId != null)
+                .Where(m =>
+                    m.Update.UpdateStatus == UpdateStatus.UpdateAvailable
+                    && m.Api.ApiModId != null
+                    && !string.IsNullOrWhiteSpace(m.Update.LatestVersion)
+                )
                 .GroupBy(m => m.Api.ApiModId!.Value)
                 .Select(g => g.First())
                 .ToList();
@@ -172,8 +176,8 @@ public sealed class IgnoredUpdateWorkflow(
         var selected = reporter.SelectUpdatesToIgnore(candidates, preIgnoredIds);
         var chosen = selected.Select(m => ToIgnoredUpdate(m, existing)).ToList();
 
-        var evaluatedIds = mods.Where(m => m.IsMatched).Select(m => m.Api.ApiModId!.Value).ToHashSet();
-        var newSet = BuildNewSet(existing, evaluatedIds, chosen);
+        var evaluatedCandidates = candidates.Select(m => ToIgnoredUpdate(m, existing)).ToList();
+        var newSet = BuildNewSet(existing, evaluatedCandidates, chosen);
         await store.SaveAsync(newSet, cancellationToken);
 
         await OfferReportAsync(chosen, cancellationToken);
@@ -251,8 +255,23 @@ public sealed class IgnoredUpdateWorkflow(
     }
 
     /// <summary>
-    /// Builds the new ignore set. Keep existing entries for mods that weren't evaluated this run, then add this run's
-    /// selected entries.
+    /// Builds the new ignore set. Preserves existing entries whose triple was not presented in
+    /// <paramref name="evaluatedCandidates"/>, removes unchecked candidate triples (including unchecked remote
+    /// candidates), and adds this run's selected entries while preserving remote source metadata.
+    /// </summary>
+    internal static List<IgnoredUpdate> BuildNewSet(
+        IReadOnlyList<IgnoredUpdate> existing,
+        IReadOnlyList<IgnoredUpdate> evaluatedCandidates,
+        IReadOnlyList<IgnoredUpdate> selected
+    )
+    {
+        var result = existing.Where(e => !evaluatedCandidates.Any(c => MatchesTriple(e, c))).ToList();
+        return AppendSelectedEntries(result, existing, selected);
+    }
+
+    /// <summary>
+    /// Builds the new ignore set. Keep existing entries for mods that weren't evaluated this run and preserve
+    /// <see cref="IgnoreSource.Remote"/> entries, then add this run's selected entries.
     /// </summary>
     internal static List<IgnoredUpdate> BuildNewSet(
         IReadOnlyList<IgnoredUpdate> existing,
@@ -260,7 +279,18 @@ public sealed class IgnoredUpdateWorkflow(
         IReadOnlyList<IgnoredUpdate> selected
     )
     {
-        var result = existing.Where(e => !evaluatedApiModIds.Contains(e.ApiModId)).ToList();
+        var result = existing
+            .Where(e => e.Source == IgnoreSource.Remote || !evaluatedApiModIds.Contains(e.ApiModId))
+            .ToList();
+        return AppendSelectedEntries(result, existing, selected);
+    }
+
+    private static List<IgnoredUpdate> AppendSelectedEntries(
+        List<IgnoredUpdate> result,
+        IReadOnlyList<IgnoredUpdate> existing,
+        IReadOnlyList<IgnoredUpdate> selected
+    )
+    {
         var keys = result.Select(e => e.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var entry in selected)
@@ -279,13 +309,20 @@ public sealed class IgnoredUpdateWorkflow(
                 }
                 : entry;
 
-            if (keys.Add(resolved.Key))
+            if (keys.Add(resolved.Key) && !result.Any(r => MatchesTriple(r, resolved)))
             {
                 result.Add(resolved);
             }
         }
 
         return result;
+    }
+
+    private static bool MatchesTriple(IgnoredUpdate left, IgnoredUpdate right)
+    {
+        return left.ApiModId == right.ApiModId
+            && SemVer.AreVersionsEquivalent(left.LocalVersion, right.LocalVersion)
+            && SemVer.AreVersionsEquivalent(left.IgnoredLatestVersion, right.IgnoredLatestVersion);
     }
 
     private static IgnoredUpdate? FindExistingMatch(
@@ -315,7 +352,7 @@ public sealed class IgnoredUpdateWorkflow(
     {
         var apiModId = mod.Api.ApiModId!.Value;
         var localVersion = mod.Local.LocalVersion;
-        var latestVersion = mod.Update.LatestVersion!;
+        var latestVersion = mod.Update.LatestVersion ?? string.Empty;
         var existingMatch = FindExistingMatch(existing, apiModId, localVersion, latestVersion);
 
         return new IgnoredUpdate(

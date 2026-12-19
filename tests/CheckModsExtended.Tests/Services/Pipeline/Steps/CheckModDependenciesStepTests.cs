@@ -44,5 +44,6 @@ public class CheckModDependenciesStepTests
         await step.ExecuteAsync(context, CancellationToken.None);
 
         Assert.Equal(mod.Local.Guid, context.Mods.First().Local.Guid);
+        Assert.NotNull(context.DependencyAnalysis);
     }
 }

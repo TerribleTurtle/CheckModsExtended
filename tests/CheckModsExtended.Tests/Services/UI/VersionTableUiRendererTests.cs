@@ -287,4 +287,42 @@ public sealed class VersionTableUiRendererTests : IDisposable
         Assert.Contains("Download archive", output);
         Assert.DoesNotContain("https://example.com/test-mod-2.0.0.zip", output);
     }
+
+    [Fact]
+    public void Version_table_handles_null_latest_version_and_null_dto_strings_without_throwing()
+    {
+        var console = new TestConsole();
+        AnsiConsole.Console = console;
+        var renderer = new VersionTableUiRenderer(new FakeTextRenderer());
+
+        var nullUpdateMod = ModFixture
+            .CreateClientMod("null.update", "NullUpdateMod")
+            .WithApiMatch(
+                new ModSearchResult(10, null, "NullUpdateMod", "null-update", null, null, 0, null, null, null, null)
+            )
+            .WithSafeToUpdate(new SafeToUpdateMod(null, null, null));
+
+        var nullBlockedMod = ModFixture
+            .CreateClientMod("null.blocked", "NullBlockedMod")
+            .WithApiMatch(
+                new ModSearchResult(11, null, "NullBlockedMod", "null-blocked", null, null, 0, null, null, null, null)
+            )
+            .WithBlocked(
+                new BlockedUpdateMod(
+                    null,
+                    null,
+                    "dependency_constraint_violation",
+                    [new BlockingModInfo(99, "blocker.guid", null!, "1.0.0", null!, null)]
+                )
+            );
+
+        Assert.False(nullUpdateMod.HasUpdateCandidate());
+        Assert.False(nullUpdateMod.IsEligibleForInstall());
+
+        renderer.VersionTable([nullUpdateMod, nullBlockedMod]);
+
+        Assert.Contains("NullUpdateMod", console.Output);
+        Assert.Contains("NullBlockedMod", console.Output);
+        Assert.Contains("Unknown", console.Output);
+    }
 }

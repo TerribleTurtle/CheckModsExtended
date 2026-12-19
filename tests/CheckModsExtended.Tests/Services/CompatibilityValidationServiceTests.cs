@@ -402,4 +402,59 @@ public sealed class CompatibilityValidationServiceTests
 
         Assert.True(unblockedIncompatible.IsEligibleForInstall());
     }
+
+    [Fact]
+    public void Checkmodversioncompatibility_flags_suppressed_mod_when_installed_version_is_incompatible()
+    {
+        var sptVersion = new Version("4.0.0");
+        var mod = ModFixture.CreateServerMod("test.suppressed", "SuppressedMod");
+        var apiResult = new ModSearchResult(
+            1,
+            null,
+            "SuppressedMod",
+            "suppressed-mod",
+            null,
+            null,
+            0,
+            null,
+            "https://sp-mod.com/mod/1/suppressed-mod",
+            new ModAuthor(1, "Author", null),
+            [
+                new ModVersion(1, null, "1.0.0", null, "https://download/1.0.0", "~3.9.0", null, 0, null, null, null),
+                new ModVersion(2, null, "2.0.0", null, "https://download/2.0.0", "~4.0.0", null, 0, null, null, null),
+            ]
+        );
+        mod = mod.WithApiMatch(apiResult).WithUpdateSuppressed(true, IgnoreSource.User);
+
+        var validated = _sut.CheckModVersionCompatibility([mod], sptVersion).UpdatedMods[0];
+
+        Assert.True(validated.Update.IsLocalSptIncompatible);
+        Assert.Equal(UpdateStatus.Incompatible, validated.Update.UpdateStatus);
+        Assert.Equal("2.0.0", validated.Update.CompatibleVersionString);
+    }
+
+    [Fact]
+    public void Di_registers_compatibility_step_before_apply_ignored_updates_step()
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+        CheckModsExtended.Extensions.ServiceCollectionExtensions.AddCheckModsExtendedServices(
+            services,
+            config,
+            new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = true }
+        );
+        var stepTypes = services
+            .Where(d => d.ServiceType == typeof(CheckModsExtended.Services.Pipeline.IWorkflowStep))
+            .Select(d => d.ImplementationType)
+            .ToList();
+
+        var compatIdx = stepTypes.IndexOf(
+            typeof(CheckModsExtended.Services.Pipeline.Steps.CheckModVersionCompatibilityStep)
+        );
+        var ignoreIdx = stepTypes.IndexOf(typeof(CheckModsExtended.Services.Pipeline.Steps.ApplyIgnoredUpdatesStep));
+
+        Assert.True(compatIdx >= 0);
+        Assert.True(ignoreIdx >= 0);
+        Assert.True(compatIdx < ignoreIdx);
+    }
 }

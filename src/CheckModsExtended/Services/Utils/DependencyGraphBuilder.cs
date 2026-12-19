@@ -82,7 +82,7 @@ public static class DependencyGraphBuilder
             conflicts.Add(
                 new DependencyConflict
                 {
-                    ModName = dependency.Name,
+                    ModName = dependency.Name ?? "Unknown",
                     ModGuid = dependency.Guid ?? string.Empty,
                     Description = "Version constraint conflict detected",
                     DependencyInfo = dependency,
@@ -129,7 +129,7 @@ public static class DependencyGraphBuilder
 
             missingDeps[depKey] = new MissingDependency
             {
-                Name = dependency.Name,
+                Name = dependency.Name ?? "Unknown",
                 Guid = dependency.Guid ?? string.Empty,
                 ModId = dependency.Id,
                 Slug = dependency.Slug ?? string.Empty,
@@ -179,7 +179,7 @@ public static class DependencyGraphBuilder
                     Guid = dependency.Guid ?? string.Empty,
                     FilePath = string.Empty,
                     IsServerMod = true,
-                    LocalName = dependency.Name,
+                    LocalName = dependency.Name ?? "Unknown",
                     LocalAuthor = string.Empty,
                     LocalVersion = dependency.LatestCompatibleVersion?.Version ?? "unknown",
                 },
@@ -330,7 +330,7 @@ public static class DependencyGraphBuilder
 
         return new DependencyChange
         {
-            Name = dependency.Name,
+            Name = dependency.Name ?? "Unknown",
             Guid = dependency.Guid ?? string.Empty,
             ModId = dependency.Id,
             Slug = dependency.Slug ?? string.Empty,

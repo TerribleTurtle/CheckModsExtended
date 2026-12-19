@@ -36,23 +36,12 @@ public sealed class ScanAndReconcileModsStep(
             cancellationToken
         );
 
-        if (runtimeConfig is not null && !string.IsNullOrWhiteSpace(runtimeConfig.ComponentFilter))
-        {
-            if (string.Equals(runtimeConfig.ComponentFilter, "server", StringComparison.OrdinalIgnoreCase))
-            {
-                clientMods = [];
-            }
-            else if (string.Equals(runtimeConfig.ComponentFilter, "client", StringComparison.OrdinalIgnoreCase))
-            {
-                serverMods = [];
-            }
-        }
-
         if (serverMods.Count == 0 && clientMods.Count == 0)
         {
             logger.LogInformation("No mods found in SPT installation");
             reporter.NoModsFound();
-            context.IsCancelled = true;
+            context.Mods = [];
+            context.NoModsFound = true;
             return;
         }
 
@@ -130,6 +119,8 @@ public sealed class ScanAndReconcileModsStep(
             };
         }
 
+        result = ApplyComponentFilter(result, runtimeConfig?.ComponentFilter);
+
         reporter.ReconciliationResults(result);
 
         context.Mods = result.Mods.ToList();
@@ -138,10 +129,49 @@ public sealed class ScanAndReconcileModsStep(
         {
             logger.LogInformation("No mods remaining after reconciliation");
             reporter.Warning("No mods remaining after reconciliation.");
-            context.IsCancelled = true;
+            context.NoModsFound = true;
             return;
         }
 
         logger.LogInformation("Found {ModCount} mods after reconciliation", context.Mods.Count);
+    }
+
+    private static ModReconciliationResult ApplyComponentFilter(ModReconciliationResult result, string? componentFilter)
+    {
+        if (
+            string.IsNullOrWhiteSpace(componentFilter)
+            || string.Equals(componentFilter, "all", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return result;
+        }
+
+        if (string.Equals(componentFilter, "server", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ModReconciliationResult
+            {
+                Mods = result
+                    .Mods.Where(m => m.Local.IsServerMod || !string.IsNullOrWhiteSpace(m.Local.PairedComponentPath))
+                    .ToList(),
+                ReconciledPairs = result.ReconciledPairs,
+                UnmatchedServerMods = result.UnmatchedServerMods,
+                UnmatchedClientMods = [],
+            };
+        }
+
+        if (string.Equals(componentFilter, "client", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ModReconciliationResult
+            {
+                Mods = result
+                    .Mods.Where(m => !m.Local.IsServerMod || !string.IsNullOrWhiteSpace(m.Local.PairedComponentPath))
+                    .ToList(),
+                ReconciledPairs = result.ReconciledPairs,
+                UnmatchedServerMods = [],
+                UnmatchedClientMods = result.UnmatchedClientMods,
+            };
+        }
+
+        return result;
     }
 }

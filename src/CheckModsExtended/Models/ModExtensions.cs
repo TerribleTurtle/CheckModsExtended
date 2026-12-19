@@ -55,9 +55,14 @@ public static class ModExtensions
     /// <returns>A new <see cref="Mod"/> instance with the available update details.</returns>
     public static Mod WithSafeToUpdate(this Mod mod, SafeToUpdateMod update)
     {
-        var recommendedVersion = update.RecommendedVersion?.Version;
+        var recommendedVersion = string.IsNullOrWhiteSpace(update.RecommendedVersion?.Version)
+            ? null
+            : update.RecommendedVersion.Version.Trim();
         UpdateStatus status;
-        if (SemVer.AreVersionsEquivalent(mod.Local.LocalVersion, recommendedVersion))
+        if (
+            !string.IsNullOrWhiteSpace(recommendedVersion)
+            && SemVer.AreVersionsEquivalent(mod.Local.LocalVersion, recommendedVersion)
+        )
         {
             status = UpdateStatus.UpToDate;
         }
@@ -77,7 +82,7 @@ public static class ModExtensions
         {
             Update = mod.Update with
             {
-                LatestVersion = update.RecommendedVersion?.Version,
+                LatestVersion = recommendedVersion,
                 DownloadLink = update.RecommendedVersion?.Link,
                 UpdateStatus = status,
             },
@@ -92,11 +97,14 @@ public static class ModExtensions
     /// <returns>A new <see cref="Mod"/> instance with the blocked update details.</returns>
     public static Mod WithBlocked(this Mod mod, BlockedUpdateMod blocked)
     {
+        var latestVersion = string.IsNullOrWhiteSpace(blocked.LatestVersion?.Version)
+            ? null
+            : blocked.LatestVersion.Version.Trim();
         return mod with
         {
             Update = mod.Update with
             {
-                LatestVersion = blocked.LatestVersion?.Version,
+                LatestVersion = latestVersion,
                 DownloadLink = blocked.LatestVersion?.Link,
                 BlockingMods = blocked.BlockingMods,
                 BlockReason = blocked.BlockReason,
@@ -223,7 +231,7 @@ public static class ModExtensions
 
         if (mod.Update.UpdateStatus == UpdateStatus.UpdateAvailable)
         {
-            return true;
+            return !string.IsNullOrWhiteSpace(mod.Update.LatestVersion);
         }
 
         return mod.Update.UpdateStatus == UpdateStatus.Incompatible

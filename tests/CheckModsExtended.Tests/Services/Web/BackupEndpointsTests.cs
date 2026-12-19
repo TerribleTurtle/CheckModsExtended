@@ -1342,6 +1342,64 @@ public sealed class BackupEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task Restore_backup_rejects_ambiguous_multi_mod_substring_filter()
+    {
+        var backupA = CreateBackupEntry(
+            "AlphaMod",
+            "1.0.0",
+            zipPath: "C:/spt/backups/AlphaMod-1.0.0.zip",
+            apiModId: 101
+        );
+        var backupB = CreateBackupEntry(
+            "AlphaModExtra",
+            "2.0.0",
+            zipPath: "C:/spt/backups/AlphaModExtra-2.0.0.zip",
+            apiModId: 102
+        );
+        var fakeBackup = new FakeModBackupService(_fileSystem) { Backups = [backupA, backupB] };
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IModBackupService>(fakeBackup);
+                services.AddSingleton<IScanCacheService>(new FakeScanCacheService());
+                services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/backups/restore",
+                new RestoreBackupRequest(ModIdOrName: "Alpha"),
+                CheckModsExtendedJsonSerializerContext.Default.RestoreBackupRequest
+            );
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Empty(fakeBackup.RestoreCalls);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     private sealed class DeltaInjectingDependencyService(int targetModId, UpdateDependencyDelta deltaWhenNotSuppressed)
         : IModDependencyService
     {
@@ -1431,12 +1489,17 @@ public sealed class BackupEndpointsTests
                 return Task.FromResult<IReadOnlyList<ModBackupEntry>>(query.ToList());
             }
 
-            var filtered = query
+            var exact = query
                 .Where(b =>
                     (b.ApiModId.HasValue && b.ApiModId.Value.ToString() == modIdOrName)
                     || string.Equals(b.ModName, modIdOrName, StringComparison.OrdinalIgnoreCase)
                 )
                 .ToList();
+
+            var filtered =
+                exact.Count > 0
+                    ? exact
+                    : query.Where(b => b.ModName.Contains(modIdOrName, StringComparison.OrdinalIgnoreCase)).ToList();
 
             return Task.FromResult<IReadOnlyList<ModBackupEntry>>(filtered);
         }

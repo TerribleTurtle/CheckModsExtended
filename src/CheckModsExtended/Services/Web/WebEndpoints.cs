@@ -239,6 +239,7 @@ public static class WebEndpoints
         [FromServices] IInitializationService? initService = null,
         [FromServices] ISptInstallationService? sptInstall = null,
         [FromServices] CommandLineArgs? cmdArgs = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken token = default
     )
     {
@@ -256,6 +257,7 @@ public static class WebEndpoints
             var cache = await LoadVerifiedCacheForPathAsync(cacheService, activePath, activeSptVer, token);
             if (cache != null)
             {
+                cache = await ApplyIgnoredStoreToCacheRecordAsync(cache, ignoredStore, token);
                 if (
                     pendingScanState != null
                     && pendingScanState.Mods.Count == 0
@@ -276,12 +278,68 @@ public static class WebEndpoints
         }
     }
 
+    internal static async Task<ScanCacheRecord> ApplyIgnoredStoreToCacheRecordAsync(
+        ScanCacheRecord cache,
+        IIgnoredUpdateStore? ignoredStore,
+        CancellationToken token
+    )
+    {
+        if (ignoredStore is null || cache.Response?.Mods is not { Count: > 0 } mods)
+        {
+            return cache;
+        }
+
+        var ignores = await ignoredStore.LoadAsync(token);
+        var updatedMods = new List<ModDto>(mods.Count);
+        var changed = false;
+
+        foreach (var dto in mods)
+        {
+            if (
+                dto.Id is > 0
+                && string.Equals(dto.Status, nameof(UpdateStatus.UpdateAvailable), StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(dto.LatestVersion)
+            )
+            {
+                var match = ignores.FirstOrDefault(i =>
+                    i.ApiModId == dto.Id.Value
+                    && SemVer.AreVersionsEquivalent(i.LocalVersion, dto.LocalVersion)
+                    && SemVer.AreVersionsEquivalent(i.IgnoredLatestVersion, dto.LatestVersion)
+                );
+                var nextIgnored = match is not null;
+                var nextSource = match?.Source.ToString();
+                if (
+                    dto.IsIgnored != nextIgnored
+                    || !string.Equals(dto.IgnoreSource, nextSource, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    updatedMods.Add(dto with { IsIgnored = nextIgnored, IgnoreSource = nextSource });
+                    changed = true;
+                    continue;
+                }
+            }
+
+            updatedMods.Add(dto);
+        }
+
+        if (!changed)
+        {
+            return cache;
+        }
+
+        return cache with
+        {
+            Response = cache.Response with { Mods = updatedMods },
+        };
+    }
+
     internal static async Task EnsurePendingStateHydratedAsync(
         IPendingScanState? pendingScanState,
         IScanCacheService? cacheService,
         ISptInstallationService? sptInstall,
         string? activePath,
-        CancellationToken token
+        CancellationToken token,
+        IIgnoredUpdateStore? ignoredStore = null
     )
     {
         if (pendingScanState == null || cacheService == null || pendingScanState.Mods.Count > 0)
@@ -298,6 +356,7 @@ public static class WebEndpoints
         var cached = await LoadVerifiedCacheForPathAsync(cacheService, activePath, activeSptVer, token);
         if (cached != null)
         {
+            cached = await ApplyIgnoredStoreToCacheRecordAsync(cached, ignoredStore, token);
             HydratePendingStateFromCacheRecord(cached, pendingScanState);
         }
     }
@@ -349,6 +408,7 @@ public static class WebEndpoints
         [FromServices] IScanCacheService? cacheService = null,
         [FromServices] ISptInstallationService? sptInstall = null,
         [FromServices] ICompatibilityValidationService? compatibilityService = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken token = default
     )
     {
@@ -389,6 +449,10 @@ public static class WebEndpoints
                     cacheService != null
                         ? await LoadVerifiedCacheForPathAsync(cacheService, sptPath, activeSptVer, token)
                         : null;
+                if (cached != null)
+                {
+                    cached = await ApplyIgnoredStoreToCacheRecordAsync(cached, ignoredStore, token);
+                }
 
                 var cachedDtos = cached?.Response?.Mods;
                 var hydratedConfirmations = new List<PendingConfirmation>();
@@ -483,7 +547,8 @@ public static class WebEndpoints
         [FromServices] ICacheManager cacheManager,
         [FromServices] IPendingScanState pendingScanState,
         [FromServices] IWebProgressTracker progressTracker,
-        CancellationToken token
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
+        CancellationToken token = default
     )
     {
         await WorkspaceLock.WaitAsync(token);
@@ -491,13 +556,14 @@ public static class WebEndpoints
         {
             pluginScanCache.Clear();
             cacheManager.Clear();
+            ignoredStore?.ClearCache();
             progressTracker.StartNewRun(WebScanPhase.Validating, "Validating SPT installation...");
             try
             {
                 var activeArgs = ResolveActiveArgs(cmdArgs, pendingScanState);
                 var activePathBefore = pendingScanState.ActiveSptPath;
                 var context = await orchestrator.RunPipelineAsync(activeArgs, token);
-                if (context.IsInvalidSptInstallation)
+                if (context.IsInvalidSptInstallation || (context.IsCancelled && context.SptPath is null))
                 {
                     return Results.BadRequest(
                         new ErrorResponse("The active directory is not a valid SPT installation.")
@@ -639,7 +705,14 @@ public static class WebEndpoints
                 initService != null ? initService.ResolveSptPath(ResolveActiveArgs(cmdArgs, pendingScanState)) : null;
             if (pendingScanState != null)
             {
-                await EnsurePendingStateHydratedAsync(pendingScanState, cacheService, sptInstall, activePath, token);
+                await EnsurePendingStateHydratedAsync(
+                    pendingScanState,
+                    cacheService,
+                    sptInstall,
+                    activePath,
+                    token,
+                    ignoredStore
+                );
 
                 var matches = pendingScanState.Mods.Where(m => m.Api.ApiModId == modId).ToList();
                 foreach (var match in matches)
@@ -921,10 +994,9 @@ public static class WebEndpoints
     )
     {
         var enriched = await enrichmentService.EnrichAllWithVersionDataAsync([mod], sptVersion, token);
-        var ignored = await updateOrchestrationService.ApplyIgnoredUpdatesAsync(enriched, token);
-        mod = ignored.Count > 0 ? ignored[0] : mod;
-        var (compatibleMods, _) = compatibilityService.CheckModVersionCompatibility([mod], sptVersion);
-        mod = compatibleMods.Count > 0 ? compatibleMods[0] : mod;
+        var (compatibleMods, _) = compatibilityService.CheckModVersionCompatibility(enriched, sptVersion);
+        var ignored = await updateOrchestrationService.ApplyIgnoredUpdatesAsync(compatibleMods, token);
+        mod = ignored.Count > 0 ? ignored[0] : (compatibleMods.Count > 0 ? compatibleMods[0] : mod);
         pendingState.UpdateMod(mod);
 
         var installedGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

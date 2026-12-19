@@ -18,16 +18,28 @@ public sealed class CleanCommand : AsyncCommand<GlobalSettings>
 {
     private readonly IMaintenanceService _maintenanceService;
     private readonly RuntimeConfig? _runtimeConfig;
+    private readonly IUserPromptService? _promptService;
 
     internal Func<bool>? ConfirmPromptOverride { get; init; }
+
+    internal Func<bool> IsConsoleRedirected { get; set; } =
+        static () => Console.IsInputRedirected || Console.IsOutputRedirected;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CleanCommand"/> class.
     /// </summary>
-    public CleanCommand(IMaintenanceService maintenanceService, RuntimeConfig? runtimeConfig = null)
+    /// <param name="maintenanceService">The maintenance service performing app data cleanup.</param>
+    /// <param name="runtimeConfig">The optional runtime configuration.</param>
+    /// <param name="promptService">The optional interactive prompt service.</param>
+    public CleanCommand(
+        IMaintenanceService maintenanceService,
+        RuntimeConfig? runtimeConfig = null,
+        IUserPromptService? promptService = null
+    )
     {
         _maintenanceService = maintenanceService;
         _runtimeConfig = runtimeConfig;
+        _promptService = promptService;
     }
 
     /// <inheritdoc/>
@@ -52,21 +64,29 @@ public sealed class CleanCommand : AsyncCommand<GlobalSettings>
             && !CliOutputFormatter.IsStructured(format)
             && (
                 ConfirmPromptOverride is not null
-                || (_runtimeConfig is not null && !_runtimeConfig.IsHeadless && !Console.IsInputRedirected)
+                || (
+                    (_runtimeConfig is not null && !_runtimeConfig.IsHeadless && !IsConsoleRedirected())
+                    || (_promptService is not null && !IsConsoleRedirected())
+                )
             );
 
         if (shouldPrompt)
         {
-            var confirmed = ConfirmPromptOverride is not null
-                ? ConfirmPromptOverride()
-                : AnsiConsole.Prompt(
-                    new ConfirmationPrompt(
-                        "Clear cached scan data, logs, ignored updates, and confirmed matches? (Mod backups will be preserved)"
-                    )
-                    {
-                        DefaultValue = false,
-                    }
-                );
+            bool confirmed;
+            if (ConfirmPromptOverride is not null)
+            {
+                confirmed = ConfirmPromptOverride();
+            }
+            else if (_promptService is not null)
+            {
+                confirmed = _promptService.PromptConfirmCleanAppData();
+            }
+            else
+            {
+                confirmed = new Services.UI.InteractivePromptService(
+                    _runtimeConfig ?? new RuntimeConfig()
+                ).PromptConfirmCleanAppData();
+            }
 
             if (!confirmed)
             {

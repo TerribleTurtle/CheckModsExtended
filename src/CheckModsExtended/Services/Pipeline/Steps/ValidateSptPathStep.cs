@@ -23,6 +23,7 @@ public sealed class ValidateSptPathStep(
         if (context.SptPath is null)
         {
             logger.LogWarning("SPT path validation failed, exiting");
+            context.IsInvalidSptInstallation = true;
             context.IsCancelled = true;
             return Task.CompletedTask;
         }

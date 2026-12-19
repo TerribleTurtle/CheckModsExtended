@@ -2012,4 +2012,146 @@ public class WebEndpointsTests
             return Task.FromResult(misplacedReport);
         }
     }
+
+    [Fact]
+    public async Task Post_scan_returns_bad_request_when_pipeline_resolves_null_spt_path()
+    {
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = null,
+                IsCancelled = true,
+                IsInvalidSptInstallation = false,
+                Mods = [],
+            },
+        };
+        var app = WebManagerHost.BuildApp(
+            ["--port", "0", "--no-browser"],
+            services =>
+            {
+                services.AddSingleton<IUpdateWorkflowOrchestrator>(orchestrator);
+            }
+        );
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var address = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses.First();
+            using var client = new HttpClient { BaseAddress = new System.Uri(address) };
+
+            var resp = await client.PostAsync("/api/scan", content: null);
+            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Get_cache_reapplies_ignored_update_store_onto_cached_update_available_mods()
+    {
+        var cacheService = new FakeScanCacheService();
+        var ignoredStore = new FakeIgnoredUpdateStore();
+        await ignoredStore.SaveAsync([
+            new IgnoredUpdate(
+                ApiModId: 501,
+                LocalVersion: "1.0.0",
+                IgnoredLatestVersion: "2.0.0",
+                Source: IgnoreSource.User,
+                DismissedUtc: System.DateTimeOffset.UtcNow
+            ),
+        ]);
+        await cacheService.SaveCacheAsync(
+            new ScanCacheRecord(
+                System.DateTimeOffset.UtcNow,
+                null,
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 501,
+                            Name: "NewlyIgnoredMod",
+                            LocalName: "NewlyIgnoredMod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            IsIgnored: false,
+                            IgnoreSource: null
+                        ),
+                        new ModDto(
+                            Id: 502,
+                            Name: "UnignoredMod",
+                            LocalName: "UnignoredMod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            IsIgnored: true,
+                            IgnoreSource: "User"
+                        ),
+                    ],
+                    null,
+                    "4.0.0"
+                )
+            )
+        );
+
+        var pendingState = new PendingScanState();
+        var app = WebManagerHost.BuildApp(
+            ["--port", "0", "--no-browser"],
+            services =>
+            {
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IIgnoredUpdateStore>(ignoredStore);
+                services.AddSingleton<IPendingScanState>(pendingState);
+            }
+        );
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var address = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses.First();
+            using var client = new HttpClient { BaseAddress = new System.Uri(address) };
+
+            var resp = await client.GetAsync("/api/cache");
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+            var body = await resp.Content.ReadFromJsonAsync(
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ScanCacheRecord
+            );
+            Assert.NotNull(body);
+
+            var mod501 = body!.Response.Mods.Single(m => m.Id == 501);
+            Assert.True(mod501.IsIgnored);
+            Assert.Equal("User", mod501.IgnoreSource);
+
+            var mod502 = body.Response.Mods.Single(m => m.Id == 502);
+            Assert.False(mod502.IsIgnored);
+            Assert.Null(mod502.IgnoreSource);
+
+            Assert.True(pendingState.Mods.Single(m => m.Api.ApiModId == 501).Update.UpdateSuppressed);
+            Assert.False(pendingState.Mods.Single(m => m.Api.ApiModId == 502).Update.UpdateSuppressed);
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
 }

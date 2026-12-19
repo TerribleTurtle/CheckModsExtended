@@ -919,10 +919,16 @@ public sealed class RollbackModsCommandTests
             if (!string.IsNullOrWhiteSpace(modIdOrName))
             {
                 var isId = int.TryParse(modIdOrName, out var id);
-                results = results.Where(b =>
-                    (isId && b.ApiModId == id)
-                    || string.Equals(b.ModName, modIdOrName, StringComparison.OrdinalIgnoreCase)
-                );
+                var exact = results
+                    .Where(b =>
+                        (isId && b.ApiModId == id)
+                        || string.Equals(b.ModName, modIdOrName, StringComparison.OrdinalIgnoreCase)
+                    )
+                    .ToList();
+                results =
+                    exact.Count > 0
+                        ? exact
+                        : results.Where(b => b.ModName.Contains(modIdOrName, StringComparison.OrdinalIgnoreCase));
             }
 
             return Task.FromResult<IReadOnlyList<ModBackupEntry>>(results.ToList());
@@ -942,5 +948,65 @@ public sealed class RollbackModsCommandTests
         {
             return CheckModsExtended.Services.ModBackupService.CollectModRelativePathsCore(mod, sptPath, fileSystem);
         }
+    }
+
+    [Fact]
+    public async Task Execute_async_restore_syncs_scan_cache_and_rejects_ambiguous_substring_filter()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = @"C:\Games\SPT" };
+        var backupA = CreateBackupEntry("AlphaMod", 101, "1.0.0", @"backups\alpha-1.0.0.zip");
+        var backupB = CreateBackupEntry("AlphaModExtra", 102, "1.0.0", @"backups\alpha-extra-1.0.0.zip");
+        var backupService = new FakeModBackupService(_fileSystem) { Backups = [backupA, backupB] };
+        var cache = new FakeScanCacheService();
+        await cache.SaveCacheAsync(
+            new ScanCacheRecord(
+                DateTimeOffset.UtcNow.AddMinutes(-5),
+                @"C:\Games\SPT",
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 101,
+                            Name: "AlphaMod",
+                            LocalName: "AlphaMod",
+                            Author: "Author",
+                            LocalVersion: "2.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpToDate",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null
+                        ),
+                    ],
+                    null,
+                    "4.0.0"
+                )
+            )
+        );
+        var command = new RollbackModsCommand(
+            initService,
+            backupService,
+            null,
+            null,
+            new RuntimeConfig { IsHeadless = true },
+            cache
+        );
+
+        var ambiguousExit = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\Games\SPT", ModFilter = "Alpha" },
+            CancellationToken.None
+        );
+        Assert.Equal(ExitCodes.Error, ambiguousExit);
+        Assert.Empty(backupService.RestoreCalls);
+
+        var exactExit = await command.ExecuteAsync(
+            null!,
+            new RollbackModsCommand.Settings { SptPath = @"C:\Games\SPT", ModFilter = "AlphaMod" },
+            CancellationToken.None
+        );
+        Assert.Equal(ExitCodes.Success, exactExit);
+        Assert.Single(backupService.RestoreCalls);
+        Assert.Equal("1.0.0", cache.SavedRecord!.Response.Mods[0].LocalVersion);
+        Assert.Equal("UpdateAvailable", cache.SavedRecord.Response.Mods[0].Status);
     }
 }

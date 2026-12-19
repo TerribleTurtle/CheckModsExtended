@@ -62,6 +62,7 @@ public sealed class Program
 {
     private static CancellationTokenSource? _cts;
     private static bool _wasCancelled;
+    private static bool _isStructuredOutput;
 
     /// <summary>
     /// Sets up dependency injection, determines the execution mode (CLI or Web GUI),
@@ -179,6 +180,8 @@ public sealed class Program
     {
         int exitCode = ExitCodes.Success;
 
+        var preParsedFormat = ResolveFormatFromArgs(args);
+        _isStructuredOutput = CliOutputFormatter.IsStructured(preParsedFormat);
         _wasCancelled = false;
         _cts = new CancellationTokenSource();
         Console.CancelKeyPress += OnCancelKeyPress;
@@ -202,6 +205,11 @@ public sealed class Program
             {
                 IsVerbose = args.Contains("-v") || args.Contains("--verbose"),
                 IsDebug = args.Contains("-d") || args.Contains("--debug"),
+                Format = preParsedFormat,
+                IsHeadless =
+                    args.Contains("-y")
+                    || args.Contains("--no-prompt")
+                    || CliOutputFormatter.IsStructured(preParsedFormat),
             };
             var configArgs = SanitizeConfigurationArgs(args);
             var configuration = new ConfigurationBuilder()
@@ -342,7 +350,18 @@ public sealed class Program
                     config.SetExceptionHandler(
                         (ex, resolver) =>
                         {
-                            AnsiConsole.WriteException(ex, ExceptionFormats.ShortenEverything);
+                            var structured =
+                                _isStructuredOutput
+                                || CliOutputFormatter.IsStructured(runtimeConfig?.Format ?? preParsedFormat);
+                            if (structured)
+                            {
+                                Console.Error.WriteLine(ex.Message);
+                            }
+                            else
+                            {
+                                AnsiConsole.WriteException(ex, ExceptionFormats.ShortenEverything);
+                            }
+
                             return ExitCodes.Error;
                         }
                     );
@@ -369,7 +388,13 @@ public sealed class Program
         }
         catch (Exception ex)
         {
-            if (runtimeConfig?.IsDebug == true)
+            var isStructured =
+                _isStructuredOutput || CliOutputFormatter.IsStructured(runtimeConfig?.Format ?? preParsedFormat);
+            if (isStructured)
+            {
+                WriteStructuredFatalError(ex, runtimeConfig?.IsDebug == true, finalLogPath, Console.Error);
+            }
+            else if (runtimeConfig?.IsDebug == true)
             {
                 AnsiConsole.WriteException(ex, ExceptionFormats.ShortenPaths);
             }
@@ -395,11 +420,8 @@ public sealed class Program
             _cts.Dispose();
             _cts = null;
 
-            var isTableOutput = string.Equals(
-                runtimeConfig?.Format ?? "table",
-                "table",
-                StringComparison.OrdinalIgnoreCase
-            );
+            var resolvedFormat = runtimeConfig?.Format ?? preParsedFormat;
+            var isTableOutput = string.Equals(resolvedFormat, "table", StringComparison.OrdinalIgnoreCase);
 
             if (isTableOutput)
             {
@@ -480,7 +502,75 @@ public sealed class Program
         e.Cancel = true;
         _wasCancelled = true;
         _cts?.Cancel();
-        AnsiConsole.MarkupLine("[yellow]Cancellation requested. Shutting down gracefully...[/]");
+        WriteCancellationMessage(_isStructuredOutput, Console.Error);
+    }
+
+    internal static void WriteCancellationMessage(bool isStructured, System.IO.TextWriter errorWriter)
+    {
+        if (isStructured)
+        {
+            errorWriter.WriteLine("Cancellation requested. Shutting down gracefully...");
+        }
+        else
+        {
+            AnsiConsole.MarkupLine("[yellow]Cancellation requested. Shutting down gracefully...[/]");
+        }
+    }
+
+    internal static void WriteStructuredFatalError(
+        Exception ex,
+        bool isDebug,
+        string? finalLogPath,
+        System.IO.TextWriter errorWriter
+    )
+    {
+        if (isDebug)
+        {
+            errorWriter.WriteLine(ex.ToString());
+            return;
+        }
+
+        errorWriter.WriteLine($"A fatal error occurred: {ex.Message}");
+        if (!string.IsNullOrWhiteSpace(finalLogPath))
+        {
+            errorWriter.WriteLine($"Please check the log file for the full stack trace: {finalLogPath}");
+        }
+    }
+
+    internal static string ResolveFormatFromArgs(string[] args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (
+                string.Equals(arg, "-f", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(arg, "--format", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                if (i + 1 < args.Length && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    return args[i + 1].Trim();
+                }
+            }
+            else if (arg.StartsWith("--format=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = arg["--format=".Length..].Trim();
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    return value;
+                }
+            }
+            else if (arg.StartsWith("-f=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = arg["-f=".Length..].Trim();
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    return value;
+                }
+            }
+        }
+
+        return "table";
     }
 
     /// <summary>
@@ -491,7 +581,15 @@ public sealed class Program
     /// <returns><c>true</c> if headless mode should be used; otherwise, <c>false</c>.</returns>
     internal static bool DetermineIsHeadless(RuntimeConfig? runtimeConfig, string[] args)
     {
+        var resolvedFormat =
+            runtimeConfig is not null
+            && !string.IsNullOrWhiteSpace(runtimeConfig.Format)
+            && !string.Equals(runtimeConfig.Format, "table", StringComparison.OrdinalIgnoreCase)
+                ? runtimeConfig.Format
+                : ResolveFormatFromArgs(args);
+
         return (runtimeConfig?.IsHeadless == true)
+            || CliOutputFormatter.IsStructured(resolvedFormat)
             || Console.IsInputRedirected
             || Console.IsOutputRedirected
             || args.Contains("--no-prompt")

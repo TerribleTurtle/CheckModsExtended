@@ -45,13 +45,19 @@ public sealed class DisplayResultsStep(
             Console.WriteLine("Name,Status,InstalledVersion,LatestVersion,IsClientMod,IsServerMod,ApiModId");
             foreach (var mod in context.Mods)
             {
-                var isClientMod = !mod.Local.IsServerMod;
-                var isServerMod = mod.Local.IsServerMod;
-                var apiModId = mod.Api.ApiModId?.ToString() ?? string.Empty;
-                var latestVersion = mod.Update.LatestVersion ?? string.Empty;
+                var isConfirmedMatch = mod.IsMatched;
+                var name = isConfirmedMatch ? mod.DisplayName : mod.Local.LocalName;
+                var status =
+                    mod.Status == Models.ModStatus.NeedsConfirmation
+                        ? nameof(Models.ModStatus.NeedsConfirmation)
+                        : mod.Update.UpdateStatus.ToString();
+                var isClientMod = !mod.Local.IsServerMod || !string.IsNullOrWhiteSpace(mod.Local.PairedComponentPath);
+                var isServerMod = mod.Local.IsServerMod || !string.IsNullOrWhiteSpace(mod.Local.PairedComponentPath);
+                var apiModId = isConfirmedMatch ? (mod.Api.ApiModId?.ToString() ?? string.Empty) : string.Empty;
+                var latestVersion = isConfirmedMatch ? (mod.Update.LatestVersion ?? string.Empty) : string.Empty;
 
                 Console.WriteLine(
-                    $"{CsvFormatter.Escape(mod.DisplayName)},{CsvFormatter.Escape(mod.Update.UpdateStatus.ToString())},{CsvFormatter.Escape(mod.Local.LocalVersion)},{CsvFormatter.Escape(latestVersion)},{isClientMod},{isServerMod},{apiModId}"
+                    $"{CsvFormatter.Escape(name)},{CsvFormatter.Escape(status)},{CsvFormatter.Escape(mod.Local.LocalVersion)},{CsvFormatter.Escape(latestVersion)},{isClientMod},{isServerMod},{apiModId}"
                 );
             }
 #pragma warning restore Spectre1000 // Use AnsiConsole instead of System.Console

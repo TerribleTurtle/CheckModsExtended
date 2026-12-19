@@ -154,6 +154,7 @@ public sealed class IgnoreService : IIgnoreService
 
             ignores.Add(newIgnore);
             await _store.SaveAsync(ignores, cancellationToken);
+            await SyncScanCacheIgnoresAsync(ignores, cancellationToken);
             return true;
         }
         finally
@@ -174,6 +175,7 @@ public sealed class IgnoreService : IIgnoreService
             if (removedCount > 0)
             {
                 await _store.SaveAsync(ignores, cancellationToken);
+                await SyncScanCacheIgnoresAsync(ignores, cancellationToken);
             }
 
             return removedCount;
@@ -181,6 +183,65 @@ public sealed class IgnoreService : IIgnoreService
         finally
         {
             _mutationLock.Release();
+        }
+    }
+
+    private async Task SyncScanCacheIgnoresAsync(
+        IReadOnlyList<IgnoredUpdate> ignores,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_scanCacheService is null)
+        {
+            return;
+        }
+
+        var cached = await _scanCacheService.LoadCacheAsync(cancellationToken);
+        if (cached?.Response?.Mods is not { Count: > 0 } cachedMods)
+        {
+            return;
+        }
+
+        var updatedMods = new List<ModDto>(cachedMods.Count);
+        var changed = false;
+
+        foreach (var dto in cachedMods)
+        {
+            if (
+                dto.Id is > 0
+                && string.Equals(dto.Status, nameof(UpdateStatus.UpdateAvailable), StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(dto.LatestVersion)
+            )
+            {
+                var match = ignores.FirstOrDefault(i =>
+                    i.ApiModId == dto.Id.Value
+                    && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.LocalVersion, dto.LocalVersion)
+                    && CheckModsExtended.Utils.SemVer.AreVersionsEquivalent(i.IgnoredLatestVersion, dto.LatestVersion)
+                );
+                var nextIgnored = match is not null;
+                var nextSource = match?.Source.ToString();
+                if (
+                    dto.IsIgnored != nextIgnored
+                    || !string.Equals(dto.IgnoreSource, nextSource, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    updatedMods.Add(dto with { IsIgnored = nextIgnored, IgnoreSource = nextSource });
+                    changed = true;
+                    continue;
+                }
+            }
+
+            updatedMods.Add(dto);
+        }
+
+        if (changed)
+        {
+            var updatedRecord = cached with
+            {
+                CachedAtUtc = DateTimeOffset.UtcNow,
+                Response = cached.Response with { Mods = updatedMods },
+            };
+            await _scanCacheService.SaveCacheAsync(updatedRecord, cancellationToken);
         }
     }
 

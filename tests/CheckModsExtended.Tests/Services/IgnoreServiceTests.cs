@@ -181,4 +181,48 @@ public class IgnoreServiceTests
         var ignores = await store.LoadAsync();
         Assert.Empty(ignores);
     }
+
+    [Fact]
+    public async Task Add_and_remove_ignore_sync_scan_cache_ignored_state()
+    {
+        var store = new FakeIgnoredUpdateStore();
+        var cache = new FakeScanCacheService();
+        await cache.SaveCacheAsync(
+            new ScanCacheRecord(
+                DateTimeOffset.UtcNow,
+                @"C:\SPT",
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 200,
+                            Name: "Cached Mod",
+                            LocalName: "cachedmod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            IsIgnored: false,
+                            IgnoreSource: null
+                        ),
+                    ],
+                    null,
+                    "4.0.0"
+                )
+            )
+        );
+        var service = new IgnoreService(store, cache);
+
+        Assert.True(await service.AddIgnoreAsync(200, "1.0.0", "2.0.0"));
+        var afterAdd = await cache.LoadCacheAsync();
+        Assert.True(afterAdd!.Response.Mods[0].IsIgnored);
+        Assert.Equal("User", afterAdd.Response.Mods[0].IgnoreSource);
+
+        Assert.Equal(1, await service.RemoveIgnoreAsync(200));
+        var afterRemove = await cache.LoadCacheAsync();
+        Assert.False(afterRemove!.Response.Mods[0].IsIgnored);
+        Assert.Null(afterRemove.Response.Mods[0].IgnoreSource);
+    }
 }

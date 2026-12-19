@@ -1,4 +1,5 @@
 using CheckModsExtended.Models;
+using CheckModsExtended.Services.Interfaces;
 using SemanticVersioning;
 
 namespace CheckModsExtended.Models.Pipeline;
@@ -45,10 +46,22 @@ public sealed class UpdateWorkflowContext
     public List<PendingConfirmation> PendingConfirmations { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets the dependency analysis result for the installed loadout.
+    /// Populated by the dependency analysis step.
+    /// </summary>
+    public DependencyAnalysisResult? DependencyAnalysis { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the SPT installation is invalid.
     /// Set when SPT version detection or validation fails.
     /// </summary>
     public bool IsInvalidSptInstallation { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether zero mods were discovered for this scan.
+    /// Allows the orchestrator to skip remote Forge steps while still running caching and structured output steps.
+    /// </summary>
+    public bool NoModsFound { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the workflow is cancelled.

@@ -54,11 +54,6 @@ public sealed class CompatibilityValidationService : ICompatibilityValidationSer
         compatibleVersion = null;
         compatibleLink = null;
 
-        if (mod.Update.UpdateSuppressed)
-        {
-            return true;
-        }
-
         var installedApiVersion = SptCompatibilityEvaluator.FindInstalledApiVersion(mod);
         var constraintEval = SptCompatibilityEvaluator.EvaluateInstalledConstraint(
             mod,

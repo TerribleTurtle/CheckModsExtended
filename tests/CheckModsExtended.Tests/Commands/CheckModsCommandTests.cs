@@ -263,20 +263,9 @@ public sealed class CheckModsCommandTests
     public async Task ExecuteAsync_With_fail_on_incompatible_when_missing_dependency_returns_incompatible_exit_code()
     {
         // Arrange
-        var missingDep = new DependencyChange
-        {
-            Name = "MissingMod",
-            Guid = "missing.mod",
-            ModId = 123,
-            Slug = "missing-mod",
-            RecommendedVersion = "1.0.0",
-            InstallState = DependencyInstallState.NotInstalled,
-            Conflict = false,
-        };
-        var delta = new UpdateDependencyDelta([missingDep], []);
         var mod = ModFixture.CreateServerMod("test.guid") with
         {
-            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, UpdateDependencyChanges = delta },
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate },
         };
         var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
         fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
@@ -284,6 +273,20 @@ public sealed class CheckModsCommandTests
             Args = Array.Empty<string>(),
             SptPath = "test/path",
             Mods = [mod],
+            DependencyAnalysis = new DependencyAnalysisResult
+            {
+                MissingDependencies =
+                [
+                    new MissingDependency
+                    {
+                        Name = "MissingMod",
+                        Guid = "missing.mod",
+                        ModId = 123,
+                        Slug = "missing-mod",
+                        RecommendedVersion = "1.0.0",
+                    },
+                ],
+            },
         };
         var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
         var command = new CheckModsCommand(
@@ -305,20 +308,9 @@ public sealed class CheckModsCommandTests
     public async Task ExecuteAsync_With_fail_on_incompatible_when_conflicting_dependency_returns_incompatible_exit_code()
     {
         // Arrange
-        var conflictDep = new DependencyChange
-        {
-            Name = "ConflictMod",
-            Guid = "conflict.mod",
-            ModId = 456,
-            Slug = "conflict-mod",
-            RecommendedVersion = "1.0.0",
-            InstallState = DependencyInstallState.InstalledOk,
-            Conflict = true,
-        };
-        var delta = new UpdateDependencyDelta([conflictDep], []);
         var mod = ModFixture.CreateServerMod("test.guid") with
         {
-            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, UpdateDependencyChanges = delta },
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate },
         };
         var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator();
         fakeOrchestrator.ContextToReturn = new UpdateWorkflowContext
@@ -326,6 +318,27 @@ public sealed class CheckModsCommandTests
             Args = Array.Empty<string>(),
             SptPath = "test/path",
             Mods = [mod],
+            DependencyAnalysis = new DependencyAnalysisResult
+            {
+                Conflicts =
+                [
+                    new DependencyConflict
+                    {
+                        ModName = "ConflictMod",
+                        ModGuid = "conflict.mod",
+                        Description = "Version constraint conflict detected",
+                        DependencyInfo = new ModDependency(
+                            456,
+                            "conflict.mod",
+                            "ConflictMod",
+                            "conflict-mod",
+                            null,
+                            true,
+                            null
+                        ),
+                    },
+                ],
+            },
         };
         var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
         var command = new CheckModsCommand(
@@ -341,6 +354,55 @@ public sealed class CheckModsCommandTests
 
         // Assert
         Assert.Equal(ExitCodes.IncompatibleMods, exitCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With_fail_on_incompatible_does_not_fail_on_optional_future_update_dependency_delta()
+    {
+        // Arrange: installed loadout is healthy (no DependencyAnalysis issues), only an optional update adds a dep
+        var futureDep = new DependencyChange
+        {
+            Name = "FutureDep",
+            Guid = "future.dep",
+            ModId = 789,
+            Slug = "future-dep",
+            RecommendedVersion = "1.0.0",
+            InstallState = DependencyInstallState.NotInstalled,
+            Conflict = false,
+        };
+        var mod = ModFixture.CreateServerMod("test.guid") with
+        {
+            Update = new ModUpdateState
+            {
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+                LatestVersion = "2.0.0",
+                UpdateDependencyChanges = new UpdateDependencyDelta([futureDep], []),
+            },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = Array.Empty<string>(),
+                SptPath = "test/path",
+                Mods = [mod],
+                DependencyAnalysis = new DependencyAnalysisResult(),
+            },
+        };
+        var fakeWorkflow = new FakeIgnoredUpdateWorkflow { ChoiceToReturn = EndOfRunChoice.Exit };
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            fakeWorkflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager()
+        );
+        var settings = new CheckModsCommand.Settings { FailOn = "incompatible" };
+
+        // Act
+        var exitCode = await RunExecuteAsync(command, null!, settings, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ExitCodes.ExitRequested, exitCode);
     }
 
     [Fact]
@@ -812,6 +874,150 @@ public sealed class CheckModsCommandTests
         Assert.Equal(0, fakeCacheManager.ClearCallCount);
         Assert.Single(fakePromptDecline.ConfirmInstallCalls);
         Assert.Empty(fakeInstallerDecline.InstalledMods);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_clears_ignore_store_cache_on_rescan_and_skips_full_cache_save_on_filtered_scan()
+    {
+        var mod = ModFixture.CreateServerMod("test.mod", "TestMod", "1.0.0") with
+        {
+            Status = ModStatus.Verified,
+            Api = new ForgeApiMetadata { ApiModId = 55, ApiName = "TestMod" },
+        };
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = "test/path",
+                Mods = [mod],
+            },
+        };
+        var trackingIgnoreStore = new ClearTrackingIgnoredUpdateStore();
+        var scanCache = new FakeScanCacheService();
+        var runtimeConfig = new RuntimeConfig { IsHeadless = true };
+        var workflow = new StatefulSequenceWorkflow([EndOfRunChoice.Rescan, EndOfRunChoice.Exit]);
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            workflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager(),
+            runtimeConfig,
+            ignoredUpdateStore: trackingIgnoreStore,
+            scanCacheService: scanCache
+        );
+
+        var exitCode = await RunExecuteAsync(
+            command,
+            null!,
+            new CheckModsCommand.Settings { Type = "server" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.ExitRequested, exitCode);
+        Assert.Equal(1, trackingIgnoreStore.ClearCacheCalls);
+        Assert.Null(scanCache.SavedRecord);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_skips_ignored_workflow_on_zero_mod_structured_run()
+    {
+        var fakeOrchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = "test/path",
+                Mods = [],
+                NoModsFound = true,
+            },
+        };
+        var workflow = new StatefulSequenceWorkflow([EndOfRunChoice.Exit]);
+        var command = new CheckModsCommand(
+            fakeOrchestrator,
+            workflow,
+            new FakePluginScanCache(),
+            new FakeCacheManager(),
+            new RuntimeConfig { Format = "json", IsHeadless = true }
+        );
+
+        var exitCode = await RunExecuteAsync(
+            command,
+            null!,
+            new CheckModsCommand.Settings { Format = "json" },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Equal(0, workflow.CallCount);
+    }
+
+    [Fact]
+    public void Program_preparses_structured_format_enables_headless_and_writes_errors_to_stderr()
+    {
+        Assert.Equal("json", Program.ResolveFormatFromArgs(["cli", "-f", "json"]));
+        Assert.Equal("csv", Program.ResolveFormatFromArgs(["cli", "--format", "csv"]));
+        Assert.Equal("json", Program.ResolveFormatFromArgs(["cli", "--format=json"]));
+        Assert.Equal("csv", Program.ResolveFormatFromArgs(["cli", "-f=csv"]));
+        Assert.Equal("table", Program.ResolveFormatFromArgs(["cli"]));
+
+        Assert.True(Program.DetermineIsHeadless(new RuntimeConfig(), ["-f", "json"]));
+        Assert.True(Program.DetermineIsHeadless(new RuntimeConfig(), ["--format=csv"]));
+
+        using var errWriter = new System.IO.StringWriter();
+        Program.WriteStructuredFatalError(new InvalidOperationException("boom"), false, "logs/app.log", errWriter);
+        Program.WriteCancellationMessage(true, errWriter);
+
+        var stderr = errWriter.ToString();
+        Assert.Contains("boom", stderr);
+        Assert.Contains("logs/app.log", stderr);
+        Assert.Contains("Cancellation requested", stderr);
+    }
+
+    private sealed class ClearTrackingIgnoredUpdateStore : IIgnoredUpdateStore
+    {
+        public int ClearCacheCalls { get; private set; }
+
+        public Task<IReadOnlyList<IgnoredUpdate>> LoadAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<IgnoredUpdate>>([]);
+        }
+
+        public Task<bool> IsIgnoredAsync(Mod mod, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(false);
+        }
+
+        public Task<IgnoredUpdate?> GetIgnoredUpdateAsync(Mod mod, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IgnoredUpdate?>(null);
+        }
+
+        public Task SaveAsync(IReadOnlyList<IgnoredUpdate> entries, CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task<int> SyncRemoteIgnoresAsync(
+            IReadOnlyList<IgnoredUpdate> incoming,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult(0);
+        }
+
+        public Task<int> MergeWithoutOverwriteAsync(
+            IReadOnlyList<IgnoredUpdate> incoming,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult(0);
+        }
+
+        public void ClearCache()
+        {
+            ClearCacheCalls++;
+        }
     }
 
     private sealed class StatefulSequenceWorkflow(IReadOnlyList<EndOfRunChoice> choices) : IIgnoredUpdateWorkflow

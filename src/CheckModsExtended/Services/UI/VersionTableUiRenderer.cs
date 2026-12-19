@@ -33,10 +33,10 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
         foreach (var mod in incompatibleMods)
         {
-            var nameDisplay = UiFormattingUtility.FormatModLink(mod.DisplayName, mod.Api.ApiUrl);
+            var nameDisplay = UiFormattingUtility.FormatModLink(mod.DisplayName ?? "Unknown", mod.Api.ApiUrl);
 
             var modNode = tree.AddNode(nameDisplay);
-            modNode.AddNode($"[red]{mod.Update.IncompatibilityReason?.EscapeMarkup()}[/]");
+            modNode.AddNode($"[red]{(mod.Update.IncompatibilityReason ?? string.Empty).EscapeMarkup()}[/]");
 
             if (string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString))
             {
@@ -115,7 +115,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
                 nameDisplay,
                 typeDisplay,
                 displayAuthor.EscapeMarkup(),
-                mod.Local.LocalVersion.EscapeMarkup(),
+                mod.Local.LocalVersion?.EscapeMarkup() ?? "unknown",
                 latestVersionDisplay
             );
         }
@@ -137,11 +137,11 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
             foreach (var mod in modsWithUpdates)
             {
-                var nameDisplay = UiFormattingUtility.FormatModLink(mod.DisplayName, mod.Api.ApiUrl);
+                var nameDisplay = UiFormattingUtility.FormatModLink(mod.DisplayName ?? "Unknown", mod.Api.ApiUrl);
 
                 var modNode = updatesTree.AddNode(nameDisplay);
                 modNode.AddNode(
-                    $"[grey]{mod.Local.LocalVersion.EscapeMarkup()}[/] [yellow]->[/] [yellow]{mod.Update.LatestVersion!.EscapeMarkup()}[/]"
+                    $"[grey]{(mod.Local.LocalVersion ?? "unknown").EscapeMarkup()}[/] [yellow]->[/] [yellow]{(mod.Update.LatestVersion ?? "Unknown").EscapeMarkup()}[/]"
                 );
 
                 if (!string.IsNullOrWhiteSpace(mod.Update.DownloadLink))
@@ -171,11 +171,11 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
             foreach (var mod in modsWithBlockedUpdates)
             {
-                var nameDisplay = UiFormattingUtility.FormatModLink(mod.DisplayName, mod.Api.ApiUrl);
+                var nameDisplay = UiFormattingUtility.FormatModLink(mod.DisplayName ?? "Unknown", mod.Api.ApiUrl);
 
                 var modNode = blockedTree.AddNode(nameDisplay);
                 modNode.AddNode(
-                    $"[grey]{mod.Local.LocalVersion.EscapeMarkup()}[/] [yellow]->[/] [darkorange]{mod.Update.LatestVersion!.EscapeMarkup()}[/]"
+                    $"[grey]{(mod.Local.LocalVersion ?? "unknown").EscapeMarkup()}[/] [yellow]->[/] [darkorange]{(mod.Update.LatestVersion ?? "Unknown").EscapeMarkup()}[/]"
                 );
 
                 if (!string.IsNullOrWhiteSpace(mod.Update.BlockReason))
@@ -188,7 +188,7 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
                     foreach (var blocker in mod.Update.BlockingMods)
                     {
                         modNode.AddNode(
-                            $"[grey]Blocked by:[/] {blocker.Name.EscapeMarkup()} [grey]({blocker.Constraint.EscapeMarkup()})[/]"
+                            $"[grey]Blocked by:[/] {(blocker.Name ?? "Unknown").EscapeMarkup()} [grey]({(blocker.Constraint ?? string.Empty).EscapeMarkup()})[/]"
                         );
                     }
                 }
@@ -287,17 +287,18 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
         {
             var url =
                 dep.ModId > 0 && !string.IsNullOrWhiteSpace(dep.Slug) ? ForgeUrls.ModPage(dep.ModId, dep.Slug) : null;
+            var depName = dep.Name ?? "Unknown";
+            var recommendedVersion = dep.RecommendedVersion ?? "unknown";
             var nameDisplay = UiFormattingUtility.IsLinkUrlSafe(url)
-                ? $"[white link={url}]{dep.Name.EscapeMarkup()}[/]"
-                : $"[white]{dep.Name.EscapeMarkup()}[/]";
+                ? $"[white link={url}]{depName.EscapeMarkup()}[/]"
+                : $"[white]{depName.EscapeMarkup()}[/]";
 
             var annotation = dep.InstallState switch
             {
-                DependencyInstallState.NotInstalled =>
-                    $"[red]new - download v{dep.RecommendedVersion.EscapeMarkup()}[/]",
+                DependencyInstallState.NotInstalled => $"[red]new - download v{recommendedVersion.EscapeMarkup()}[/]",
                 DependencyInstallState.InstalledOutdated =>
-                    $"[yellow]installed v{(dep.InstalledVersion ?? "?").EscapeMarkup()}, update needs v{dep.RecommendedVersion.EscapeMarkup()}[/]",
-                _ => $"[grey]already satisfied (v{(dep.InstalledVersion ?? dep.RecommendedVersion).EscapeMarkup()})[/]",
+                    $"[yellow]installed v{(dep.InstalledVersion ?? "?").EscapeMarkup()}, update needs v{recommendedVersion.EscapeMarkup()}[/]",
+                _ => $"[grey]already satisfied (v{(dep.InstalledVersion ?? recommendedVersion).EscapeMarkup()})[/]",
             };
 
             var depNode = changesNode.AddNode($"[green]+[/] {nameDisplay} {annotation}");
@@ -317,9 +318,9 @@ public sealed class VersionTableUiRenderer(ITextRenderer textRenderer) : IVersio
 
         foreach (var dep in delta.Removed)
         {
-            var wasVersion = dep.InstalledVersion ?? dep.RecommendedVersion;
+            var wasVersion = dep.InstalledVersion ?? dep.RecommendedVersion ?? "unknown";
             changesNode.AddNode(
-                $"[grey]-[/] [grey]{dep.Name.EscapeMarkup()} no longer required (was v{wasVersion.EscapeMarkup()})[/]"
+                $"[grey]-[/] [grey]{(dep.Name ?? "Unknown").EscapeMarkup()} no longer required (was v{wasVersion.EscapeMarkup()})[/]"
             );
         }
     }

@@ -267,7 +267,7 @@ public sealed class InteractivePromptService : IUserPromptService
 
         var displayMod = confirmation.OriginalMod.Local;
         var prompt = new ConfirmationPrompt(
-            $"[deepskyblue1]?[/] [yellow]Is '[white]{displayMod.LocalName.EscapeMarkup()}[/]' by '[white]{(displayMod.LocalAuthor ?? "Unknown").EscapeMarkup()}[/]' the same as '[white]{confirmation.ApiMatch.Name.EscapeMarkup()}[/]' by '[white]{(confirmation.ApiMatch.Owner?.Name ?? "N/A").EscapeMarkup()}[/]'? ([grey]Confidence: {confirmation.ConfidenceScore}%[/])[/]"
+            $"[deepskyblue1]?[/] [yellow]Is '[white]{(displayMod.LocalName ?? "Unknown").EscapeMarkup()}[/]' by '[white]{(displayMod.LocalAuthor ?? "Unknown").EscapeMarkup()}[/]' the same as '[white]{(confirmation.ApiMatch.Name ?? "Unknown").EscapeMarkup()}[/]' by '[white]{(confirmation.ApiMatch.Owner?.Name ?? "N/A").EscapeMarkup()}[/]'? ([grey]Confidence: {confirmation.ConfidenceScore}%[/])[/]"
         )
         {
             DefaultValue = false,
@@ -295,6 +295,49 @@ public sealed class InteractivePromptService : IUserPromptService
                 DefaultValue = true,
             }
         );
+    }
+
+    /// <inheritdoc />
+    public bool PromptConfirmCleanAppData()
+    {
+        if (ShouldSuppressPrompts())
+        {
+            return true;
+        }
+
+        DrainBufferedKeys();
+        return ActiveConsole.Prompt(
+            new ConfirmationPrompt(
+                "Clear cached scan data, logs, ignored updates, and confirmed matches? (Mod backups will be preserved)"
+            )
+            {
+                DefaultValue = false,
+            }
+        );
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<Mod> SelectUpdatesToInstall(IReadOnlyList<Mod> candidates)
+    {
+        if (ShouldSuppressPrompts() || candidates.Count == 0)
+        {
+            return candidates;
+        }
+
+        DrainBufferedKeys();
+        var prompt = new MultiSelectionPrompt<Mod>()
+            .Title("Select updates to install:")
+            .PageSize(15)
+            .UseConverter(m =>
+                $"{(m.DisplayName ?? "Unknown").EscapeMarkup()} [grey]{(m.Local.LocalVersion ?? "unknown").EscapeMarkup()} -> {(m.Update.CompatibleVersionString ?? m.Update.LatestVersion ?? "?").EscapeMarkup()}[/]"
+            );
+
+        foreach (var mod in candidates)
+        {
+            prompt.AddChoice(mod).Select();
+        }
+
+        return ActiveConsole.Prompt(prompt);
     }
 
     private static string FormatEndOfRunChoice(

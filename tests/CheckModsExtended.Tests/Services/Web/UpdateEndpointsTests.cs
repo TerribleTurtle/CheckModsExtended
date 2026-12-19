@@ -842,6 +842,112 @@ public sealed class UpdateEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task Install_updates_preserves_local_version_on_unbumped_warning_and_reruns_dependency_analysis()
+    {
+        var unbumpedMod = CreateTestMod(
+            "UnbumpedMod",
+            apiModId: 301,
+            guid: "com.test.unbumped",
+            localVersion: "1.0.0",
+            latestVersion: "1.1.0"
+        );
+        var normalMod = CreateTestMod(
+            "NormalMod",
+            apiModId: 302,
+            guid: "com.test.normal",
+            localVersion: "1.0.0",
+            latestVersion: "1.2.0"
+        );
+        var pendingState = new PendingScanState();
+        pendingState.UpdateState([unbumpedMod, normalMod], [], new SemanticVersioning.Version(4, 0, 0));
+
+        var dependencyCalls = 0;
+        var depService = new RecordingDependencyService(mods =>
+        {
+            dependencyCalls++;
+            return mods.ToList();
+        });
+        var fakeInstaller = new FakeModInstallerService
+        {
+            ResultFactory = m => new ModInstallResult(
+                ModName: m.DisplayName,
+                ApiModId: m.Api.ApiModId,
+                OldVersion: m.Local.LocalVersion,
+                NewVersion: m.Update.LatestVersion ?? "1.1.0",
+                Success: true,
+                RolledBack: false,
+                AuthorUnbumpedVersionWarning: m.Api.ApiModId == 301,
+                ErrorMessage: null,
+                BackupPath: "backups/test.zip",
+                ConfigNotices: []
+            ),
+        };
+        var cacheService = new FakeScanCacheService();
+        var launcher = new TestBrowserLauncher();
+        using var cts = new CancellationTokenSource();
+        var runTask = WebManagerHost.RunAsync(
+            [],
+            cts.Token,
+            services =>
+            {
+                services.AddSingleton<IPendingScanState>(pendingState);
+                services.AddSingleton<IScanCacheService>(cacheService);
+                services.AddSingleton<IModInstallerService>(fakeInstaller);
+                services.AddSingleton<IModDependencyService>(depService);
+                services.AddSingleton<IWebProgressTracker>(new FakeWebProgressTracker());
+                services.AddSingleton<IBrowserLauncher>(launcher);
+            }
+        );
+
+        try
+        {
+            var url = await launcher.WaitForUrlAsync();
+            using var client = new HttpClient();
+
+            var response = await client.PostAsJsonAsync(
+                $"{url}/api/updates/install",
+                new UpdateModsRequest(ModIds: [301, 302]),
+                CheckModsExtendedJsonSerializerContext.Default.UpdateModsRequest
+            );
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(1, dependencyCalls);
+
+            var stateUnbumped = pendingState.Mods.First(m => m.Api.ApiModId == 301);
+            Assert.Equal("1.0.0", stateUnbumped.Local.LocalVersion);
+            Assert.Equal(UpdateStatus.UpdateAvailable, stateUnbumped.Update.UpdateStatus);
+
+            var stateNormal = pendingState.Mods.First(m => m.Api.ApiModId == 302);
+            Assert.Equal("1.2.0", stateNormal.Local.LocalVersion);
+            Assert.Equal(UpdateStatus.UpToDate, stateNormal.Update.UpdateStatus);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await runTask;
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    private sealed class RecordingDependencyService(Func<IEnumerable<Mod>, IReadOnlyList<Mod>> onAnalyze)
+        : IModDependencyService
+    {
+        public Task<(IReadOnlyList<Mod> UpdatedMods, DependencyAnalysisResult Result)> AnalyzeDependenciesAsync(
+            IEnumerable<Mod> mods,
+            ISet<string> installedModGuids,
+            IProgress<int>? progress = null,
+            SemanticVersioning.Version? sptVersion = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult((onAnalyze(mods), new DependencyAnalysisResult()));
+        }
+    }
+
     private sealed class BlockingModInstallerService(
         TaskCompletionSource<bool> started,
         TaskCompletionSource<bool> release

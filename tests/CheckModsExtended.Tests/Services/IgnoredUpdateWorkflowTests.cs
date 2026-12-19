@@ -662,6 +662,70 @@ public sealed class IgnoredUpdateWorkflowTests
         }
     }
 
+    [Fact]
+    public async Task ManageIgnoredUpdates_preserves_remote_non_candidates_and_other_install_user_triples()
+    {
+        var store = new FakeIgnoredUpdateStore();
+        // Existing ignores:
+        // 1) Remote ignore for an UpToDate mod (id=10) - NOT in candidates -> must be preserved
+        // 2) User ignore for another SPT install version of mod 20 (0.9.0 -> 1.5.0) -> must be preserved
+        // 3) User ignore for current install of mod 20 (1.0.0 -> 2.0.0) - presented and unchecked -> must be removed
+        // 4) Remote ignore for current install of mod 30 (1.0.0 -> 2.0.0) - presented and unchecked -> must be removed
+        await store.SaveAsync([
+            Entry(10, local: "1.0.0", latest: "1.1.0", source: IgnoreSource.Remote),
+            Entry(20, local: "0.9.0", latest: "1.5.0", source: IgnoreSource.User),
+            Entry(20, local: "1.0.0", latest: "2.0.0", source: IgnoreSource.User),
+            Entry(30, local: "1.0.0", latest: "2.0.0", source: IgnoreSource.Remote),
+        ]);
+
+        var upToDateMod = MatchedMod(10, "uptodate-mod", null) with
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.test.mod10",
+                FilePath = "mods/Mod10.dll",
+                IsServerMod = true,
+                LocalName = "Mod 10",
+                LocalAuthor = "Author",
+                LocalVersion = "1.1.0",
+            },
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpToDate, LatestVersion = "1.1.0" },
+        };
+        var candidateUserMod = MatchedMod(20, "user-mod", null) with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpdateAvailable, LatestVersion = "2.0.0" },
+        };
+        var candidateRemoteMod = MatchedMod(30, "remote-mod", null) with
+        {
+            Update = new ModUpdateState { UpdateStatus = UpdateStatus.UpdateAvailable, LatestVersion = "2.0.0" },
+        };
+
+        var reporter = new TrackingReporter(EndOfRunChoice.ManageIgnoredUpdates, EndOfRunChoice.Exit)
+        {
+            // Uncheck both presented candidates (20 and 30)
+            OnSelectUpdatesToIgnore = (_, _) => [],
+        };
+
+        var workflow = new IgnoredUpdateWorkflow(
+            store,
+            reporter,
+            new TestBrowserLauncher(),
+            new FakeRemoteIgnoreFileClient()
+        );
+
+        await workflow.RunAsync([upToDateMod, candidateUserMod, candidateRemoteMod], CancellationToken.None);
+
+        var remaining = await store.LoadAsync(CancellationToken.None);
+        Assert.Equal(2, remaining.Count);
+        Assert.Contains(remaining, e => e.ApiModId == 10 && e.Source == IgnoreSource.Remote);
+        Assert.Contains(
+            remaining,
+            e => e.ApiModId == 20 && e.LocalVersion == "0.9.0" && e.IgnoredLatestVersion == "1.5.0"
+        );
+        Assert.DoesNotContain(remaining, e => e.ApiModId == 20 && e.LocalVersion == "1.0.0");
+        Assert.DoesNotContain(remaining, e => e.ApiModId == 30);
+    }
+
     private sealed class RecordingProcessRunner : IProcessRunner
     {
         public List<string> StartedFileNames { get; } = [];

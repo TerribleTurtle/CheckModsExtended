@@ -37,6 +37,8 @@ public static class UpdateEndpoints
         [FromServices] IWebProgressTracker progressTracker,
         [FromServices] IScanCacheService? cacheService = null,
         [FromServices] ISptInstallationService? sptInstall = null,
+        [FromServices] IModDependencyService? dependencyService = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -50,6 +52,8 @@ public static class UpdateEndpoints
             progressTracker,
             cacheService,
             sptInstall,
+            dependencyService,
+            ignoredStore,
             cancellationToken
         );
     }
@@ -63,6 +67,8 @@ public static class UpdateEndpoints
         [FromServices] IWebProgressTracker progressTracker,
         [FromServices] IScanCacheService? cacheService = null,
         [FromServices] ISptInstallationService? sptInstall = null,
+        [FromServices] IModDependencyService? dependencyService = null,
+        [FromServices] IIgnoredUpdateStore? ignoredStore = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -76,6 +82,8 @@ public static class UpdateEndpoints
             progressTracker,
             cacheService,
             sptInstall,
+            dependencyService,
+            ignoredStore,
             cancellationToken
         );
     }
@@ -90,6 +98,8 @@ public static class UpdateEndpoints
         IWebProgressTracker progressTracker,
         IScanCacheService? cacheService,
         ISptInstallationService? sptInstall,
+        IModDependencyService? dependencyService,
+        IIgnoredUpdateStore? ignoredStore,
         CancellationToken cancellationToken
     )
     {
@@ -107,7 +117,8 @@ public static class UpdateEndpoints
                 cacheService,
                 sptInstall,
                 sptPath,
-                cancellationToken
+                cancellationToken,
+                ignoredStore
             );
 
             var req = request ?? new UpdateModsRequest();
@@ -163,34 +174,93 @@ public static class UpdateEndpoints
                     if (!dryRun && result.Success)
                     {
                         var installedCompat =
-                            mod.Update.IsLocalSptIncompatible
+                            !result.AuthorUnbumpedVersionWarning
+                            && mod.Update.IsLocalSptIncompatible
                             && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
                             && string.Equals(
                                 result.NewVersion,
                                 mod.Update.CompatibleVersionString,
                                 StringComparison.OrdinalIgnoreCase
                             );
-                        var updatedMod = mod with
-                        {
-                            Local = mod.Local with { LocalVersion = result.NewVersion },
-                            Update = mod.Update with
+                        var updatedMod = result.AuthorUnbumpedVersionWarning
+                            ? mod with
                             {
-                                LatestVersion = installedCompat ? result.NewVersion : mod.Update.LatestVersion,
-                                CompatibleVersionString = installedCompat ? null : mod.Update.CompatibleVersionString,
-                                UpdateStatus = UpdateStatus.UpToDate,
-                                IsLocalSptIncompatible = false,
-                                IncompatibilityReason = null,
-                                UpdateDependencyChanges = null,
-                                UpdateSuppressed = false,
-                                UpdateSuppressedSource = null,
-                            },
-                        };
+                                Local = mod.Local with { LocalVersion = mod.Local.LocalVersion },
+                            }
+                            : mod with
+                            {
+                                Local = mod.Local with { LocalVersion = result.NewVersion },
+                                Update = mod.Update with
+                                {
+                                    LatestVersion = installedCompat ? result.NewVersion : mod.Update.LatestVersion,
+                                    CompatibleVersionString = installedCompat
+                                        ? null
+                                        : mod.Update.CompatibleVersionString,
+                                    UpdateStatus = UpdateStatus.UpToDate,
+                                    IsLocalSptIncompatible = false,
+                                    IncompatibilityReason = null,
+                                    UpdateDependencyChanges = null,
+                                    UpdateSuppressed = false,
+                                    UpdateSuppressedSource = null,
+                                },
+                            };
                         pendingScanState.UpdateMod(updatedMod);
                     }
                 }
 
                 if (!dryRun && results.Any(r => r.Success))
                 {
+                    if (dependencyService != null)
+                    {
+                        var sptVer = pendingScanState.SptVersion;
+                        if (sptVer == null && sptInstall != null)
+                        {
+                            sptVer = await sptInstall.GetAndValidateSptVersionAsync(sptPath, cancellationToken);
+                            if (sptVer != null)
+                            {
+                                pendingScanState.UpdateState(
+                                    pendingScanState.Mods,
+                                    pendingScanState.PendingConfirmations,
+                                    sptVer,
+                                    pendingScanState.MisplacedReport
+                                );
+                            }
+                        }
+
+                        if (sptVer != null)
+                        {
+                            var installedGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            foreach (var existing in pendingScanState.Mods)
+                            {
+                                if (!string.IsNullOrWhiteSpace(existing.Local.Guid))
+                                {
+                                    installedGuids.Add(existing.Local.Guid);
+                                }
+
+                                foreach (var alt in existing.Local.AlternateGuids)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(alt))
+                                    {
+                                        installedGuids.Add(alt);
+                                    }
+                                }
+                            }
+
+                            var (analyzedMods, _) = await dependencyService.AnalyzeDependenciesAsync(
+                                pendingScanState.Mods,
+                                installedGuids,
+                                progress: null,
+                                sptVersion: sptVer,
+                                cancellationToken: cancellationToken
+                            );
+
+                            foreach (var analyzed in analyzedMods)
+                            {
+                                pendingScanState.UpdateMod(analyzed);
+                            }
+                        }
+                    }
+
                     await WebEndpoints.SavePendingStateToCacheAsync(
                         pendingScanState,
                         cacheService,

@@ -164,4 +164,47 @@ public sealed class MiscTableUiRendererTests : IDisposable
         Assert.Contains("Forge Match", pendingOutput);
         Assert.Contains("78%", pendingOutput);
     }
+
+    [Fact]
+    public void Pending_confirmations_summary_handles_null_owner_name_and_null_api_name()
+    {
+        var console = new TestConsole();
+        AnsiConsole.Console = console;
+
+        var localMod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "guid.null.owner",
+                FilePath = "C:/path/A",
+                IsServerMod = false,
+                LocalName = "LocalMod",
+                LocalVersion = "1.0.0",
+                LocalAuthor = null!,
+            },
+        };
+
+        var pending = new PendingConfirmation(
+            localMod,
+            new ModSearchResult(
+                42,
+                null,
+                null!,
+                "slug",
+                null,
+                null,
+                0,
+                null,
+                null,
+                new ModAuthor(1, null!, null),
+                null
+            ),
+            72
+        );
+
+        _renderer.PendingConfirmationsSummary([pending]);
+
+        Assert.Contains("LocalMod", console.Output);
+        Assert.Contains("N/A", console.Output);
+    }
 }

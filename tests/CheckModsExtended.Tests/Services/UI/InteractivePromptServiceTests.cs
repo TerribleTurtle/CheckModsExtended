@@ -257,4 +257,40 @@ public sealed class InteractivePromptServiceTests
         Assert.False(redirectedSvc.PromptConfirmRollback(backup));
         Assert.Equal(string.Empty, redirectedConsole.Output);
     }
+
+    [Fact]
+    public void prompt_confirm_clean_and_select_updates_to_install_respect_suppression_and_interactive_input()
+    {
+        var mod = new Mod
+        {
+            Local = CreateDummyLocal(),
+            Update = new ModUpdateState { LatestVersion = "2.0.0", UpdateStatus = UpdateStatus.UpdateAvailable },
+        };
+
+        var redirectedConsole = new TestConsole();
+        redirectedConsole.Interactive();
+        var redirectedSvc = new InteractivePromptService(
+            new RuntimeConfig(),
+            redirectedConsole,
+            isConsoleRedirected: static () => true
+        );
+        Assert.True(redirectedSvc.PromptConfirmCleanAppData());
+        Assert.Single(redirectedSvc.SelectUpdatesToInstall([mod]));
+        Assert.Equal(string.Empty, redirectedConsole.Output);
+
+        var interactiveCleanConsole = new TestConsole();
+        interactiveCleanConsole.Interactive();
+        interactiveCleanConsole.Input.PushKey(ConsoleKey.Enter); // DefaultValue = false
+        var interactiveCleanSvc = new InteractivePromptService(new RuntimeConfig(), interactiveCleanConsole);
+        Assert.False(interactiveCleanSvc.PromptConfirmCleanAppData());
+        Assert.Contains("Clear cached scan data", interactiveCleanConsole.Output);
+
+        var interactiveSelectConsole = new TestConsole();
+        interactiveSelectConsole.Interactive();
+        interactiveSelectConsole.Input.PushKey(ConsoleKey.Enter); // Pre-selected candidate confirmed
+        var interactiveSelectSvc = new InteractivePromptService(new RuntimeConfig(), interactiveSelectConsole);
+        var selected = interactiveSelectSvc.SelectUpdatesToInstall([mod]);
+        Assert.Single(selected);
+        Assert.Contains("Select updates to install", interactiveSelectConsole.Output);
+    }
 }

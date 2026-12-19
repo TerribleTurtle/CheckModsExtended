@@ -90,8 +90,8 @@ public sealed class DependencyUiRenderer(ITextRenderer textRenderer, RuntimeConf
 
     private static string FormatDependencyNodeLabel(DependencyNode node)
     {
-        var name = node.Mod.DisplayName.EscapeMarkup();
-        var version = node.Mod.Local.LocalVersion.EscapeMarkup();
+        var name = (node.Mod.DisplayName ?? "Unknown").EscapeMarkup();
+        var version = (node.Mod.Local.LocalVersion ?? "unknown").EscapeMarkup();
 
         string statusIndicator;
         string nameColor;
@@ -142,8 +142,8 @@ public sealed class DependencyUiRenderer(ITextRenderer textRenderer, RuntimeConf
 
         foreach (var conflict in conflicts)
         {
-            var modNode = tree.AddNode($"[white]{conflict.ModName.EscapeMarkup()}[/]");
-            modNode.AddNode($"[yellow]{conflict.Description.EscapeMarkup()}[/]");
+            var modNode = tree.AddNode($"[white]{(conflict.ModName ?? "Unknown").EscapeMarkup()}[/]");
+            modNode.AddNode($"[yellow]{(conflict.Description ?? string.Empty).EscapeMarkup()}[/]");
 
             if (conflict.DependencyInfo.Id > 0 && !string.IsNullOrWhiteSpace(conflict.DependencyInfo.Slug))
             {
@@ -166,12 +166,15 @@ public sealed class DependencyUiRenderer(ITextRenderer textRenderer, RuntimeConf
         {
             var url =
                 dep.ModId > 0 && !string.IsNullOrWhiteSpace(dep.Slug) ? ForgeUrls.ModPage(dep.ModId, dep.Slug) : null;
+            var depName = dep.Name ?? "Unknown";
             var nameDisplay = UiFormattingUtility.IsLinkUrlSafe(url)
-                ? $"[white link={url}]{dep.Name.EscapeMarkup()}[/]"
-                : $"[white]{dep.Name.EscapeMarkup()}[/]";
+                ? $"[white link={url}]{depName.EscapeMarkup()}[/]"
+                : $"[white]{depName.EscapeMarkup()}[/]";
 
             var depNode = tree.AddNode(nameDisplay);
-            depNode.AddNode($"[grey]Recommended version:[/] [green]{dep.RecommendedVersion.EscapeMarkup()}[/]");
+            depNode.AddNode(
+                $"[grey]Recommended version:[/] [green]{(dep.RecommendedVersion ?? "unknown").EscapeMarkup()}[/]"
+            );
 
             if (!string.IsNullOrWhiteSpace(dep.DownloadLink))
             {

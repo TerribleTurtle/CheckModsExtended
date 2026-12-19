@@ -239,10 +239,10 @@ public sealed class MiscTableUiRenderer : IMiscTableUiRenderer
         foreach (var pending in pendingConfirmations)
         {
             table.AddRow(
-                pending.OriginalMod.Local.LocalName.EscapeMarkup(),
-                pending.OriginalMod.Local.LocalAuthor?.EscapeMarkup() ?? "Unknown",
-                pending.ApiMatch.Name.EscapeMarkup(),
-                pending.ApiMatch.Owner?.Name.EscapeMarkup() ?? "N/A",
+                (pending.OriginalMod.Local.LocalName ?? "Unknown").EscapeMarkup(),
+                (pending.OriginalMod.Local.LocalAuthor ?? "Unknown").EscapeMarkup(),
+                (pending.ApiMatch.Name ?? "Unknown").EscapeMarkup(),
+                (pending.ApiMatch.Owner?.Name ?? "N/A").EscapeMarkup(),
                 $"[deepskyblue1]? {pending.ConfidenceScore}%[/]"
             );
         }

@@ -81,4 +81,23 @@ public interface IUserPromptService
     /// <param name="cacheTime">The UTC timestamp when the cache was written.</param>
     /// <returns><see langword="true"/> to load from cache; otherwise, <see langword="false"/>.</returns>
     bool PromptLoadFromCache(System.DateTimeOffset cacheTime);
+
+    /// <summary>
+    /// Prompts the user to confirm clearing local application data.
+    /// </summary>
+    /// <returns><see langword="true"/> if the user confirms or prompts are suppressed; otherwise, <see langword="false"/>.</returns>
+    bool PromptConfirmCleanAppData()
+    {
+        return true;
+    }
+
+    /// <summary>
+    /// Prompts the user to select which available mod updates should be installed.
+    /// </summary>
+    /// <param name="candidates">The candidate mods eligible for installation.</param>
+    /// <returns>The list of mods selected by the user, or all candidates when prompts are suppressed.</returns>
+    IReadOnlyList<Mod> SelectUpdatesToInstall(IReadOnlyList<Mod> candidates)
+    {
+        return candidates;
+    }
 }

@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using CheckModsExtended.Models;
 using CheckModsExtended.Models.Pipeline;
 using CheckModsExtended.Services.Interfaces;
+using CheckModsExtended.Services.Pipeline.Steps;
 using Microsoft.Extensions.Logging;
 
 namespace CheckModsExtended.Services.Pipeline;
@@ -42,6 +43,11 @@ public sealed class UpdateWorkflowOrchestrator : IUpdateWorkflowOrchestrator
 
             foreach (var step in _steps)
             {
+                if (context.NoModsFound && step is not CacheResultsStep && step is not DisplayResultsStep)
+                {
+                    continue;
+                }
+
                 await step.ExecuteAsync(context, cancellationToken);
                 if (context.IsCancelled)
                 {

@@ -208,4 +208,40 @@ public sealed class DependencyUiRendererTests : IDisposable
         Assert.Contains("Download archive", output);
         Assert.DoesNotContain("https://example.com/missing.zip", output);
     }
+
+    [Fact]
+    public void Dependency_graph_and_renderer_coalesce_null_dependency_names()
+    {
+        var console = new TestConsole();
+        AnsiConsole.Console = console;
+        var renderer = new DependencyUiRenderer(new FakeTextRenderer(), new RuntimeConfig { IsVerbose = true });
+
+        var depWithNullName = new ModDependency(999, "dep.null.name", null!, "dep-slug", null, true, null);
+        var missingDeps = new Dictionary<string, MissingDependency>();
+        var conflicts = new List<DependencyConflict>();
+        var node = CheckModsExtended.Services.Utils.DependencyGraphBuilder.BuildDependencySubtree(
+            depWithNullName,
+            new Dictionary<string, Mod>(),
+            new Dictionary<int, Mod>(),
+            new HashSet<string>(),
+            missingDeps,
+            conflicts,
+            new HashSet<string>()
+        );
+
+        Assert.NotNull(node);
+        Assert.Equal("Unknown", Assert.Single(conflicts).ModName);
+        Assert.Equal("Unknown", Assert.Single(missingDeps.Values).Name);
+
+        renderer.DependencyResults(
+            new DependencyAnalysisResult
+            {
+                RootMods = [node!],
+                Conflicts = conflicts,
+                MissingDependencies = [.. missingDeps.Values],
+            }
+        );
+
+        Assert.Contains("Unknown", console.Output);
+    }
 }

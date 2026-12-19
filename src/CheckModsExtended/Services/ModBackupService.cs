@@ -230,6 +230,39 @@ public sealed class ModBackupService(
         return results.OrderByDescending(b => b.CreatedAtUtc).ToList();
     }
 
+    internal static bool HasAmbiguousModTargets(IReadOnlyList<ModBackupEntry> backups)
+    {
+        if (backups.Count <= 1)
+        {
+            return false;
+        }
+
+        var first = backups[0];
+        var firstName = first.ModName.Trim();
+        int? resolvedApiModId = first.ApiModId;
+
+        for (var i = 1; i < backups.Count; i++)
+        {
+            var current = backups[i];
+            if (!string.Equals(current.ModName.Trim(), firstName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (current.ApiModId.HasValue)
+            {
+                if (resolvedApiModId.HasValue && resolvedApiModId.Value != current.ApiModId.Value)
+                {
+                    return true;
+                }
+
+                resolvedApiModId ??= current.ApiModId;
+            }
+        }
+
+        return false;
+    }
+
     /// <inheritdoc />
     public async Task<OneOf<Success, BackupRestoreError>> RestoreBackupAsync(
         ModBackupEntry backup,

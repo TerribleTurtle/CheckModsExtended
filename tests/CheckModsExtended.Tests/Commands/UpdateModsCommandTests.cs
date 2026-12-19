@@ -839,6 +839,198 @@ public sealed class UpdateModsCommandTests
         }
     }
 
+    [Fact]
+    public async Task Execute_async_syncs_scan_cache_after_successful_install_and_preserves_other_mods_on_filtered_run()
+    {
+        var serverMod = CreateTestMod(
+            "ServerMod",
+            apiModId: 101,
+            guid: "com.test.server",
+            localVersion: "1.0.0",
+            latestVersion: "1.1.0"
+        );
+        var orchestrator = new FakeUpdateWorkflowOrchestrator
+        {
+            ContextToReturn = new UpdateWorkflowContext
+            {
+                Args = [],
+                SptPath = @"C:\Games\SPT",
+                Mods = [serverMod],
+            },
+        };
+        var installer = new FakeModInstallerService();
+        var cache = new FakeScanCacheService();
+        await cache.SaveCacheAsync(
+            new ScanCacheRecord(
+                DateTimeOffset.UtcNow.AddMinutes(-5),
+                @"C:\Games\SPT",
+                new ScanResponse(
+                    [
+                        new ModDto(
+                            Id: 101,
+                            Name: "ServerMod",
+                            LocalName: "ServerMod",
+                            Author: "Author",
+                            LocalVersion: "1.0.0",
+                            LatestVersion: "1.1.0",
+                            Status: "UpdateAvailable",
+                            IsServerMod: true,
+                            ModUrl: null,
+                            DownloadUrl: "https://example.com/download.zip",
+                            LocalGuid: "com.test.server"
+                        ),
+                        new ModDto(
+                            Id: 202,
+                            Name: "ClientMod",
+                            LocalName: "ClientMod",
+                            Author: "Author",
+                            LocalVersion: "2.0.0",
+                            LatestVersion: "2.0.0",
+                            Status: "UpToDate",
+                            IsServerMod: false,
+                            ModUrl: null,
+                            DownloadUrl: null,
+                            LocalGuid: "com.test.client"
+                        ),
+                    ],
+                    null,
+                    "4.0.0"
+                )
+            )
+        );
+        var command = new UpdateModsCommand(orchestrator, installer, new RuntimeConfig { IsHeadless = true }, cache);
+
+        var exitCode = await command.ExecuteAsync(
+            null!,
+            new UpdateModsCommand.Settings
+            {
+                SptPath = @"C:\Games\SPT",
+                All = true,
+                Type = "server",
+            },
+            CancellationToken.None
+        );
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.NotNull(cache.SavedRecord);
+        Assert.Equal(2, cache.SavedRecord!.Response.Mods.Count);
+        var updatedServer = cache.SavedRecord.Response.Mods.Single(m => m.Id == 101);
+        Assert.Equal("1.1.0", updatedServer.LocalVersion);
+        Assert.Equal("UpToDate", updatedServer.Status);
+        Assert.Contains(cache.SavedRecord.Response.Mods, m => m.Id == 202);
+    }
+
+    [Fact]
+    public async Task Execute_async_interactive_routes_selection_through_user_prompt_service()
+    {
+        var originalConsole = Spectre.Console.AnsiConsole.Console;
+        try
+        {
+            Spectre.Console.AnsiConsole.Console = new TestConsole();
+            var mod1 = CreateTestMod("AlphaMod", apiModId: 101, guid: "com.test.alpha");
+            var mod2 = CreateTestMod("BetaMod", apiModId: 102, guid: "com.test.beta");
+            var orchestrator = new FakeUpdateWorkflowOrchestrator
+            {
+                ContextToReturn = new UpdateWorkflowContext
+                {
+                    Args = [],
+                    SptPath = @"C:\Games\SPT",
+                    Mods = [mod1, mod2],
+                },
+            };
+            var installer = new FakeModInstallerService();
+            var promptService = new FakeSelectUpdatesPromptService(mods => [mods[1]]);
+            var command = new UpdateModsCommand(
+                orchestrator,
+                installer,
+                new RuntimeConfig { IsHeadless = false },
+                promptService: promptService
+            )
+            {
+                IsConsoleRedirected = static () => false,
+            };
+
+            var exitCode = await command.ExecuteAsync(
+                null!,
+                new UpdateModsCommand.Settings { SptPath = @"C:\Games\SPT", All = false },
+                CancellationToken.None
+            );
+
+            Assert.Equal(ExitCodes.Success, exitCode);
+            Assert.Equal(1, promptService.SelectCalls);
+            var call = Assert.Single(installer.Calls);
+            Assert.Equal("BetaMod", call.Mod.DisplayName);
+        }
+        finally
+        {
+            Spectre.Console.AnsiConsole.Console = originalConsole;
+        }
+    }
+
+    private sealed class FakeSelectUpdatesPromptService(Func<IReadOnlyList<Mod>, IReadOnlyList<Mod>> selector)
+        : IUserPromptService
+    {
+        public int SelectCalls { get; private set; }
+
+        public IReadOnlyList<Mod> SelectUpdatesToInstall(IReadOnlyList<Mod> candidates)
+        {
+            SelectCalls++;
+            return selector(candidates);
+        }
+
+        public bool PromptFetchRemoteIgnores()
+        {
+            return false;
+        }
+
+        public EndOfRunChoice PromptEndOfRun(
+            int openableUpdateCount,
+            bool canManageIgnoredUpdates,
+            int installableUpdateCount = 0
+        )
+        {
+            return EndOfRunChoice.Exit;
+        }
+
+        public bool PromptConfirmInstallUpdates(IReadOnlyList<Mod> targets)
+        {
+            return false;
+        }
+
+        public ModBackupEntry? SelectBackupToRestore(IReadOnlyList<ModBackupEntry> backups)
+        {
+            return null;
+        }
+
+        public bool PromptConfirmRollback(ModBackupEntry backup)
+        {
+            return false;
+        }
+
+        public IReadOnlyList<Mod> SelectUpdatesToIgnore(IReadOnlyList<Mod> candidates, ISet<int> preIgnoredApiModIds)
+        {
+            return [];
+        }
+
+        public bool PromptReportIgnores()
+        {
+            return false;
+        }
+
+        public Task<bool> PromptForConfirmationAsync(
+            PendingConfirmation confirmation,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult(false);
+        }
+
+        public bool PromptLoadFromCache(DateTimeOffset cacheTime)
+        {
+            return false;
+        }
+    }
+
     private sealed class CallbackUpdateWorkflowOrchestrator(Func<UpdateWorkflowContext> callback)
         : IUpdateWorkflowOrchestrator
     {

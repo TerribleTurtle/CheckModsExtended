@@ -25,6 +25,8 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
     private readonly IUpdateWorkflowOrchestrator _orchestrator;
     private readonly IModInstallerService _installerService;
     private readonly RuntimeConfig? _runtimeConfig;
+    private readonly IScanCacheService? _scanCacheService;
+    private readonly IUserPromptService? _promptService;
 
     internal Func<bool> IsConsoleRedirected { get; set; } =
         static () => Console.IsInputRedirected || Console.IsOutputRedirected;
@@ -91,15 +93,21 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
     /// <param name="orchestrator">The update workflow orchestrator.</param>
     /// <param name="installerService">The mod installer service.</param>
     /// <param name="runtimeConfig">The optional runtime configuration.</param>
+    /// <param name="scanCacheService">The optional scan cache service to sync after installing updates.</param>
+    /// <param name="promptService">The optional interactive prompt service for selecting updates.</param>
     public UpdateModsCommand(
         IUpdateWorkflowOrchestrator orchestrator,
         IModInstallerService installerService,
-        RuntimeConfig? runtimeConfig = null
+        RuntimeConfig? runtimeConfig = null,
+        IScanCacheService? scanCacheService = null,
+        IUserPromptService? promptService = null
     )
     {
         _orchestrator = orchestrator;
         _installerService = installerService;
         _runtimeConfig = runtimeConfig;
+        _scanCacheService = scanCacheService;
+        _promptService = promptService;
     }
 
     /// <inheritdoc />
@@ -130,14 +138,25 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 || IsConsoleRedirected()
                 || CliOutputFormatter.IsStructured(format);
             var args = string.IsNullOrWhiteSpace(settings.SptPath) ? [] : new[] { settings.SptPath };
-            var contextResult = !isHeadless
-                ? await AnsiConsole
-                    .Status()
-                    .StartAsync(
-                        "Checking for mod updates...",
-                        async _ => await _orchestrator.RunPipelineAsync(args, cancellationToken)
-                    )
-                : await _orchestrator.RunPipelineAsync(args, cancellationToken);
+            Models.Pipeline.UpdateWorkflowContext? contextResult;
+            try
+            {
+                contextResult = !isHeadless
+                    ? await AnsiConsole
+                        .Status()
+                        .StartAsync(
+                            "Checking for mod updates...",
+                            async _ => await _orchestrator.RunPipelineAsync(args, cancellationToken)
+                        )
+                    : await _orchestrator.RunPipelineAsync(args, cancellationToken);
+            }
+            finally
+            {
+                if (_runtimeConfig is not null)
+                {
+                    _runtimeConfig.SuppressPipelineOutput = originalSuppress;
+                }
+            }
             if (contextResult?.SptPath is null || contextResult.IsInvalidSptInstallation)
             {
                 if (!CliOutputFormatter.IsStructured(format))
@@ -172,19 +191,17 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
             {
                 if (!settings.All && !isHeadless && candidates.Count > 0)
                 {
-                    var prompt = new MultiSelectionPrompt<Mod>()
-                        .Title("Select updates to install:")
-                        .PageSize(15)
-                        .UseConverter(m =>
-                            $"{m.DisplayName.EscapeMarkup()} [grey]{m.Local.LocalVersion.EscapeMarkup()} -> {(m.Update.CompatibleVersionString ?? m.Update.LatestVersion ?? "?").EscapeMarkup()}[/]"
-                        );
-
-                    foreach (var mod in candidates)
+                    if (_promptService is not null)
                     {
-                        prompt.AddChoice(mod).Select();
+                        candidates = _promptService.SelectUpdatesToInstall(candidates).ToList();
                     }
-
-                    candidates = AnsiConsole.Prompt(prompt);
+                    else
+                    {
+                        var fallbackPrompt = new Services.UI.InteractivePromptService(
+                            _runtimeConfig ?? new RuntimeConfig()
+                        );
+                        candidates = fallbackPrompt.SelectUpdatesToInstall(candidates).ToList();
+                    }
                 }
             }
 
@@ -255,6 +272,11 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 }
             }
 
+            if (!settings.DryRun && results.Any(r => r.Success) && _scanCacheService is not null)
+            {
+                await SyncCacheAfterUpdateAsync(contextResult, deduplicated, results, settings.Type, cancellationToken);
+            }
+
             RenderResults(results, format);
 
             return results.All(r => r.Success) ? ExitCodes.Success : ExitCodes.Error;
@@ -267,6 +289,170 @@ public sealed class UpdateModsCommand : AsyncCommand<UpdateModsCommand.Settings>
                 _runtimeConfig.ComponentFilter = originalComponentFilter ?? "all";
             }
         }
+    }
+
+    private async Task SyncCacheAfterUpdateAsync(
+        Models.Pipeline.UpdateWorkflowContext contextResult,
+        IReadOnlyList<Mod> installedTargets,
+        IReadOnlyList<ModInstallResult> results,
+        string componentFilter,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_scanCacheService is null || string.IsNullOrWhiteSpace(contextResult.SptPath))
+        {
+            return;
+        }
+
+        var succeededPairs = new List<(Mod Mod, ModInstallResult Result)>();
+        var count = Math.Min(installedTargets.Count, results.Count);
+        for (var i = 0; i < count; i++)
+        {
+            if (results[i].Success)
+            {
+                succeededPairs.Add((installedTargets[i], results[i]));
+            }
+        }
+
+        if (succeededPairs.Count == 0)
+        {
+            return;
+        }
+
+        var isFullInstall =
+            string.IsNullOrWhiteSpace(componentFilter)
+            || string.Equals(componentFilter, "all", StringComparison.OrdinalIgnoreCase);
+
+        if (isFullInstall)
+        {
+            var updatedMods = new List<Mod>(contextResult.Mods.Count);
+            foreach (var mod in contextResult.Mods)
+            {
+                var match = succeededPairs.FirstOrDefault(p => IsSameMod(mod, p.Mod));
+                if (match.Result is not null && !match.Result.AuthorUnbumpedVersionWarning)
+                {
+                    var installedCompat =
+                        mod.Update.IsLocalSptIncompatible
+                        && !string.IsNullOrWhiteSpace(mod.Update.CompatibleVersionString)
+                        && string.Equals(
+                            match.Result.NewVersion,
+                            mod.Update.CompatibleVersionString,
+                            StringComparison.OrdinalIgnoreCase
+                        );
+                    updatedMods.Add(
+                        mod with
+                        {
+                            Local = mod.Local with { LocalVersion = match.Result.NewVersion },
+                            Update = mod.Update with
+                            {
+                                LatestVersion = installedCompat ? match.Result.NewVersion : mod.Update.LatestVersion,
+                                CompatibleVersionString = installedCompat ? null : mod.Update.CompatibleVersionString,
+                                UpdateStatus = UpdateStatus.UpToDate,
+                                IsLocalSptIncompatible = false,
+                                IncompatibilityReason = null,
+                                UpdateDependencyChanges = null,
+                                UpdateSuppressed = false,
+                                UpdateSuppressedSource = null,
+                            },
+                        }
+                    );
+                }
+                else
+                {
+                    updatedMods.Add(mod);
+                }
+            }
+
+            contextResult.Mods = updatedMods;
+            await _scanCacheService.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
+                    contextResult.SptPath,
+                    ScanResponseMapper.Map(contextResult)
+                ),
+                cancellationToken
+            );
+            return;
+        }
+
+        var cached = await _scanCacheService.LoadCacheForPathAsync(contextResult.SptPath, cancellationToken);
+        if (cached?.Response?.Mods is not { Count: > 0 } cachedMods)
+        {
+            return;
+        }
+
+        var updatedDtos = new List<ModDto>(cachedMods.Count);
+        var changed = false;
+        foreach (var dto in cachedMods)
+        {
+            var match = succeededPairs.FirstOrDefault(p =>
+                (p.Mod.Api.ApiModId.HasValue && dto.Id == p.Mod.Api.ApiModId.Value)
+                || (
+                    !string.IsNullOrWhiteSpace(p.Mod.Local.Guid)
+                    && string.Equals(dto.LocalGuid, p.Mod.Local.Guid, StringComparison.OrdinalIgnoreCase)
+                )
+                || string.Equals(dto.LocalName, p.Mod.Local.LocalName, StringComparison.OrdinalIgnoreCase)
+            );
+            if (match.Result is not null && !match.Result.AuthorUnbumpedVersionWarning)
+            {
+                var installedCompat =
+                    !string.IsNullOrWhiteSpace(dto.CompatibleVersion)
+                    && string.Equals(
+                        match.Result.NewVersion,
+                        dto.CompatibleVersion,
+                        StringComparison.OrdinalIgnoreCase
+                    );
+                updatedDtos.Add(
+                    dto with
+                    {
+                        LocalVersion = match.Result.NewVersion,
+                        LatestVersion = installedCompat ? match.Result.NewVersion : dto.LatestVersion,
+                        CompatibleVersion = installedCompat ? null : dto.CompatibleVersion,
+                        Status = nameof(UpdateStatus.UpToDate),
+                        IncompatibilityReason = null,
+                        IsIgnored = false,
+                        IgnoreSource = null,
+                        AddedDependencies = null,
+                        RemovedDependencies = null,
+                    }
+                );
+                changed = true;
+            }
+            else
+            {
+                updatedDtos.Add(dto);
+            }
+        }
+
+        if (changed)
+        {
+            await _scanCacheService.SaveCacheAsync(
+                cached with
+                {
+                    CachedAtUtc = DateTimeOffset.UtcNow,
+                    Response = cached.Response with { Mods = updatedDtos },
+                },
+                cancellationToken
+            );
+        }
+    }
+
+    private static bool IsSameMod(Mod left, Mod right)
+    {
+        if (left.Api.ApiModId.HasValue && right.Api.ApiModId.HasValue && left.Api.ApiModId == right.Api.ApiModId)
+        {
+            return true;
+        }
+
+        if (
+            !string.IsNullOrWhiteSpace(left.Local.Guid)
+            && string.Equals(left.Local.Guid, right.Local.Guid, StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return true;
+        }
+
+        return string.Equals(left.Local.LocalName, right.Local.LocalName, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static void RenderResults(IReadOnlyList<ModInstallResult> results, string format)

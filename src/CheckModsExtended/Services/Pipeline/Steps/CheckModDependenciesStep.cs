@@ -67,6 +67,7 @@ public sealed class CheckModDependenciesStep(
         );
 
         reporter.DependencyResults(result);
+        context.DependencyAnalysis = result;
         context.Mods = updatedMods.ToList();
     }
 }

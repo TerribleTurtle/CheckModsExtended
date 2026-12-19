@@ -162,4 +162,121 @@ public class CleanCommandTests
             System.Console.SetOut(originalOut);
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_routes_prompt_through_user_prompt_service_and_skips_when_output_redirected()
+    {
+        var fakeServiceDecline = new FakeMaintenanceService();
+        var promptService = new TrackingCleanPromptService { ConfirmResult = false };
+        var cmdInteractive = new CleanCommand(
+            fakeServiceDecline,
+            new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false },
+            promptService
+        )
+        {
+            IsConsoleRedirected = static () => false,
+        };
+
+        var declinedExit = await cmdInteractive.ExecuteInternalAsync(
+            null!,
+            new GlobalSettings(),
+            CancellationToken.None
+        );
+
+        Assert.Equal(0, declinedExit);
+        Assert.Equal(1, promptService.CleanConfirmCalls);
+        Assert.False(fakeServiceDecline.WasCleanCalled);
+
+        var fakeServiceRedirected = new FakeMaintenanceService();
+        var promptServiceRedirected = new TrackingCleanPromptService { ConfirmResult = false };
+        var cmdRedirected = new CleanCommand(
+            fakeServiceRedirected,
+            new CheckModsExtended.Configuration.RuntimeConfig { IsHeadless = false },
+            promptServiceRedirected
+        )
+        {
+            IsConsoleRedirected = static () => true,
+        };
+
+        var redirectedExit = await cmdRedirected.ExecuteInternalAsync(
+            null!,
+            new GlobalSettings(),
+            CancellationToken.None
+        );
+
+        Assert.Equal(0, redirectedExit);
+        Assert.Equal(0, promptServiceRedirected.CleanConfirmCalls);
+        Assert.True(fakeServiceRedirected.WasCleanCalled);
+    }
+
+    private sealed class TrackingCleanPromptService : IUserPromptService
+    {
+        public bool ConfirmResult { get; set; }
+        public int CleanConfirmCalls { get; private set; }
+
+        public bool PromptConfirmCleanAppData()
+        {
+            CleanConfirmCalls++;
+            return ConfirmResult;
+        }
+
+        public bool PromptFetchRemoteIgnores()
+        {
+            return false;
+        }
+
+        public CheckModsExtended.Models.EndOfRunChoice PromptEndOfRun(
+            int openableUpdateCount,
+            bool canManageIgnoredUpdates,
+            int installableUpdateCount = 0
+        )
+        {
+            return CheckModsExtended.Models.EndOfRunChoice.Exit;
+        }
+
+        public bool PromptConfirmInstallUpdates(
+            System.Collections.Generic.IReadOnlyList<CheckModsExtended.Models.Mod> targets
+        )
+        {
+            return false;
+        }
+
+        public CheckModsExtended.Models.ModBackupEntry? SelectBackupToRestore(
+            System.Collections.Generic.IReadOnlyList<CheckModsExtended.Models.ModBackupEntry> backups
+        )
+        {
+            return null;
+        }
+
+        public bool PromptConfirmRollback(CheckModsExtended.Models.ModBackupEntry backup)
+        {
+            return false;
+        }
+
+        public System.Collections.Generic.IReadOnlyList<CheckModsExtended.Models.Mod> SelectUpdatesToIgnore(
+            System.Collections.Generic.IReadOnlyList<CheckModsExtended.Models.Mod> candidates,
+            System.Collections.Generic.ISet<int> preIgnoredApiModIds
+        )
+        {
+            return [];
+        }
+
+        public bool PromptReportIgnores()
+        {
+            return false;
+        }
+
+        public Task<bool> PromptForConfirmationAsync(
+            CheckModsExtended.Models.PendingConfirmation confirmation,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult(false);
+        }
+
+        public bool PromptLoadFromCache(System.DateTimeOffset cacheTime)
+        {
+            return false;
+        }
+    }
 }

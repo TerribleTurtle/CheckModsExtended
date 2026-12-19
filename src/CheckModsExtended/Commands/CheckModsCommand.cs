@@ -120,6 +120,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
 
         var args = string.IsNullOrWhiteSpace(settings.SptPath) ? Array.Empty<string>() : new[] { settings.SptPath };
         IReadOnlyList<Mod>? currentMods = null;
+        DependencyAnalysisResult? currentDependencyAnalysis = null;
 
         while (true)
         {
@@ -130,8 +131,16 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
             }
 
             currentMods = contextResult.Mods;
+            currentDependencyAnalysis = contextResult.DependencyAnalysis;
 
-            if (currentMods is not null)
+            var resolvedFormat = CliOutputFormatter.ResolveFormat(_runtimeConfig, settings);
+            var isHeadlessOrStructured =
+                (_runtimeConfig?.IsHeadless == true)
+                || settings.NoPrompt
+                || IsConsoleRedirected()
+                || CliOutputFormatter.IsStructured(resolvedFormat);
+
+            if (currentMods is not null && !(contextResult.NoModsFound && isHeadlessOrStructured))
             {
                 var shouldRescan = false;
 
@@ -150,7 +159,11 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
                         contextResult.Mods = syncedMods;
                     }
 
-                    if (_scanCacheService is not null && !contextResult.IsCancelled)
+                    var isFullInstallScan =
+                        string.IsNullOrWhiteSpace(_runtimeConfig?.ComponentFilter)
+                        || string.Equals(_runtimeConfig.ComponentFilter, "all", StringComparison.OrdinalIgnoreCase);
+
+                    if (_scanCacheService is not null && !contextResult.IsCancelled && isFullInstallScan)
                     {
                         await _scanCacheService.SaveCacheAsync(
                             new ScanCacheRecord(
@@ -239,6 +252,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
 
                         _pluginScanCache.Clear();
                         _cacheManager.Clear();
+                        _ignoredUpdateStore?.ClearCache();
                         shouldRescan = true;
                         break;
                     }
@@ -247,6 +261,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
                     {
                         _pluginScanCache.Clear();
                         _cacheManager.Clear();
+                        _ignoredUpdateStore?.ClearCache();
                         shouldRescan = true;
                         break;
                     }
@@ -258,7 +273,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
 
                     if (endOfRunChoice == EndOfRunChoice.Exit)
                     {
-                        var failCode = DetermineFailOnExitCode(currentMods, settings.FailOn);
+                        var failCode = DetermineFailOnExitCode(currentMods, currentDependencyAnalysis, settings.FailOn);
                         if (failCode != ExitCodes.Success)
                         {
                             return failCode;
@@ -279,7 +294,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
             break;
         }
 
-        var resultFailCode = DetermineFailOnExitCode(currentMods, settings.FailOn);
+        var resultFailCode = DetermineFailOnExitCode(currentMods, currentDependencyAnalysis, settings.FailOn);
         if (resultFailCode != ExitCodes.Success)
         {
             return resultFailCode;
@@ -288,7 +303,11 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
         return ExitCodes.Success;
     }
 
-    private static int DetermineFailOnExitCode(IReadOnlyList<Mod>? mods, string? failOn)
+    private static int DetermineFailOnExitCode(
+        IReadOnlyList<Mod>? mods,
+        DependencyAnalysisResult? dependencyAnalysis,
+        string? failOn
+    )
     {
         if (mods is null || string.IsNullOrWhiteSpace(failOn))
         {
@@ -303,7 +322,7 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
             return ExitCodes.Success;
         }
 
-        var hasIncompatible = mods.Any(HasIncompatibleIssues);
+        var hasIncompatible = mods.Any(HasIncompatibleIssues) || dependencyAnalysis?.HasIssues == true;
         if (hasIncompatible)
         {
             return ExitCodes.IncompatibleMods;
@@ -325,19 +344,6 @@ public sealed class CheckModsCommand : AsyncCommand<CheckModsCommand.Settings>
 
     private static bool HasIncompatibleIssues(Mod mod)
     {
-        if (mod.Update.UpdateStatus == UpdateStatus.Incompatible || mod.Update.IsLocalSptIncompatible)
-        {
-            return true;
-        }
-
-        if (!mod.Update.UpdateSuppressed && mod.Update.UpdateDependencyChanges is { } delta)
-        {
-            if (delta.Added.Any(d => d.InstallState == DependencyInstallState.NotInstalled || d.Conflict))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return mod.Update.UpdateStatus == UpdateStatus.Incompatible || mod.Update.IsLocalSptIncompatible;
     }
 }

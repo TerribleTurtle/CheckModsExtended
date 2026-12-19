@@ -278,4 +278,98 @@ public sealed class ModSearchClientTests
         Assert.True(map["com.mod.two"].IsT2);
         Assert.True(map["com.mod.missing"].IsT1);
     }
+
+    private sealed class SequenceHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        public List<string> RequestedUrls { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            RequestedUrls.Add(request.RequestUri!.ToString());
+            return Task.FromResult(responder(request));
+        }
+    }
+
+    [Fact]
+    public async Task GetModByGuidAsync_prefers_compatible_match_over_earlier_incompatible_duplicate()
+    {
+        var body =
+            @"{""success"":true,""data"":[{""id"":1,""guid"":""com.dup.mod"",""name"":""OldMod"",""slug"":""old-mod"",""versions"":[{""version"":""1.0.0"",""spt_version_constraint"":""~3.8.0""}]},{""id"":2,""guid"":""com.dup.mod"",""name"":""NewMod"",""slug"":""new-mod"",""versions"":[{""version"":""2.0.0"",""spt_version_constraint"":""~4.0.0""}]}]}";
+        var client = CreateClient(HttpStatusCode.OK, body);
+
+        var result = await client.GetModByGuidAsync("com.dup.mod", SemanticVersioning.Version.Parse("4.0.0"));
+
+        Assert.True(result.IsT0);
+        Assert.Equal(2, result.AsT0.Id);
+        Assert.Equal("new-mod", result.AsT0.Slug);
+    }
+
+    [Fact]
+    public async Task GetModsByGuidsAsync_prefers_compatible_match_over_later_incompatible_duplicate()
+    {
+        var body =
+            @"{""success"":true,""data"":[{""id"":10,""guid"":""com.dup.mod"",""name"":""GoodMod"",""slug"":""good-mod"",""versions"":[{""version"":""2.0.0"",""spt_version_constraint"":""~4.0.0""}]},{""id"":11,""guid"":""com.dup.mod"",""name"":""OldDup"",""slug"":""old-dup"",""versions"":[{""version"":""1.0.0"",""spt_version_constraint"":""~3.8.0""}]}]}";
+        var client = CreateClient(HttpStatusCode.OK, body);
+
+        var result = await client.GetModsByGuidsAsync(["com.dup.mod"], SemanticVersioning.Version.Parse("4.0.0"));
+
+        Assert.True(result.IsT0);
+        Assert.True(result.AsT0["com.dup.mod"].IsT0);
+        Assert.Equal(10, result.AsT0["com.dup.mod"].AsT0.Id);
+    }
+
+    [Fact]
+    public async Task GetModsByGuidsAsync_splits_batches_and_paginates_when_page_is_full()
+    {
+        var guids = Enumerable.Range(1, 30).Select(i => $"com.mod.g{i}").ToList();
+        var handler = new SequenceHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("com.mod.g1") && !url.Contains("page=2"))
+            {
+                // Return 50 entries (25 requested + 25 duplicates) to trigger page=2 pagination
+                var items = Enumerable
+                    .Range(1, 50)
+                    .Select(i =>
+                        $@"{{""id"":{i},""guid"":""com.mod.g{((i - 1) % 24) + 1}"",""name"":""Mod{i}"",""slug"":""mod-{i}"",""versions"":[{{""version"":""1.0.0"",""spt_version_constraint"":""~4.0.0""}}]}}"
+                    );
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($@"{{""success"":true,""data"":[{string.Join(",", items)}]}}"),
+                };
+            }
+
+            if (url.Contains("page=2"))
+            {
+                var body =
+                    @"{""success"":true,""data"":[{""id"":51,""guid"":""com.mod.g25"",""name"":""Mod25"",""slug"":""mod-25"",""versions"":[{""version"":""1.0.0"",""spt_version_constraint"":""~4.0.0""}]}]}";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+            }
+
+            var secondChunk = Enumerable
+                .Range(26, 5)
+                .Select(i =>
+                    $@"{{""id"":{100 + i},""guid"":""com.mod.g{i}"",""name"":""Mod{i}"",""slug"":""mod-{i}"",""versions"":[{{""version"":""1.0.0"",""spt_version_constraint"":""~4.0.0""}}]}}"
+                );
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($@"{{""success"":true,""data"":[{string.Join(",", secondChunk)}]}}"),
+            };
+        });
+
+        var options = Options.Create(new ForgeApiOptions { BaseUrl = "https://example.test/" });
+        var apiClient = new ForgeApiClient(new HttpClient(handler), NullLogger<ForgeApiClient>.Instance);
+        var client = new ModSearchClient(apiClient, options, NullLogger<ModSearchClient>.Instance);
+
+        var result = await client.GetModsByGuidsAsync(guids, SemanticVersioning.Version.Parse("4.0.0"));
+
+        Assert.True(result.IsT0);
+        Assert.Equal(3, handler.RequestedUrls.Count);
+        Assert.Contains(handler.RequestedUrls, u => u.Contains("page=2"));
+        Assert.True(result.AsT0["com.mod.g25"].IsT0);
+        Assert.True(result.AsT0["com.mod.g30"].IsT0);
+    }
 }

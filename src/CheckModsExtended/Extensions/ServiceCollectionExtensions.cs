@@ -184,8 +184,8 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IWorkflowStep, ScanAndReconcileModsStep>();
         services.AddTransient<IWorkflowStep, MatchModsWithApiStep>();
         services.AddTransient<IWorkflowStep, EnrichModsWithVersionDataStep>();
-        services.AddTransient<IWorkflowStep, ApplyIgnoredUpdatesStep>();
         services.AddTransient<IWorkflowStep, CheckModVersionCompatibilityStep>();
+        services.AddTransient<IWorkflowStep, ApplyIgnoredUpdatesStep>();
         services.AddTransient<IWorkflowStep, CheckModDependenciesStep>();
         services.AddTransient<IWorkflowStep, CacheResultsStep>();
         services.AddTransient<IWorkflowStep, DisplayResultsStep>();

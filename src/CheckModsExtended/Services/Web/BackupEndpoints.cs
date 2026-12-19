@@ -97,6 +97,15 @@ public static class BackupEndpoints
             }
             else
             {
+                if (ModBackupService.HasAmbiguousModTargets(backups))
+                {
+                    return Results.BadRequest(
+                        new ErrorResponse(
+                            $"Backup filter '{request.ModIdOrName}' matched multiple mods. Specify an exact mod name, API mod ID, or BackupZipPath."
+                        )
+                    );
+                }
+
                 targetBackup = backups.OrderByDescending(b => b.CreatedAtUtc).FirstOrDefault();
             }
 

@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CheckModsExtended.Configuration;
 using CheckModsExtended.Models;
+using CheckModsExtended.Services;
 using CheckModsExtended.Services.Interfaces;
 using CheckModsExtended.Services.Utils;
 using CheckModsExtended.Utils;
@@ -208,6 +209,22 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
                 return ExitCodes.Error;
             }
 
+            if (!string.IsNullOrWhiteSpace(settings.ModFilter) && ModBackupService.HasAmbiguousModTargets(backups))
+            {
+                if (CliOutputFormatter.IsStructured(format))
+                {
+                    RenderBackupsList([], format);
+                }
+                else
+                {
+                    AnsiConsole.MarkupLine(
+                        $"[red]Ambiguous backup filter '[white]{settings.ModFilter.EscapeMarkup()}[/]' matched multiple mods. Specify an exact mod name, API ID, or --file path.[/]"
+                    );
+                }
+
+                return ExitCodes.Error;
+            }
+
             targetBackup = backups[0];
         }
 
@@ -232,6 +249,11 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         }
 
         var restoreResult = await _backupService.RestoreBackupAsync(targetBackup, sptPath!, cancellationToken);
+
+        if (restoreResult.IsT0 && _scanCacheService is not null)
+        {
+            await SyncCacheAfterRollbackAsync(targetBackup, sptPath!, cancellationToken);
+        }
 
         if (CliOutputFormatter.IsStructured(format))
         {
@@ -493,5 +515,89 @@ public sealed class RollbackModsCommand : AsyncCommand<RollbackModsCommand.Setti
         }
 
         return enriched;
+    }
+
+    private async Task SyncCacheAfterRollbackAsync(
+        ModBackupEntry targetBackup,
+        string sptPath,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_scanCacheService is null)
+        {
+            return;
+        }
+
+        var cached = await _scanCacheService.LoadCacheForPathAsync(sptPath, cancellationToken);
+        if (cached?.Response?.Mods is not { Count: > 0 } cachedMods)
+        {
+            return;
+        }
+
+        var updatedDtos = new List<ModDto>(cachedMods.Count);
+        var changed = false;
+
+        foreach (var dto in cachedMods)
+        {
+            var isMatch =
+                (targetBackup.ApiModId.HasValue && dto.Id == targetBackup.ApiModId.Value)
+                || string.Equals(dto.Name, targetBackup.ModName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dto.LocalName, targetBackup.ModName, StringComparison.OrdinalIgnoreCase);
+
+            if (!isMatch)
+            {
+                updatedDtos.Add(dto);
+                continue;
+            }
+
+            UpdateStatus nextStatus;
+            if (string.IsNullOrWhiteSpace(dto.LatestVersion))
+            {
+                nextStatus = UpdateStatus.Unknown;
+            }
+            else if (SemVer.AreVersionsEquivalent(targetBackup.Version, dto.LatestVersion))
+            {
+                nextStatus = UpdateStatus.UpToDate;
+            }
+            else if (SemVer.CompareVersions(targetBackup.Version, dto.LatestVersion) > 0)
+            {
+                nextStatus = UpdateStatus.NewerInstalled;
+            }
+            else if (!string.IsNullOrWhiteSpace(dto.BlockReason))
+            {
+                nextStatus = UpdateStatus.UpdateBlocked;
+            }
+            else
+            {
+                nextStatus = UpdateStatus.UpdateAvailable;
+            }
+
+            updatedDtos.Add(
+                dto with
+                {
+                    LocalVersion = targetBackup.Version,
+                    LocalSptVersion = null,
+                    Status = nextStatus.ToString(),
+                    IncompatibilityReason = null,
+                    IsIgnored = false,
+                    IgnoreSource = null,
+                    AddedDependencies = null,
+                    RemovedDependencies = null,
+                }
+            );
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await _scanCacheService.SaveCacheAsync(
+                cached with
+                {
+                    CachedAtUtc = DateTimeOffset.UtcNow,
+                    Response = cached.Response with { Mods = updatedDtos },
+                },
+                cancellationToken
+            );
+        }
     }
 }
