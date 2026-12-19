@@ -50,22 +50,34 @@ public static class SystemEndpoints
     )
     {
         PickFolderRequest? req = null;
-        if (httpRequest.ContentLength is > 0 || httpRequest.HasJsonContentType())
+        if (
+            httpRequest.ContentLength is > 0
+            || !string.IsNullOrWhiteSpace(httpRequest.ContentType)
+            || httpRequest.Headers.ContainsKey("Transfer-Encoding")
+        )
         {
-            try
+            if (!httpRequest.HasJsonContentType())
             {
-                req = await httpRequest.ReadFromJsonAsync(
-                    CheckModsExtendedJsonSerializerContext.Default.PickFolderRequest,
-                    token
-                );
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             }
-            catch (OperationCanceledException)
+
+            if (httpRequest.ContentLength is null or > 0 || httpRequest.Headers.ContainsKey("Transfer-Encoding"))
             {
-                throw;
-            }
-            catch (JsonException)
-            {
-                // Ignore empty/malformed optional body
+                try
+                {
+                    req = await httpRequest.ReadFromJsonAsync(
+                        CheckModsExtendedJsonSerializerContext.Default.PickFolderRequest,
+                        token
+                    );
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (JsonException)
+                {
+                    // Ignore empty/malformed optional body
+                }
             }
         }
 
@@ -79,8 +91,7 @@ public static class SystemEndpoints
         {
             var activeArgs = WebEndpoints.ResolveActiveArgs(cmdArgs, pendingScanState);
             initialPath =
-                initService.ResolveSptPath(activeArgs)
-                ?? (activeArgs.Length > 0 ? SecurityHelper.GetSafePath(activeArgs[0]) : null);
+                initService.ResolveSptPath(activeArgs) ?? WebEndpoints.ResolveSafePositionalFallback(activeArgs);
         }
 
         var selected = await folderPicker.PickFolderAsync(initialPath, token);
@@ -150,22 +161,34 @@ public static class SystemEndpoints
     )
     {
         DiagExportRequest? req = null;
-        if (httpRequest.ContentLength is > 0 || httpRequest.HasJsonContentType())
+        if (
+            httpRequest.ContentLength is > 0
+            || !string.IsNullOrWhiteSpace(httpRequest.ContentType)
+            || httpRequest.Headers.ContainsKey("Transfer-Encoding")
+        )
         {
-            try
+            if (!httpRequest.HasJsonContentType())
             {
-                req = await httpRequest.ReadFromJsonAsync(
-                    CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest,
-                    token
-                );
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             }
-            catch (OperationCanceledException)
+
+            if (httpRequest.ContentLength is null or > 0 || httpRequest.Headers.ContainsKey("Transfer-Encoding"))
             {
-                throw;
-            }
-            catch (JsonException)
-            {
-                // Ignore empty/malformed optional body and fall back to default output path
+                try
+                {
+                    req = await httpRequest.ReadFromJsonAsync(
+                        CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest,
+                        token
+                    );
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (JsonException)
+                {
+                    // Ignore empty/malformed optional body and fall back to default output path
+                }
             }
         }
 
@@ -275,13 +298,13 @@ public static class SystemEndpoints
         await WebEndpoints.WorkspaceLock.WaitAsync(token);
         try
         {
+            var success = await maintenanceService.CleanAppDataAsync(token);
             pluginScanCache.Clear();
             cacheManager.Clear();
             pendingScanState.UpdateState([], []);
             ignoredUpdateStore?.ClearCache();
             confirmedMatchStore?.ClearCache();
 
-            var success = await maintenanceService.CleanAppDataAsync(token);
             if (!success)
             {
                 return Results.BadRequest(

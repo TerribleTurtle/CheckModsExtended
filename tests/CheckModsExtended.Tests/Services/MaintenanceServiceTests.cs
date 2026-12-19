@@ -137,4 +137,85 @@ public sealed class MaintenanceServiceTests : IDisposable
         Assert.False(fakeFs.FileExists(rootFile));
         Assert.False(fakeFs.DirectoryExists(cacheDir));
     }
+
+    [Fact]
+    public async Task CleanAppDataAsync_deletes_only_owned_files_and_folders_preserving_non_owned_user_data()
+    {
+        var fakeFs = new FakeFileSystem();
+        var appData = Path.Combine(Path.GetTempPath(), "fake_maint_allowlist_" + Guid.NewGuid().ToString("N"));
+        var backupsDir = Path.Combine(appData, "backups");
+        var scanCachesDir = Path.Combine(appData, "scan_caches");
+        var logsDir = Path.Combine(appData, "logs");
+        var stagingDir = Path.Combine(appData, "staging", "job1");
+        var userModsDir = Path.Combine(appData, "user", "mods", "MyMod");
+        var bepInExDir = Path.Combine(appData, "BepInEx", "plugins");
+
+        fakeFs.CreateDirectory(backupsDir);
+        fakeFs.CreateDirectory(scanCachesDir);
+        fakeFs.CreateDirectory(logsDir);
+        fakeFs.CreateDirectory(stagingDir);
+        fakeFs.CreateDirectory(userModsDir);
+        fakeFs.CreateDirectory(bepInExDir);
+
+        // Owned files
+        var scanCache = Path.Combine(appData, "scan_cache.json");
+        var confirmedMatches = Path.Combine(appData, "confirmed_matches.json");
+        var ignoredUpdates = Path.Combine(appData, "ignored-updates.json");
+        var customRelativeIgnores = Path.Combine(appData, "custom-ignores.json");
+        var apiKeyFile = Path.Combine(appData, "apikey.txt");
+        var orphanTmp = Path.Combine(appData, "scan_cache.json.deadbeef.tmp");
+        var perPathCache = Path.Combine(scanCachesDir, "scan_cache_111.json");
+        var logFile = Path.Combine(logsDir, "checkmod.log");
+        var stagedZip = Path.Combine(stagingDir, "archive.zip");
+        fakeFs.Files[scanCache] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.Files[confirmedMatches] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.Files[ignoredUpdates] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.Files[customRelativeIgnores] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.Files[apiKeyFile] = Encoding.UTF8.GetBytes("secret");
+        fakeFs.Files[orphanTmp] = Encoding.UTF8.GetBytes("tmp");
+        fakeFs.Files[perPathCache] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.Files[logFile] = Encoding.UTF8.GetBytes("log");
+        fakeFs.Files[stagedZip] = Encoding.UTF8.GetBytes("zip");
+
+        // Preserved backups + non-owned user/SPT files
+        var backupZip = Path.Combine(backupsDir, "mod-1.0.0.zip");
+        var sptServerExe = Path.Combine(appData, "SPT.Server.exe");
+        var userNotes = Path.Combine(appData, "important-notes.txt");
+        var userModPkg = Path.Combine(userModsDir, "package.json");
+        var clientPluginDll = Path.Combine(bepInExDir, "SAIN.dll");
+        fakeFs.Files[backupZip] = Encoding.UTF8.GetBytes("backup");
+        fakeFs.Files[sptServerExe] = Encoding.UTF8.GetBytes("exe");
+        fakeFs.Files[userNotes] = Encoding.UTF8.GetBytes("notes");
+        fakeFs.Files[userModPkg] = Encoding.UTF8.GetBytes("{}");
+        fakeFs.Files[clientPluginDll] = Encoding.UTF8.GetBytes("dll");
+
+        var service = new MaintenanceService(
+            Options.Create(new AppPaths { AppDataDirectory = appData }),
+            fakeFs,
+            Options.Create(new IgnoredUpdateOptions { FilePath = "custom-ignores.json" })
+        );
+
+        var cleaned = await service.CleanAppDataAsync();
+
+        Assert.True(cleaned);
+        Assert.False(fakeFs.FileExists(scanCache));
+        Assert.False(fakeFs.FileExists(confirmedMatches));
+        Assert.False(fakeFs.FileExists(ignoredUpdates));
+        Assert.False(fakeFs.FileExists(customRelativeIgnores));
+        Assert.False(fakeFs.FileExists(apiKeyFile));
+        Assert.False(fakeFs.FileExists(orphanTmp));
+        Assert.False(fakeFs.FileExists(perPathCache));
+        Assert.False(fakeFs.FileExists(logFile));
+        Assert.False(fakeFs.FileExists(stagedZip));
+        Assert.False(fakeFs.DirectoryExists(scanCachesDir));
+        Assert.False(fakeFs.DirectoryExists(logsDir));
+        Assert.False(fakeFs.DirectoryExists(Path.Combine(appData, "staging")));
+
+        Assert.True(fakeFs.FileExists(backupZip));
+        Assert.True(fakeFs.FileExists(sptServerExe));
+        Assert.True(fakeFs.FileExists(userNotes));
+        Assert.True(fakeFs.FileExists(userModPkg));
+        Assert.True(fakeFs.FileExists(clientPluginDll));
+        Assert.True(fakeFs.DirectoryExists(appData));
+    }
 }

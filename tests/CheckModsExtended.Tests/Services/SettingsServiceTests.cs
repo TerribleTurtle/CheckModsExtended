@@ -451,6 +451,40 @@ public sealed class SettingsServiceTests
         Assert.Equal(10, ignored.GetProperty("RemoteTimeoutSeconds").GetInt32());
     }
 
+    [Fact]
+    public async Task UpdateSettingsAsync_rejects_cleartext_non_loopback_urls_while_allowing_https_and_loopback_http()
+    {
+        var nonLoopbackForge = """{"ForgeApiOptions": {"BaseUrl": "http://evil.example.com/api/v0/"}}""";
+        Assert.True((await _settingsService.UpdateSettingsAsync(nonLoopbackForge)).IsT1);
+
+        var flatNonLoopbackForge = """{"ForgeApiOptions:BaseUrl": "http://192.168.1.10/api/v0/"}""";
+        Assert.True((await _settingsService.UpdateSettingsAsync(flatNonLoopbackForge)).IsT1);
+
+        var nonLoopbackRemote = """{"IgnoredUpdateOptions": {"RemoteUrl": "http://evil.example.com/ignores.json"}}""";
+        Assert.True((await _settingsService.UpdateSettingsAsync(nonLoopbackRemote)).IsT1);
+
+        var fileSchemeRemote = """{"IgnoredUpdateOptions:RemoteUrl": "file:///C:/Temp/ignores.json"}""";
+        Assert.True((await _settingsService.UpdateSettingsAsync(fileSchemeRemote)).IsT1);
+
+        var updateActionBadUrl = await _settingsService.UpdateIgnoredUpdateOptionsAsync(o =>
+        {
+            o.RemoteUrl = "http://evil.example.com/ignores.json";
+        });
+        Assert.True(updateActionBadUrl.IsT1);
+        Assert.False(_fileSystem.FileExists("appsettings.json"));
+
+        var loopbackAndHttps = """
+            {
+              "ForgeApiOptions": { "BaseUrl": "http://127.0.0.1:18080/api/v0/" },
+              "IgnoredUpdateOptions": { "RemoteUrl": "https://example.com/ignores.json" }
+            }
+            """;
+        Assert.True((await _settingsService.UpdateSettingsAsync(loopbackAndHttps)).IsT0);
+
+        var emptyRemote = """{"IgnoredUpdateOptions": {"RemoteUrl": ""}}""";
+        Assert.True((await _settingsService.UpdateSettingsAsync(emptyRemote)).IsT0);
+    }
+
     private sealed class DelayedReadFileSystem(FakeFileSystem inner, int delayMs) : CheckModsExtended.Utils.IFileSystem
     {
         public bool FileExists(string path)

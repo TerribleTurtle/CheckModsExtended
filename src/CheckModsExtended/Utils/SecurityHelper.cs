@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 
 namespace CheckModsExtended.Utils;
@@ -140,6 +141,97 @@ public static class SecurityHelper
     }
 
     /// <summary>
+    /// Validates whether a string is an absolute HTTPS URI or a loopback HTTP URI safe for external requests or browser launch.
+    /// </summary>
+    /// <param name="url">The candidate URL string.</param>
+    /// <param name="safeUri">When this method returns <c>true</c>, contains the validated <see cref="Uri"/>.</param>
+    /// <returns><c>true</c> if <paramref name="url"/> is an HTTPS or loopback HTTP URI; otherwise, <c>false</c>.</returns>
+    public static bool TryGetSafeHttpUri(string? url, [NotNullWhen(true)] out Uri? safeUri)
+    {
+        safeUri = null;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return false;
+        }
+
+        var trimmed = url.Trim();
+        if (trimmed.AsSpan().IndexOfAny('\r', '\n', '\0') >= 0)
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (
+            string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            || (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback)
+        )
+        {
+            safeUri = uri;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Validates whether a target is safe to open via the system shell or browser and resolves its canonical URI or directory path.
+    /// Returns <c>true</c> only for absolute HTTPS URIs, HTTP loopback URIs, or fully qualified existing local directories.
+    /// </summary>
+    /// <param name="target">The target URI or local directory path.</param>
+    /// <param name="canonicalTarget">When this method returns <c>true</c>, contains the canonical URI or full directory path.</param>
+    /// <param name="allowedBaseDirectory">Optional base directory restriction for directory paths.</param>
+    /// <param name="fileSystem">Optional file system abstraction for directory checks.</param>
+    /// <returns><c>true</c> if the target is safe to open; otherwise, <c>false</c>.</returns>
+    public static bool TryResolveSystemOpenTarget(
+        string? target,
+        [NotNullWhen(true)] out string? canonicalTarget,
+        string? allowedBaseDirectory = null,
+        IFileSystem? fileSystem = null
+    )
+    {
+        canonicalTarget = null;
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return false;
+        }
+
+        if (TryGetSafeHttpUri(target, out var safeUri))
+        {
+            canonicalTarget = safeUri.AbsoluteUri;
+            return true;
+        }
+
+        var trimmed = target.Trim();
+        if (
+            trimmed.AsSpan().IndexOfAny('\r', '\n', '\0') >= 0
+            || trimmed.StartsWith(@"\\", StringComparison.Ordinal)
+            || trimmed.StartsWith("//", StringComparison.Ordinal)
+            || !Path.IsPathFullyQualified(trimmed)
+        )
+        {
+            return false;
+        }
+
+        var safePath = GetSafePath(trimmed, allowedBaseDirectory);
+        if (safePath is null)
+        {
+            return false;
+        }
+
+        if (!(fileSystem?.DirectoryExists(safePath) ?? Directory.Exists(safePath)))
+        {
+            return false;
+        }
+
+        canonicalTarget = safePath;
+        return true;
+    }
+
+    /// <summary>
     /// Validates whether a target is safe to open via the system shell or browser.
     /// Returns true only for absolute HTTPS URIs, HTTP loopback URIs, or existing local directories.
     /// </summary>
@@ -153,33 +245,6 @@ public static class SecurityHelper
         IFileSystem? fileSystem = null
     )
     {
-        if (string.IsNullOrWhiteSpace(target))
-        {
-            return false;
-        }
-
-        if (Uri.TryCreate(target, UriKind.Absolute, out var uri))
-        {
-            if (
-                string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-                || (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback)
-            )
-            {
-                return true;
-            }
-        }
-
-        if (target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var safePath = GetSafePath(target, allowedBaseDirectory);
-        if (safePath is null)
-        {
-            return false;
-        }
-
-        return fileSystem?.DirectoryExists(safePath) ?? Directory.Exists(safePath);
+        return TryResolveSystemOpenTarget(target, out _, allowedBaseDirectory, fileSystem);
     }
 }

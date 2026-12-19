@@ -141,10 +141,9 @@ public sealed class IgnoredUpdateWorkflow(
 
         foreach (var mod in openable)
         {
-            var url =
-                !string.IsNullOrWhiteSpace(mod.Api.ApiUrl) ? mod.Api.ApiUrl
-                : mod.Api.ApiModId.HasValue ? ForgeUrls.ModPage(mod.Api.ApiModId.Value, mod.Api.ApiSlug)
-                : null;
+            var url = SecurityHelper.TryGetSafeHttpUri(mod.Api.ApiUrl, out var safeDetailUri)
+                ? safeDetailUri.AbsoluteUri
+                : (mod.Api.ApiModId.HasValue ? ForgeUrls.ModPage(mod.Api.ApiModId.Value, mod.Api.ApiSlug) : null);
 
             if (!string.IsNullOrWhiteSpace(url) && seen.Add(url))
             {

@@ -35,6 +35,13 @@ public sealed class ModInstallerService(
     private readonly ILogger<ModInstallerService> _logger = logger ?? NullLogger<ModInstallerService>.Instance;
     private readonly IFileSystem _fileSystem = fileSystem ?? new FileSystem();
 
+    internal const int DefaultMaxArchiveEntries = 10_000;
+    internal const long DefaultMaxExtractedBytes = 2L * 1024 * 1024 * 1024;
+
+    internal int MaxArchiveEntries { get; init; } = DefaultMaxArchiveEntries;
+    internal long MaxExtractedBytes { get; init; } = DefaultMaxExtractedBytes;
+    internal TimeSpan ExternalExtractionTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
     /// <inheritdoc />
     public async Task<ModInstallResult> InstallModUpdateAsync(
         Mod mod,
@@ -207,6 +214,34 @@ public sealed class ModInstallerService(
                     ErrorMessage: null,
                     BackupPath: null,
                     ConfigNotices: dryRunNotices,
+                    PlannedActions: plan.Actions,
+                    TargetDirectoriesToClean: plan.TargetDirectoriesToClean
+                );
+            }
+
+            // Pre-flight exclusive lock verification before creating/pruning backups or mutating disk
+            if (
+                !TryVerifyTargetFilesUnlocked(
+                    mod,
+                    plan,
+                    sptPath,
+                    options.KeepExtraFiles,
+                    cancellationToken,
+                    out var lockErrorMessage
+                )
+            )
+            {
+                return new ModInstallResult(
+                    mod.DisplayName,
+                    mod.Api.ApiModId,
+                    mod.Local.LocalVersion,
+                    resolvedTargetVersion,
+                    Success: false,
+                    RolledBack: false,
+                    AuthorUnbumpedVersionWarning: false,
+                    ErrorMessage: lockErrorMessage,
+                    BackupPath: null,
+                    ConfigNotices: [],
                     PlannedActions: plan.Actions,
                     TargetDirectoriesToClean: plan.TargetDirectoriesToClean
                 );
@@ -473,7 +508,7 @@ public sealed class ModInstallerService(
 
         if (isZip)
         {
-            return ExtractZipSafely(archive.FilePath, destinationDirectory);
+            return await ExtractZipSafelyAsync(archive.FilePath, destinationDirectory, cancellationToken);
         }
 
         var isSevenZipOrRar =
@@ -490,10 +525,16 @@ public sealed class ModInstallerService(
         return (false, "Unrecognized or unsupported archive container format.");
     }
 
-    private (bool Success, string? ErrorMessage) ExtractZipSafely(string archivePath, string destinationDirectory)
+    private async Task<(bool Success, string? ErrorMessage)> ExtractZipSafelyAsync(
+        string archivePath,
+        string destinationDirectory,
+        CancellationToken cancellationToken
+    )
     {
         const int UnixFileTypeMask = 0xF000;
         const int UnixSymlinkType = 0xA000;
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var destFull =
             Path.GetFullPath(destinationDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
@@ -507,15 +548,39 @@ public sealed class ModInstallerService(
             using (var zipStream = _fileSystem.OpenRead(archivePath))
             using (var zip = new ZipArchive(zipStream, ZipArchiveMode.Read))
             {
+                if (zip.Entries.Count > MaxArchiveEntries)
+                {
+                    return (
+                        false,
+                        $"Archive entry count ({zip.Entries.Count}) exceeds maximum allowed limit ({MaxArchiveEntries})."
+                    );
+                }
+
                 var plannedEntries = new List<(ZipArchiveEntry Entry, string TargetPath, bool IsDirectory)>(
                     zip.Entries.Count
                 );
+                long declaredBytes = 0;
 
                 foreach (var entry in zip.Entries)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+
                     if (((entry.ExternalAttributes >> 16) & UnixFileTypeMask) == UnixSymlinkType)
                     {
                         return (false, $"Archive contains unsupported symbolic link: {entry.FullName}");
+                    }
+
+                    if (entry.Length > 0)
+                    {
+                        if (entry.Length > MaxExtractedBytes - declaredBytes)
+                        {
+                            return (
+                                false,
+                                $"Archive uncompressed size exceeds maximum allowed limit ({MaxExtractedBytes} bytes)."
+                            );
+                        }
+
+                        declaredBytes += entry.Length;
                     }
 
                     var normalizedName = entry.FullName.Replace('\\', '/');
@@ -538,8 +603,13 @@ public sealed class ModInstallerService(
                     plannedEntries.Add((entry, targetPath, isDirectory));
                 }
 
+                var copyBuffer = new byte[81920];
+                long totalExtractedBytes = 0;
+
                 foreach (var (entry, targetPath, isDirectory) in plannedEntries)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+
                     if (isDirectory)
                     {
                         _fileSystem.CreateDirectory(targetPath);
@@ -552,18 +622,41 @@ public sealed class ModInstallerService(
                         _fileSystem.CreateDirectory(parentDir);
                     }
 
-                    using var entryStream = entry.Open();
-                    using var destStream = _fileSystem.Open(
+                    await using var entryStream = entry.Open();
+                    await using var destStream = _fileSystem.Open(
                         targetPath,
                         FileMode.Create,
                         FileAccess.Write,
                         FileShare.None
                     );
-                    entryStream.CopyTo(destStream);
+
+                    while (true)
+                    {
+                        var read = await entryStream.ReadAsync(copyBuffer, cancellationToken);
+                        if (read == 0)
+                        {
+                            break;
+                        }
+
+                        totalExtractedBytes += read;
+                        if (totalExtractedBytes > MaxExtractedBytes)
+                        {
+                            return (
+                                false,
+                                $"Extracted archive size exceeds maximum allowed limit ({MaxExtractedBytes} bytes)."
+                            );
+                        }
+
+                        await destStream.WriteAsync(copyBuffer.AsMemory(0, read), cancellationToken);
+                    }
                 }
             }
 
             return (true, null);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -584,23 +677,20 @@ public sealed class ModInstallerService(
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
 
-        var tarArgs = $"-xf \"{archivePath}\" -C \"{destinationDirectory}\"";
-        var sevenZipArgs = $"x \"{archivePath}\" -o\"{destinationDirectory}\" -y -p\"\"";
-
         var candidates = OperatingSystem.IsLinux()
-            ? new (string FileName, string Arguments)[]
+            ? new (string FileName, bool IsSevenZip)[]
             {
-                ("bsdtar", tarArgs),
-                ("7z", sevenZipArgs),
-                ("7zz", sevenZipArgs),
-                ("tar", tarArgs),
+                ("bsdtar", false),
+                ("7z", true),
+                ("7zz", true),
+                ("tar", false),
             }
-            : new (string FileName, string Arguments)[]
+            : new (string FileName, bool IsSevenZip)[]
             {
-                ("tar", tarArgs),
-                ("bsdtar", tarArgs),
-                ("7z", sevenZipArgs),
-                ("7zz", sevenZipArgs),
+                ("tar", false),
+                ("bsdtar", false),
+                ("7z", true),
+                ("7zz", true),
             };
 
         var extracted = false;
@@ -608,6 +698,8 @@ public sealed class ModInstallerService(
 
         foreach (var candidate in candidates)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (_fileSystem.DirectoryExists(destinationDirectory))
             {
                 _fileSystem.DeleteDirectory(destinationDirectory, true);
@@ -618,13 +710,28 @@ public sealed class ModInstallerService(
             var startInfo = new ProcessStartInfo
             {
                 FileName = candidate.FileName,
-                Arguments = candidate.Arguments,
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
+
+            if (candidate.IsSevenZip)
+            {
+                startInfo.ArgumentList.Add("x");
+                startInfo.ArgumentList.Add(archivePath);
+                startInfo.ArgumentList.Add($"-o{destinationDirectory}");
+                startInfo.ArgumentList.Add("-y");
+                startInfo.ArgumentList.Add("-p");
+            }
+            else
+            {
+                startInfo.ArgumentList.Add("-xf");
+                startInfo.ArgumentList.Add(archivePath);
+                startInfo.ArgumentList.Add("-C");
+                startInfo.ArgumentList.Add(destinationDirectory);
+            }
 
             Process? process;
             try
@@ -642,7 +749,10 @@ public sealed class ModInstallerService(
             }
 
             using (process)
+            using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
+                timeoutCts.CancelAfter(ExternalExtractionTimeout);
+
                 try
                 {
                     process.StandardInput.Close();
@@ -658,10 +768,10 @@ public sealed class ModInstallerService(
 
                 try
                 {
-                    var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-                    var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+                    var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+                    var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
 
-                    await Task.WhenAll(process.WaitForExitAsync(cancellationToken), stdoutTask, stderrTask);
+                    await Task.WhenAll(process.WaitForExitAsync(timeoutCts.Token), stdoutTask, stderrTask);
 
                     if (process.ExitCode == 0)
                     {
@@ -695,7 +805,15 @@ public sealed class ModInstallerService(
                         );
                     }
 
-                    throw;
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+
+                    return (
+                        false,
+                        $"Archive extraction via {candidate.FileName} timed out after {ExternalExtractionTimeout.TotalSeconds:0.#} seconds."
+                    );
                 }
             }
         }
@@ -733,6 +851,8 @@ public sealed class ModInstallerService(
 
         var directoryQueue = new Queue<DirectoryInfo>();
         directoryQueue.Enqueue(rootInfo);
+        var extractedEntryCount = 0;
+        long extractedTotalBytes = 0;
 
         while (directoryQueue.Count > 0)
         {
@@ -741,6 +861,12 @@ public sealed class ModInstallerService(
 
             foreach (var entry in currentDir.EnumerateFileSystemInfos())
             {
+                extractedEntryCount++;
+                if (extractedEntryCount > MaxArchiveEntries)
+                {
+                    return (false, $"Archive entry count exceeds maximum allowed limit ({MaxArchiveEntries}).");
+                }
+
                 if ((entry.Attributes & FileAttributes.ReparsePoint) != 0 || entry.LinkTarget is not null)
                 {
                     return (
@@ -758,6 +884,17 @@ public sealed class ModInstallerService(
                 if (entry is DirectoryInfo subDir)
                 {
                     directoryQueue.Enqueue(subDir);
+                }
+                else if (entry is FileInfo fileInfo)
+                {
+                    extractedTotalBytes += fileInfo.Length;
+                    if (extractedTotalBytes > MaxExtractedBytes)
+                    {
+                        return (
+                            false,
+                            $"Extracted archive size exceeds maximum allowed limit ({MaxExtractedBytes} bytes)."
+                        );
+                    }
                 }
             }
         }
@@ -823,8 +960,94 @@ public sealed class ModInstallerService(
         return relativePaths.ToList();
     }
 
-    private void CleanStaleLooseComponentFiles(Mod mod, ModUpdatePlan plan, string sptPath)
+    private bool TryVerifyTargetFilesUnlocked(
+        Mod mod,
+        ModUpdatePlan plan,
+        string sptPath,
+        bool keepExtraFiles,
+        CancellationToken cancellationToken,
+        out string? errorMessage
+    )
     {
+        errorMessage = null;
+        var candidatesToCheck = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (!keepExtraFiles)
+        {
+            foreach (var dir in plan.TargetDirectoriesToClean)
+            {
+                if (_fileSystem.DirectoryExists(dir))
+                {
+                    foreach (var file in _fileSystem.GetFiles(dir, "*", SearchOption.AllDirectories))
+                    {
+                        if (!ArchiveLayoutAnalyzer.IsConfigFile(file))
+                        {
+                            candidatesToCheck.Add(Path.GetFullPath(file));
+                        }
+                    }
+                }
+            }
+
+            foreach (var staleLooseFile in GetStaleLooseComponentFiles(mod, plan, sptPath))
+            {
+                candidatesToCheck.Add(staleLooseFile);
+            }
+        }
+
+        foreach (var action in plan.Actions)
+        {
+            var destFile = Path.GetFullPath(action.TargetAbsolutePath);
+            if (action.IsConfigFile && _fileSystem.FileExists(destFile))
+            {
+                var dotNewFile = destFile + ".new";
+                if (_fileSystem.FileExists(dotNewFile))
+                {
+                    candidatesToCheck.Add(dotNewFile);
+                }
+            }
+            else if (_fileSystem.FileExists(destFile))
+            {
+                candidatesToCheck.Add(destFile);
+            }
+        }
+
+        foreach (var candidatePath in candidatesToCheck)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_fileSystem.FileExists(candidatePath))
+            {
+                continue;
+            }
+
+            try
+            {
+                using var probeStream = _fileSystem.Open(
+                    candidatePath,
+                    FileMode.Open,
+                    FileAccess.ReadWrite,
+                    FileShare.None
+                );
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Pre-flight file lock check failed for {LockedFile} on mod {ModName}",
+                    candidatePath,
+                    mod.DisplayName
+                );
+                errorMessage =
+                    $"Cannot update mod while '{Path.GetFileName(candidatePath)}' is locked or in use: {ex.Message}";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private List<string> GetStaleLooseComponentFiles(Mod mod, ModUpdatePlan plan, string sptPath)
+    {
+        var results = new List<string>();
         var plannedTargets = plan
             .Actions.Select(a => Path.GetFullPath(a.TargetAbsolutePath))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -832,7 +1055,7 @@ public sealed class ModInstallerService(
         bool hasClientActions = plan.Actions.Any(a => !a.IsServerComponent);
         if (!hasClientActions)
         {
-            return;
+            return results;
         }
 
         var candidatePaths = new[] { mod.Local.FilePath, mod.Local.PairedComponentPath };
@@ -859,19 +1082,18 @@ public sealed class ModInstallerService(
             var parentDir = Path.GetDirectoryName(fullPath);
             if (!string.IsNullOrEmpty(parentDir) && IsSharedRootModsDirectory(parentDir))
             {
-                try
-                {
-                    _fileSystem.DeleteFile(fullPath);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to delete stale loose component file {Path}", fullPath);
-                }
+                results.Add(fullPath);
             }
+        }
+
+        return results;
+    }
+
+    private void CleanStaleLooseComponentFiles(Mod mod, ModUpdatePlan plan, string sptPath)
+    {
+        foreach (var fullPath in GetStaleLooseComponentFiles(mod, plan, sptPath))
+        {
+            _fileSystem.DeleteFile(fullPath);
         }
     }
 
@@ -886,18 +1108,7 @@ public sealed class ModInstallerService(
         {
             if (!ArchiveLayoutAnalyzer.IsConfigFile(file))
             {
-                try
-                {
-                    _fileSystem.DeleteFile(file);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to delete file {File} while cleaning directory", file);
-                }
+                _fileSystem.DeleteFile(file);
             }
         }
 

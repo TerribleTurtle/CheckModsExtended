@@ -209,9 +209,26 @@ public sealed class ConfirmedMatchStore : IConfirmedMatchStore, IDisposable
             CheckModsExtendedJsonSerializerContext.Default.DictionaryStringInt32
         );
 
-        var tempPath = _resolvedFilePath + ".tmp";
-        await _fileSystem.WriteAllTextAsync(tempPath, outJson, cancellationToken);
-        _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
+        var tempPath = $"{_resolvedFilePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await _fileSystem.WriteAllTextAsync(tempPath, outJson, cancellationToken);
+            _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
+        }
+        finally
+        {
+            try
+            {
+                if (_fileSystem.FileExists(tempPath))
+                {
+                    _fileSystem.DeleteFile(tempPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogDebug(ex, "Failed to delete temporary confirmed matches file {TempPath}", tempPath);
+            }
+        }
 
         _cachedConfirmedMatches = matches;
     }

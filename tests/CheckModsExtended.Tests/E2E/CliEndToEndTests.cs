@@ -1187,6 +1187,7 @@ public sealed class CliEndToEndTests
             var exitLong = await Program.Main(["gui", "--help"]);
             Assert.Equal(ExitCodes.Success, exitLong);
             Assert.Contains("--host", testConsole.Output);
+            Assert.Contains("--allowed-hosts", testConsole.Output);
             Assert.Contains("--port", testConsole.Output);
             Assert.Contains("--no-browser", testConsole.Output);
             Assert.DoesNotContain("Starting CheckModsExtended Web Manager", testConsole.Output);

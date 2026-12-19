@@ -108,7 +108,7 @@ public sealed class DiagnosticService : IDiagnosticService
 
             if (explicitTargetZipPath is not null)
             {
-                _fileSystem.MoveFile(tempZipPath, explicitTargetZipPath, overwrite: true);
+                _fileSystem.MoveFile(tempZipPath, explicitTargetZipPath, overwrite: false);
                 return Task.FromResult<string?>(explicitTargetZipPath);
             }
 
@@ -207,13 +207,21 @@ public sealed class DiagnosticService : IDiagnosticService
             return BuildUniqueZipPath(normalizedDest, zipFileName);
         }
 
-        var parentDir = Path.GetDirectoryName(Path.GetFullPath(normalizedDest));
+        if (_fileSystem.DirectoryExists(normalizedDest))
+        {
+            return normalizedDest;
+        }
+
+        var fullDest = Path.GetFullPath(normalizedDest);
+        var parentDir = Path.GetDirectoryName(fullDest);
         if (!string.IsNullOrEmpty(parentDir) && !_fileSystem.DirectoryExists(parentDir))
         {
             _fileSystem.CreateDirectory(parentDir);
         }
 
-        return normalizedDest;
+        var targetDirectory = Path.GetDirectoryName(normalizedDest);
+        var effectiveDir = string.IsNullOrEmpty(targetDirectory) ? (parentDir ?? ".") : targetDirectory;
+        return BuildUniqueZipPath(effectiveDir, Path.GetFileName(normalizedDest));
     }
 
     private void WriteZipArchive(

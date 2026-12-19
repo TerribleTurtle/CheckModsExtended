@@ -280,4 +280,39 @@ public class DiagnosticServiceTests : IDisposable
             Assert.Equal(Path.Combine(appData, "logs", "drive-rel.log"), driveRelativeResolved);
         }
     }
+
+    [Fact]
+    public async Task ExportLogsAsync_ExplicitZipTarget_PreservesCheckModsDiagnosticsNameWhenNew_AndNeverOverwritesExistingZip()
+    {
+        var fakeFs = new FakeFileSystem();
+        var appDataDir = Path.Combine(Path.GetTempPath(), "diag_no_overwrite_appdata");
+        var logsDir = Path.Combine(appDataDir, "logs");
+        var outDir = Path.Combine(Path.GetTempPath(), "diag_no_overwrite_out");
+        var requestedZip = Path.Combine(outDir, "CheckMods-Diagnostics.zip");
+
+        fakeFs.CreateDirectory(logsDir);
+        fakeFs.Files[Path.Combine(logsDir, "checkmod.log")] = Encoding.UTF8.GetBytes("log entry");
+
+        var service = new DiagnosticService(
+            Options.Create(new AppPaths { AppDataDirectory = appDataDir }),
+            Options.Create(new LoggingOptions()),
+            fakeFs
+        );
+
+        // 1. Non-colliding export keeps exact CheckMods-Diagnostics.zip filename
+        var firstExport = await service.ExportLogsAsync(requestedZip);
+        Assert.Equal(requestedZip, firstExport);
+        Assert.True(fakeFs.FileExists(requestedZip));
+
+        // 2. Colliding export NEVER overwrites existing .zip archive (e.g. an existing backup or prior export)
+        var protectedBytes = Encoding.UTF8.GetBytes("EXISTING-ARCHIVE-MUST-SURVIVE");
+        fakeFs.Files[requestedZip] = protectedBytes;
+
+        var secondExport = await service.ExportLogsAsync(requestedZip);
+        Assert.NotNull(secondExport);
+        Assert.NotEqual(requestedZip, secondExport);
+        Assert.Equal(Path.Combine(outDir, "CheckMods-Diagnostics-1.zip"), secondExport);
+        Assert.Equal(protectedBytes, fakeFs.Files[requestedZip]);
+        Assert.True(fakeFs.FileExists(secondExport!));
+    }
 }

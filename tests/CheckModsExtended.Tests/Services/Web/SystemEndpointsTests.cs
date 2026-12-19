@@ -947,4 +947,133 @@ public sealed class SystemEndpointsTests
             return Task.FromResult(CleanResult);
         }
     }
+
+    [Fact]
+    public async Task Clean_app_data_clears_store_caches_after_disk_deletion_preventing_stale_reload()
+    {
+        var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+        var appData = Path.Combine(Path.GetTempPath(), "cme_clean_race_" + Guid.NewGuid().ToString("N"));
+        fakeFs.CreateDirectory(appData);
+        var appPaths = Microsoft.Extensions.Options.Options.Create(new AppPaths { AppDataDirectory = appData });
+        var ignoredStore = new IgnoredUpdateStore(
+            Microsoft.Extensions.Options.Options.Create(new IgnoredUpdateOptions()),
+            appPaths,
+            fakeFs
+        );
+        var confirmedStore = new ConfirmedMatchStore(
+            fakeFs,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ConfirmedMatchStore>.Instance,
+            appPaths
+        );
+
+        await ignoredStore.SaveAsync([new IgnoredUpdate(42, "1.0.0", "2.0.0", Name: "RaceMod")]);
+        await confirmedStore.SaveConfirmationAsync("com.race.mod", 42);
+
+        // Simulate a concurrent reader hydrating both store caches mid-CleanAppDataAsync right before files vanish
+        var racingMaintenance = new RacingCleanMaintenanceService(async ct =>
+        {
+            _ = await ignoredStore.LoadAsync(ct);
+            _ = await confirmedStore.LoadAsync(ct);
+            foreach (var file in fakeFs.GetFiles(appData, "*", SearchOption.AllDirectories))
+            {
+                fakeFs.DeleteFile(file);
+            }
+            return true;
+        });
+
+        var app = WebManagerHost.BuildApp(
+            ["--port", "0", "--no-browser"],
+            services =>
+            {
+                services.AddSingleton<IMaintenanceService>(racingMaintenance);
+                services.AddSingleton<IIgnoredUpdateStore>(ignoredStore);
+                services.AddSingleton<IConfirmedMatchStore>(confirmedStore);
+            }
+        );
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var address = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses.First();
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+
+            var resp = await client.PostAsync("/api/system/clean", null);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+            Assert.Empty(await ignoredStore.LoadAsync());
+            Assert.Empty(await confirmedStore.LoadAsync());
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    private sealed class RacingCleanMaintenanceService(Func<CancellationToken, Task<bool>> onClean)
+        : IMaintenanceService
+    {
+        public Task<bool> CleanAppDataAsync(CancellationToken cancellationToken = default)
+        {
+            return onClean(cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Export_diagnostics_sets_exact_directory_for_system_open_without_allowing_child_directories()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "cme_diag_exact_" + Guid.NewGuid().ToString("N"));
+        var diagDir = Path.Combine(tempRoot, "Exports");
+        var childSecretDir = Path.Combine(diagDir, "NestedSubfolder");
+        Directory.CreateDirectory(childSecretDir);
+
+        var exportedZip = Path.Combine(diagDir, "CheckMods-Diagnostics.zip");
+        var fakeDiag = new FakeDiagnosticService { ArchivePath = exportedZip };
+        var fakeInit = new FakeInitializationService { ValidatedSptPathToReturn = null };
+        var app = WebManagerHost.BuildApp(
+            ["--port", "0", "--no-browser"],
+            services =>
+            {
+                services.AddSingleton<IDiagnosticService>(fakeDiag);
+                services.AddSingleton<IInitializationService>(fakeInit);
+                services.AddSingleton<IBrowserLauncher>(new TestBrowserLauncher());
+            }
+        );
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var address = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses.First();
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+
+            var diagResp = await client.PostAsJsonAsync(
+                "/api/system/diag",
+                new DiagExportRequest(exportedZip),
+                CheckModsExtendedJsonSerializerContext.Default.DiagExportRequest
+            );
+            Assert.Equal(HttpStatusCode.OK, diagResp.StatusCode);
+
+            var exactOpenResp = await client.PostAsJsonAsync("/api/system/open", new OpenSystemRequest(diagDir));
+            Assert.Equal(HttpStatusCode.OK, exactOpenResp.StatusCode);
+
+            var childOpenResp = await client.PostAsJsonAsync("/api/system/open", new OpenSystemRequest(childSecretDir));
+            Assert.Equal(HttpStatusCode.BadRequest, childOpenResp.StatusCode);
+        }
+        finally
+        {
+            SystemEndpoints.LastExportedDiagnosticsDirectory = null;
+            await app.StopAsync();
+            await app.DisposeAsync();
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, true);
+            }
+        }
+    }
 }

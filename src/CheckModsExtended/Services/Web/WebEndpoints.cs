@@ -115,6 +115,16 @@ public static class WebEndpoints
         return cmdArgs is not null && cmdArgs.Args.Count > 0 ? [.. cmdArgs.Args] : [];
     }
 
+    internal static string? ResolveSafePositionalFallback(string[] activeArgs)
+    {
+        if (activeArgs.Length == 0 || SecurityHelper.ContainsTraversalSegment(activeArgs[0]))
+        {
+            return null;
+        }
+
+        return SecurityHelper.GetSafePath(activeArgs[0]);
+    }
+
     private static async Task<IResult> GetStatusAsync(
         [FromServices] ISptInstallationService sptInstall,
         [FromServices] IUpdateCheckService updateCheck,
@@ -130,7 +140,8 @@ public static class WebEndpoints
             var activeArgs = ResolveActiveArgs(cmdArgs, pendingScanState);
             var path =
                 initService.ResolveSptPath(activeArgs)
-                ?? (activeArgs.Length > 0 ? activeArgs[0] : Environment.CurrentDirectory);
+                ?? ResolveSafePositionalFallback(activeArgs)
+                ?? Environment.CurrentDirectory;
             var sptVer = await sptInstall.GetAndValidateSptVersionAsync(path, token);
 
             var updateInfo = await updateCheck.CheckAsync(token);
@@ -518,8 +529,8 @@ public static class WebEndpoints
     }
 
     private static async Task<IResult> PostIgnoreAsync(
+        [FromBody] IgnoreRequest? req,
         [FromServices] IIgnoreService ignoreService,
-        HttpRequest request,
         [FromServices] IPendingScanState? pendingScanState = null,
         [FromServices] IScanCacheService? cacheService = null,
         [FromServices] IInitializationService? initService = null,
@@ -528,11 +539,6 @@ public static class WebEndpoints
         CancellationToken token = default
     )
     {
-        IgnoreRequest? req =
-            await request.ReadFromJsonAsync(
-                CheckModsExtendedJsonSerializerContext.Default.IgnoreRequest,
-                cancellationToken: token
-            ) as IgnoreRequest;
         if (
             req != null
             && req.Id > 0
@@ -663,7 +669,7 @@ public static class WebEndpoints
     }
 
     private static async Task<IResult> PostConfirmAsync(
-        HttpRequest request,
+        [FromBody] ConfirmMatchRequest? req,
         [FromServices] IPendingScanState pendingState,
         [FromServices] IConfirmedMatchStore confirmedStore,
         [FromServices] IScanCacheService cacheService,
@@ -678,12 +684,6 @@ public static class WebEndpoints
         CancellationToken token = default
     )
     {
-        var req =
-            await request.ReadFromJsonAsync(
-                CheckModsExtendedJsonSerializerContext.Default.ConfirmMatchRequest,
-                cancellationToken: token
-            ) as ConfirmMatchRequest;
-
         if (req == null || string.IsNullOrWhiteSpace(req.LocalGuid))
         {
             return Results.BadRequest(new ErrorResponse("Invalid request"));
@@ -695,7 +695,8 @@ public static class WebEndpoints
             var activeArgs = ResolveActiveArgs(cmdArgs, pendingState);
             var path =
                 initService.ResolveSptPath(activeArgs)
-                ?? (activeArgs.Length > 0 ? activeArgs[0] : Environment.CurrentDirectory);
+                ?? ResolveSafePositionalFallback(activeArgs)
+                ?? Environment.CurrentDirectory;
 
             await EnsurePendingStateHydratedAsync(pendingState, cacheService, sptInstall, path, token);
             pendingState.TryGetConfirmation(req.LocalGuid, out var confirmation);
@@ -857,7 +858,7 @@ public static class WebEndpoints
     }
 
     private static async Task<IResult> PostUnlinkConfirmAsync(
-        HttpRequest request,
+        [FromBody] UnlinkMatchRequest? req,
         [FromServices] IPendingScanState pendingState,
         [FromServices] IConfirmedMatchStore confirmedStore,
         [FromServices] IScanCacheService cacheService,
@@ -867,12 +868,6 @@ public static class WebEndpoints
         CancellationToken token = default
     )
     {
-        var req =
-            await request.ReadFromJsonAsync(
-                CheckModsExtendedJsonSerializerContext.Default.UnlinkMatchRequest,
-                cancellationToken: token
-            ) as UnlinkMatchRequest;
-
         if (req == null || string.IsNullOrWhiteSpace(req.LocalGuid))
         {
             return Results.BadRequest(new ErrorResponse("Invalid request"));
@@ -886,7 +881,8 @@ public static class WebEndpoints
             var activeArgs = ResolveActiveArgs(cmdArgs, pendingState);
             var path =
                 initService.ResolveSptPath(activeArgs)
-                ?? (activeArgs.Length > 0 ? activeArgs[0] : Environment.CurrentDirectory);
+                ?? ResolveSafePositionalFallback(activeArgs)
+                ?? Environment.CurrentDirectory;
 
             await EnsurePendingStateHydratedAsync(pendingState, cacheService, sptInstall, path, token);
 
@@ -981,16 +977,10 @@ public static class WebEndpoints
             return Results.BadRequest(new ErrorResponse("Target is required"));
         }
 
-        var isAllowed = false;
-        if (
-            Uri.TryCreate(req.Target, UriKind.Absolute, out var uri)
-            && (
-                string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-                || (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback)
-            )
-        )
+        string? canonicalTarget = null;
+        if (SecurityHelper.TryGetSafeHttpUri(req.Target, out var uri))
         {
-            isAllowed = true;
+            canonicalTarget = uri.AbsoluteUri;
         }
         else
         {
@@ -1015,33 +1005,45 @@ public static class WebEndpoints
                 allowedRoots.Add(appPaths.Value.AppDataDirectory);
             }
 
-            if (!string.IsNullOrWhiteSpace(SystemEndpoints.LastExportedDiagnosticsDirectory))
-            {
-                allowedRoots.Add(SystemEndpoints.LastExportedDiagnosticsDirectory);
-            }
-
             foreach (var root in allowedRoots)
             {
                 if (
-                    SecurityHelper.IsValidSystemOpenTarget(
+                    SecurityHelper.TryResolveSystemOpenTarget(
                         req.Target,
+                        out var resolvedUnderRoot,
                         allowedBaseDirectory: root,
                         fileSystem: fileSystem
                     )
                 )
                 {
-                    isAllowed = true;
+                    canonicalTarget = resolvedUnderRoot;
                     break;
                 }
             }
+
+            var lastDiagDir = SystemEndpoints.LastExportedDiagnosticsDirectory;
+            if (
+                canonicalTarget is null
+                && !string.IsNullOrWhiteSpace(lastDiagDir)
+                && SecurityHelper.TryResolveSystemOpenTarget(
+                    req.Target,
+                    out var resolvedDiagTarget,
+                    allowedBaseDirectory: lastDiagDir,
+                    fileSystem: fileSystem
+                )
+                && ModPathUtils.ArePathsEquivalent(resolvedDiagTarget, lastDiagDir)
+            )
+            {
+                canonicalTarget = resolvedDiagTarget;
+            }
         }
 
-        if (!isAllowed)
+        if (canonicalTarget is null)
         {
             return Results.BadRequest(new ErrorResponse("Target path is not allowed or does not exist."));
         }
 
-        OneOf.OneOf<OneOf.Types.Success, ApiError> result = browserLauncher.TryOpenUrl(req.Target);
+        OneOf.OneOf<OneOf.Types.Success, ApiError> result = browserLauncher.TryOpenUrl(canonicalTarget);
         return result.Match(
             success => Results.Ok(new MessageResponse("Opened target")),
             apiError => Results.BadRequest(new ErrorResponse(apiError.Message))

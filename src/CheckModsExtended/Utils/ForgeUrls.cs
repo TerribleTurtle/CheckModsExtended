@@ -1,3 +1,4 @@
+using System;
 using CheckModsExtended.Configuration;
 
 namespace CheckModsExtended.Utils;
@@ -16,7 +17,8 @@ public static class ForgeUrls
     /// <param name="slug">The mod's URL slug.</param>
     public static string ModPage(int modId, string? slug)
     {
-        return $"{BaseUrl}/mod/{modId}/{slug}";
+        var encodedSlug = string.IsNullOrWhiteSpace(slug) ? string.Empty : Uri.EscapeDataString(slug);
+        return $"{BaseUrl}/mod/{modId}/{encodedSlug}";
     }
 
     /// <summary>
@@ -27,6 +29,8 @@ public static class ForgeUrls
     /// <param name="version">The version to download.</param>
     public static string Download(int modId, string? slug, string? version)
     {
-        return $"{BaseUrl}/mod/download/{modId}/{slug}/{version}";
+        var encodedSlug = string.IsNullOrWhiteSpace(slug) ? string.Empty : Uri.EscapeDataString(slug);
+        var encodedVersion = string.IsNullOrWhiteSpace(version) ? string.Empty : Uri.EscapeDataString(version);
+        return $"{BaseUrl}/mod/download/{modId}/{encodedSlug}/{encodedVersion}";
     }
 }

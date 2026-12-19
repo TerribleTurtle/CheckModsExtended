@@ -25,6 +25,103 @@ function getFolderDisplayName(p) {
     return parts.length > 0 ? parts[parts.length - 1] : p;
 }
 
+/**
+ * Redacts or relativizes host filesystem paths against the active SPT installation root so support
+ * exports never leak host usernames, drive letters, or directory structures.
+ * @param {string|null|undefined} rawPath - Candidate path string.
+ * @param {string|null|undefined} sptRoot - Active SPT installation root.
+ * @returns {string}
+ */
+function relativizeHostPath(rawPath, sptRoot) {
+    if (!rawPath) return '';
+    const normPath = String(rawPath).trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!normPath) return '';
+
+    if (sptRoot) {
+        const normRoot = String(sptRoot).trim().replace(/\\/g, '/').replace(/\/+$/, '');
+        if (normRoot) {
+            const lowerPath = normPath.toLowerCase();
+            const lowerRoot = normRoot.toLowerCase();
+            if (lowerPath === lowerRoot) {
+                return '<SPT_ROOT>';
+            }
+            if (lowerPath.startsWith(lowerRoot + '/')) {
+                return `<SPT_ROOT>/${normPath.slice(normRoot.length + 1)}`;
+            }
+
+            const rootSegments = normRoot.split('/').filter(Boolean);
+            const rootLeaf = rootSegments.length > 0 ? rootSegments[rootSegments.length - 1].toLowerCase() : '';
+            if ((rootLeaf === 'spt' || rootLeaf === 'spt_runtime') && rootSegments.length > 1) {
+                const lastSlash = normRoot.lastIndexOf('/');
+                const parentRoot = lastSlash > 0 ? normRoot.slice(0, lastSlash) : '';
+                if (parentRoot) {
+                    const lowerParent = parentRoot.toLowerCase();
+                    if (lowerPath === lowerParent) {
+                        return '<GAME_ROOT>';
+                    }
+                    if (lowerPath.startsWith(lowerParent + '/')) {
+                        return `<GAME_ROOT>/${normPath.slice(parentRoot.length + 1)}`;
+                    }
+                }
+            }
+        }
+    }
+
+    if (/^(?:[a-zA-Z]:\/|\/)/.test(normPath)) {
+        const knownSubtree = normPath.match(/\/(BepInEx|SPT_Runtime|SPT|user\/mods)(\/.*|$)/i);
+        if (knownSubtree) {
+            return `<GAME_ROOT>/${knownSubtree[1]}${knownSubtree[2]}`;
+        }
+        return `<REDACTED_PATH>/${getFolderDisplayName(normPath)}`;
+    }
+
+    return normPath;
+}
+
+/**
+ * Redacts embedded absolute host paths inside free-text messages and escapes Markdown/Discord
+ * injection tokens (newlines, code fences, masked links, bold markers, pipes, and mass mentions).
+ * @param {unknown} rawValue - Input text field.
+ * @param {string|null|undefined} sptRoot - Active SPT installation root.
+ * @param {{ escapePipe?: boolean, insideCodeFence?: boolean }} [options] - Escaping options.
+ * @returns {string}
+ */
+function sanitizeSupportText(rawValue, sptRoot, options = {}) {
+    if (rawValue === null || rawValue === undefined) return '';
+    let text = String(rawValue).replace(/[\r\n\t]+/g, ' ');
+
+    if (sptRoot) {
+        const normRoot = String(sptRoot).trim().replace(/\\/g, '/').replace(/\/+$/, '');
+        if (normRoot) {
+            const escapedRoot = normRoot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\//g, '[\\\\/]');
+            text = text.replace(new RegExp(escapedRoot, 'gi'), '<SPT_ROOT>');
+        }
+    }
+
+    text = text
+        .replace(/[a-zA-Z]:[\\/](?:Users|Documents and Settings)[\\/][^\\/\s]+/gi, '<USER_HOME>')
+        .replace(/\/(?:home|Users)\/[^/\s]+/g, '<USER_HOME>')
+        .replace(/@(everyone|here)\b/gi, '@\u200B$1')
+        .replace(/<(@[&!]?\d+|#\d+)>/g, '<\u200B$1>');
+
+    if (options.insideCodeFence) {
+        return text.replace(/`/g, "'").replace(/~~~/g, '~ ~ ~');
+    }
+
+    text = text
+        .replace(/`/g, '\\`')
+        .replace(/~~~/g, '\\~\\~\\~')
+        .replace(/\[/g, '\\[')
+        .replace(/\]/g, '\\]')
+        .replace(/\*/g, '\\*');
+
+    if (options.escapePipe) {
+        text = text.replace(/\|/g, '\\|');
+    }
+
+    return text;
+}
+
 export const exporterMethods = {
     /**
      * Copies a plain-text bullet list of installed mods to the clipboard.
@@ -32,7 +129,13 @@ export const exporterMethods = {
      * @returns {void}
      */
     copyModsList(e) {
-        const list = this.mods.map(m => `- ${m.name || m.localName} (v${m.localVersion || 'Unknown'}) - ${m.status}`).join('\n');
+        const sptRoot = this.meta?.sptPath;
+        const list = this.mods.map(m => {
+            const name = sanitizeSupportText(m.name || m.localName || 'Unknown', sptRoot);
+            const ver = sanitizeSupportText(m.localVersion || 'Unknown', sptRoot);
+            const status = sanitizeSupportText(m.status || 'Unknown', sptRoot);
+            return `- ${name} (v${ver}) - ${status}`;
+        }).join('\n');
         navigator.clipboard.writeText(list).then(() => {
             this.showToast('Copied!', 'success');
         }).catch(() => {
@@ -48,7 +151,7 @@ export const exporterMethods = {
         const exportData = {
             appVersion: this.meta.appVersion,
             sptVersion: this.meta.sptVersion,
-            sptPath: this.meta.sptPath,
+            sptPath: this.meta.sptPath ? relativizeHostPath(this.meta.sptPath, this.meta.sptPath) : null,
             exportedAt: new Date().toISOString(),
             mods: this.mods.map(m => ({
                 name: m.name || m.localName || 'Unknown',
@@ -75,10 +178,11 @@ export const exporterMethods = {
      * @returns {string} Markdown report text.
      */
     exportMarkdown() {
+        const sptRoot = this.meta?.sptPath;
         const lines = [
             `# SPT Installed Mods Summary`,
-            `- **SPT Version:** ${this.meta.sptVersion || 'Unknown'}`,
-            `- **App Version:** ${this.meta.appVersion || 'Unknown'}`,
+            `- **SPT Version:** ${sanitizeSupportText(this.meta.sptVersion || 'Unknown', sptRoot)}`,
+            `- **App Version:** ${sanitizeSupportText(this.meta.appVersion || 'Unknown', sptRoot)}`,
             `- **Exported:** ${new Date().toLocaleString()}`,
             `- **Total Mods:** ${this.mods.length} (${this.updatesAvailable.length} updates available)`,
             '',
@@ -87,7 +191,12 @@ export const exporterMethods = {
         ];
         for (const m of this.mods) {
             const typeStr = m.isPaired ? 'Paired' : (m.isServerMod ? 'Server' : 'Client');
-            lines.push(`| ${m.name || m.localName || 'Unknown'} | ${m.author || 'Unknown'} | ${m.localVersion || '—'} | ${m.latestVersion || '—'} | ${m.status} | ${typeStr} |`);
+            const name = sanitizeSupportText(m.name || m.localName || 'Unknown', sptRoot, { escapePipe: true });
+            const author = sanitizeSupportText(m.author || 'Unknown', sptRoot, { escapePipe: true });
+            const localVer = sanitizeSupportText(m.localVersion || '—', sptRoot, { escapePipe: true });
+            const latestVer = sanitizeSupportText(m.latestVersion || '—', sptRoot, { escapePipe: true });
+            const status = sanitizeSupportText(m.status || 'Unknown', sptRoot, { escapePipe: true });
+            lines.push(`| ${name} | ${author} | ${localVer} | ${latestVer} | ${status} | ${typeStr} |`);
         }
         const md = lines.join('\n');
         navigator.clipboard.writeText(md).then(() => {
@@ -103,8 +212,9 @@ export const exporterMethods = {
      * @returns {string} Discord Markdown summary text.
      */
     buildDiscordSummary() {
-        const sptVer = this.meta.sptVersion || 'Unknown';
-        const appVer = this.meta.appVersion || 'Unknown';
+        const sptRoot = this.meta?.sptPath;
+        const sptVer = sanitizeSupportText(this.meta.sptVersion || 'Unknown', sptRoot, { insideCodeFence: true });
+        const appVer = sanitizeSupportText(this.meta.appVersion || 'Unknown', sptRoot, { insideCodeFence: true });
         const totalCount = this.mods.length;
         const updatesCount = this.updatesAvailable.length;
         const blockedCount = this.updatesBlocked.length;
@@ -132,25 +242,38 @@ export const exporterMethods = {
         const problemLines = [];
         if (updatesCount > 0) {
             for (const m of this.updatesAvailable) {
-                problemLines.push(`- [Update Available] **${m.name || m.localName}** (v${m.localVersion || '?'} ➔ v${m.latestVersion || '?'})`);
+                const name = sanitizeSupportText(m.name || m.localName || 'Unknown', sptRoot);
+                const localVer = sanitizeSupportText(m.localVersion || '?', sptRoot);
+                const latestVer = sanitizeSupportText(m.latestVersion || '?', sptRoot);
+                problemLines.push(`- [Update Available] **${name}** (v${localVer} ➔ v${latestVer})`);
             }
         }
         if (incompatibleCount > 0) {
             for (const m of this.incompatibleMods) {
-                const reason = m.incompatibilityReason || 'Not compatible with current SPT';
-                const updateNote = m.compatibleVersion ? ` (v${m.compatibleVersion} available for SPT ${sptVer})` : '';
-                problemLines.push(`- [Incompatible] **${m.name || m.localName}** (v${m.localVersion || '?'}) — ${reason}${updateNote}`);
+                const name = sanitizeSupportText(m.name || m.localName || 'Unknown', sptRoot);
+                const localVer = sanitizeSupportText(m.localVersion || '?', sptRoot);
+                const reason = sanitizeSupportText(m.incompatibilityReason || 'Not compatible with current SPT', sptRoot);
+                const compatVer = m.compatibleVersion ? sanitizeSupportText(m.compatibleVersion, sptRoot) : '';
+                const safeSptVer = sanitizeSupportText(this.meta.sptVersion || 'Unknown', sptRoot);
+                const updateNote = compatVer ? ` (v${compatVer} available for SPT ${safeSptVer})` : '';
+                problemLines.push(`- [Incompatible] **${name}** (v${localVer}) — ${reason}${updateNote}`);
             }
         }
         if (blockedCount > 0) {
             for (const m of this.updatesBlocked) {
-                const reason = m.blockReason ? m.blockReason.replace(/_/g, ' ') : 'Blocked by dependencies';
-                problemLines.push(`- [Blocked] **${m.name || m.localName}** (v${m.localVersion || '?'}) — ${reason}`);
+                const name = sanitizeSupportText(m.name || m.localName || 'Unknown', sptRoot);
+                const localVer = sanitizeSupportText(m.localVersion || '?', sptRoot);
+                const rawReason = m.blockReason ? String(m.blockReason).replace(/_/g, ' ') : 'Blocked by dependencies';
+                const reason = sanitizeSupportText(rawReason, sptRoot);
+                problemLines.push(`- [Blocked] **${name}** (v${localVer}) — ${reason}`);
             }
         }
         if (misplacedCount > 0) {
             for (const m of (this.misplacedMods || [])) {
-                problemLines.push(`- [Misplaced] **${m.modsLabel || m.foundPath}** — ${m.reason}`);
+                const rawLabel = m.modsLabel ? String(m.modsLabel) : relativizeHostPath(m.foundPath, sptRoot);
+                const label = sanitizeSupportText(rawLabel || 'Unknown', sptRoot);
+                const reason = sanitizeSupportText(m.reason || 'Misplaced item', sptRoot);
+                problemLines.push(`- [Misplaced] **${label}** — ${reason}`);
             }
         }
 
@@ -164,8 +287,10 @@ export const exporterMethods = {
             lines.push('', '**Installed Mods:**');
             for (const m of this.mods) {
                 const typeStr = m.isPaired ? 'Paired' : (m.isServerMod ? 'Server' : 'Client');
-                const statusStr = m.isIgnored ? 'Ignored' : m.status;
-                lines.push(`- ${m.name || m.localName} (v${m.localVersion || 'Unknown'}) [${typeStr}] — ${statusStr}`);
+                const statusStr = sanitizeSupportText(m.isIgnored ? 'Ignored' : (m.status || 'Unknown'), sptRoot);
+                const name = sanitizeSupportText(m.name || m.localName || 'Unknown', sptRoot);
+                const localVer = sanitizeSupportText(m.localVersion || 'Unknown', sptRoot);
+                lines.push(`- ${name} (v${localVer}) [${typeStr}] — ${statusStr}`);
             }
         }
 

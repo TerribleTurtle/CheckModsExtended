@@ -318,4 +318,155 @@ public sealed class ModArchiveDownloaderTests : IDisposable
         Assert.Contains("timed out", result.AsT3.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(Directory.GetFiles(_testDirectory));
     }
+
+    [Fact]
+    public async Task DownloadArchiveAsync_NonLoopbackHttpOrFileScheme_ReturnsUnsupportedDownloadHost_WithoutSendingRequest()
+    {
+        var requestCount = 0;
+        var zipBytes = new byte[] { 0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0xAA, 0xBB };
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(zipBytes) };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+            return response;
+        });
+        var downloader = CreateDownloader(handler);
+
+        var httpRemote = await downloader.DownloadArchiveAsync("http://evil.example.com/mod.zip", _testDirectory);
+        var httpLan = await downloader.DownloadArchiveAsync("http://192.168.1.50:8080/mod.zip", _testDirectory);
+        var fileScheme = await downloader.DownloadArchiveAsync("file:///C:/Temp/mod.zip", _testDirectory);
+
+        Assert.True(httpRemote.IsT1);
+        Assert.True(httpLan.IsT1);
+        Assert.True(fileScheme.IsT1);
+        Assert.Equal(0, requestCount);
+        Assert.Empty(Directory.GetFiles(_testDirectory));
+
+        var loopbackHttp = await downloader.DownloadArchiveAsync("http://127.0.0.1:18080/mod.zip", _testDirectory);
+        Assert.True(loopbackHttp.IsT0);
+        Assert.Equal(1, requestCount);
+    }
+
+    [Fact]
+    public async Task DownloadArchiveAsync_ExceedingMaxDownloadBytes_RejectsContentLengthAndChunkedStream_AndCleansTempFile()
+    {
+        var oversizedBytes = new byte[1024];
+        oversizedBytes[0] = 0x50;
+        oversizedBytes[1] = 0x4B;
+        oversizedBytes[2] = 0x03;
+        oversizedBytes[3] = 0x04;
+
+        var contentLengthHandler = new StubHttpMessageHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(oversizedBytes),
+            };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+            response.Content.Headers.ContentLength = oversizedBytes.Length;
+            return response;
+        });
+        var cappedDownloader1 = new ModArchiveDownloader(
+            new HttpClient(contentLengthHandler),
+            _fileSystem,
+            NullLogger<ModArchiveDownloader>.Instance
+        )
+        {
+            MaxDownloadBytes = 512,
+        };
+
+        var headerRejected = await cappedDownloader1.DownloadArchiveAsync(
+            "https://example.com/huge-header.zip",
+            _testDirectory
+        );
+        Assert.True(headerRejected.IsT2);
+        Assert.Empty(Directory.GetFiles(_testDirectory));
+
+        var streamOnlyHandler = new StubHttpMessageHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new UnknownLengthReadStream(oversizedBytes)),
+            };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+            return response;
+        });
+        var cappedDownloader2 = new ModArchiveDownloader(
+            new HttpClient(streamOnlyHandler),
+            _fileSystem,
+            NullLogger<ModArchiveDownloader>.Instance
+        )
+        {
+            MaxDownloadBytes = 512,
+        };
+
+        var streamRejected = await cappedDownloader2.DownloadArchiveAsync(
+            "https://example.com/huge-stream.zip",
+            _testDirectory
+        );
+        Assert.True(streamRejected.IsT2);
+        Assert.Empty(Directory.GetFiles(_testDirectory));
+    }
+
+    private sealed class UnknownLengthReadStream(byte[] data) : Stream
+    {
+        private int _offset;
+
+        public override bool CanRead
+        {
+            get { return true; }
+        }
+
+        public override bool CanSeek
+        {
+            get { return false; }
+        }
+
+        public override bool CanWrite
+        {
+            get { return false; }
+        }
+
+        public override long Length
+        {
+            get { throw new NotSupportedException(); }
+        }
+
+        public override long Position
+        {
+            get { throw new NotSupportedException(); }
+            set { throw new NotSupportedException(); }
+        }
+
+        public override void Flush() { }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_offset >= data.Length)
+            {
+                return 0;
+            }
+
+            var toCopy = Math.Min(count, Math.Min(128, data.Length - _offset));
+            Buffer.BlockCopy(data, _offset, buffer, offset, toCopy);
+            _offset += toCopy;
+            return toCopy;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+    }
 }

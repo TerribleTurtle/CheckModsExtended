@@ -81,6 +81,15 @@ public sealed class ModBackupService(
             }
         }
 
+        if (backedUpPaths.Count == 0)
+        {
+            logger.LogWarning("Cannot create backup for {ModName}: zero source files exist on disk", modName);
+            return new BackupRestoreError(
+                modName,
+                $"No existing mod files were found on disk to back up for '{modName}'."
+            );
+        }
+
         var normalizedSptPath = string.IsNullOrWhiteSpace(sptPath)
             ? null
             : ModPathUtils.TrimTrailingSeparators(Path.IsPathRooted(sptPath) ? Path.GetFullPath(sptPath) : sptPath);
@@ -95,9 +104,11 @@ public sealed class ModBackupService(
             normalizedSptPath
         );
 
+        var tempZipPath = $"{zipFilePath}.{Guid.NewGuid():N}.tmp";
+
         try
         {
-            using (var zipStream = fileSystem.Open(zipFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            using (var zipStream = fileSystem.Open(tempZipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
             using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: false))
             {
                 var manifestEntry = archive.CreateEntry("backup-manifest.json", CompressionLevel.Optimal);
@@ -123,6 +134,8 @@ public sealed class ModBackupService(
                 }
             }
 
+            fileSystem.MoveFile(tempZipPath, zipFilePath, overwrite: false);
+
             logger.LogInformation(
                 "Created backup archive for mod {ModName} ({Version}) at {BackupZipPath} with {FileCount} files",
                 modName,
@@ -145,6 +158,10 @@ public sealed class ModBackupService(
             DeleteBackupFileIfExists(zipFilePath);
             logger.LogError(ex, "Failed to create backup archive for {ModName}", modName);
             return new BackupRestoreError(modName, ex.Message, ex);
+        }
+        finally
+        {
+            DeleteBackupFileIfExists(tempZipPath);
         }
     }
 
@@ -284,27 +301,61 @@ public sealed class ModBackupService(
 
             RemoveNewlyAddedFiles(backup, fullSptPath, clientRoot);
 
+            var restoreFailures = new List<(string TargetPath, Exception Exception)>();
+
             foreach (var (entry, fullTargetPath) in entriesToExtract)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var targetDir = Path.GetDirectoryName(fullTargetPath);
-                if (!string.IsNullOrEmpty(targetDir) && !fileSystem.DirectoryExists(targetDir))
+                try
                 {
-                    fileSystem.CreateDirectory(targetDir);
-                }
+                    var targetDir = Path.GetDirectoryName(fullTargetPath);
+                    if (!string.IsNullOrEmpty(targetDir) && !fileSystem.DirectoryExists(targetDir))
+                    {
+                        fileSystem.CreateDirectory(targetDir);
+                    }
 
-                using var entryStream = entry.Open();
-                using var destStream = fileSystem.Open(
-                    fullTargetPath,
-                    FileMode.Create,
-                    FileAccess.Write,
-                    FileShare.None
-                );
-                await entryStream.CopyToAsync(destStream, cancellationToken);
+                    using var entryStream = entry.Open();
+                    using var destStream = fileSystem.Open(
+                        fullTargetPath,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None
+                    );
+                    await entryStream.CopyToAsync(destStream, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception entryEx)
+                {
+                    logger.LogWarning(
+                        entryEx,
+                        "Failed to restore backup entry {TargetPath} for {ModName}",
+                        fullTargetPath,
+                        backup.ModName
+                    );
+                    restoreFailures.Add((fullTargetPath, entryEx));
+                }
             }
 
             pluginScanCache?.Clear();
+
+            if (restoreFailures.Count > 0)
+            {
+                var firstFailure = restoreFailures[0];
+                var failureMessage =
+                    $"Failed to restore {restoreFailures.Count} of {entriesToExtract.Count} file(s); first error at '{Path.GetFileName(firstFailure.TargetPath)}': {firstFailure.Exception.Message}";
+                logger.LogError(
+                    firstFailure.Exception,
+                    "Partially failed restoring backup from {BackupZipPath} for {ModName}: {FailureMessage}",
+                    backup.BackupZipPath,
+                    backup.ModName,
+                    failureMessage
+                );
+                return new BackupRestoreError(backup.ModName, failureMessage, firstFailure.Exception);
+            }
 
             logger.LogInformation(
                 "Successfully restored backup for {ModName} from {BackupZipPath}",
@@ -698,6 +749,13 @@ public sealed class ModBackupService(
             }
         }
 
+        var normalizedSptRoot =
+            fullSptPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var normalizedClientBepInExRoot =
+            Path.GetFullPath(Path.Combine(clientRoot, "BepInEx"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
         var backedUpFiles = backup
             .BackedUpRelativePaths.Where(p => !string.IsNullOrWhiteSpace(p))
             .Select(p =>
@@ -705,12 +763,21 @@ public sealed class ModBackupService(
                 var normalized = p.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
                 return Path.GetFullPath(Path.Combine(fullSptPath, normalized));
             })
+            .Where(fullPath =>
+                fullPath.StartsWith(normalizedSptRoot, StringComparison.OrdinalIgnoreCase)
+                || fullPath.StartsWith(normalizedClientBepInExRoot, StringComparison.OrdinalIgnoreCase)
+            )
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var backedUpFile in backedUpFiles)
         {
-            var dotNewPath = backedUpFile + ".new";
-            if (fileSystem.FileExists(dotNewPath))
+            var dotNewPath = Path.GetFullPath(backedUpFile + ".new");
+            if (
+                (
+                    dotNewPath.StartsWith(normalizedSptRoot, StringComparison.OrdinalIgnoreCase)
+                    || dotNewPath.StartsWith(normalizedClientBepInExRoot, StringComparison.OrdinalIgnoreCase)
+                ) && fileSystem.FileExists(dotNewPath)
+            )
             {
                 try
                 {

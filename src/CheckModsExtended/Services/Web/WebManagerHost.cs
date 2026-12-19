@@ -61,7 +61,7 @@ public static class WebManagerHost
             builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         }
 
-        var (positionalArgs, hostOption, portOption, _) = ParseWebArguments(args);
+        var (positionalArgs, hostOption, portOption, _, allowedHosts) = ParseWebArguments(args);
 
         // Inject the identical services the CLI uses
         builder.Services.AddCheckModsExtendedServices(configuration, runtimeConfig);
@@ -77,6 +77,7 @@ public static class WebManagerHost
 
         var listenAddress = ResolveListenAddress(hostOption);
         var isLoopbackBinding = IPAddress.IsLoopback(listenAddress);
+        var localInterfaceAddresses = isLoopbackBinding ? [] : GetLocalInterfaceAddresses(listenAddress);
         var port = ResolveListenPort(portOption);
 
         builder.WebHost.UseKestrel(options =>
@@ -90,7 +91,9 @@ public static class WebManagerHost
             async (context, next) =>
             {
                 var host = context.Request.Host.Host;
-                if (string.IsNullOrEmpty(host) || (isLoopbackBinding && !IsLoopbackHost(host)))
+                if (
+                    !IsAllowedRequestHost(host, listenAddress, isLoopbackBinding, localInterfaceAddresses, allowedHosts)
+                )
                 {
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     return;
@@ -104,10 +107,42 @@ public static class WebManagerHost
                     var origin = originValues.ToString();
                     if (
                         !Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
+                        || !IsAllowedRequestHost(
+                            originUri.Host,
+                            listenAddress,
+                            isLoopbackBinding,
+                            localInterfaceAddresses,
+                            allowedHosts
+                        )
                         || !IsAllowedOrigin(originUri, context.Request.Scheme, context.Request.Host, isLoopbackBinding)
                     )
                     {
                         context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        return;
+                    }
+                }
+
+                if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (
+                        context.Request.Headers.TryGetValue("Sec-Fetch-Site", out var secFetchValues)
+                        && !string.IsNullOrWhiteSpace(secFetchValues)
+                    )
+                    {
+                        var secFetchSite = secFetchValues.ToString().Trim();
+                        if (
+                            !string.Equals(secFetchSite, "same-origin", StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(secFetchSite, "none", StringComparison.OrdinalIgnoreCase)
+                        )
+                        {
+                            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                            return;
+                        }
+                    }
+
+                    if (!HasValidMutatingApiContentType(context.Request))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
                         return;
                     }
                 }
@@ -156,7 +191,7 @@ public static class WebManagerHost
 
         AnsiConsole.MarkupLine("[grey]Starting CheckModsExtended Web Manager...[/]");
 
-        var (_, _, _, noBrowser) = ParseWebArguments(args);
+        var (_, _, _, noBrowser, _) = ParseWebArguments(args);
 
         // Hook into the start event to launch the browser
         app.Lifetime.ApplicationStarted.Register(() =>
@@ -273,9 +308,13 @@ public static class WebManagerHost
         "--file",
     };
 
-    private static (string[] PositionalArgs, string? HostOption, string? PortOption, bool NoBrowser) ParseWebArguments(
-        string[] args
-    )
+    private static (
+        string[] PositionalArgs,
+        string? HostOption,
+        string? PortOption,
+        bool NoBrowser,
+        HashSet<string> AllowedHosts
+    ) ParseWebArguments(string[] args)
     {
         var positional = new List<string>();
         string? hostOption = Environment.GetEnvironmentVariable("CHECKMODS_HOST");
@@ -284,6 +323,8 @@ public static class WebManagerHost
         var noBrowser =
             string.Equals(envNoBrowser, "true", StringComparison.OrdinalIgnoreCase)
             || string.Equals(envNoBrowser, "1", StringComparison.OrdinalIgnoreCase);
+        var allowedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        AddAllowedHosts(allowedHosts, Environment.GetEnvironmentVariable("CHECKMODS_ALLOWED_HOSTS"));
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -298,6 +339,17 @@ public static class WebManagerHost
             else if (arg.StartsWith("--host=", StringComparison.OrdinalIgnoreCase))
             {
                 hostOption = arg.Substring("--host=".Length);
+            }
+            else if (string.Equals(arg, "--allowed-hosts", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 < args.Length)
+                {
+                    AddAllowedHosts(allowedHosts, args[++i]);
+                }
+            }
+            else if (arg.StartsWith("--allowed-hosts=", StringComparison.OrdinalIgnoreCase))
+            {
+                AddAllowedHosts(allowedHosts, arg.Substring("--allowed-hosts=".Length));
             }
             else if (
                 string.Equals(arg, "--port", StringComparison.OrdinalIgnoreCase)
@@ -337,7 +389,173 @@ public static class WebManagerHost
             }
         }
 
-        return (positional.ToArray(), hostOption, portOption, noBrowser);
+        return (positional.ToArray(), hostOption, portOption, noBrowser, allowedHosts);
+    }
+
+    private static void AddAllowedHosts(HashSet<string> target, string? rawHosts)
+    {
+        if (string.IsNullOrWhiteSpace(rawHosts))
+        {
+            return;
+        }
+
+        foreach (
+            var token in rawHosts.Split(
+                [',', ';'],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+            )
+        )
+        {
+            var normalized = token.Trim('[', ']');
+            if (!string.IsNullOrWhiteSpace(normalized) && !string.Equals(normalized, "*", StringComparison.Ordinal))
+            {
+                target.Add(normalized);
+            }
+        }
+    }
+
+    private static readonly HashSet<string> RequiredJsonBodyPostPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/api/settings",
+        "/api/ignore",
+        "/api/confirm",
+        "/api/confirm/unlink",
+        "/api/system/path",
+        "/api/system/open",
+        "/api/updates/plan",
+        "/api/updates/install",
+        "/api/backups/create",
+        "/api/backups/restore",
+    };
+
+    private static readonly HashSet<string> OptionalJsonBodyPostPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/api/system/pick-folder",
+        "/api/system/diag",
+    };
+
+    private static bool HasValidMutatingApiContentType(HttpRequest request)
+    {
+        if (
+            HttpMethods.IsGet(request.Method)
+            || HttpMethods.IsHead(request.Method)
+            || HttpMethods.IsOptions(request.Method)
+        )
+        {
+            return true;
+        }
+
+        var path = request.Path.Value?.TrimEnd('/') ?? string.Empty;
+        if (RequiredJsonBodyPostPaths.Contains(path))
+        {
+            return request.HasJsonContentType();
+        }
+
+        if (OptionalJsonBodyPostPaths.Contains(path))
+        {
+            var hasBodyOrType =
+                request.ContentLength is > 0
+                || !string.IsNullOrWhiteSpace(request.ContentType)
+                || request.Headers.ContainsKey("Transfer-Encoding");
+            return !hasBodyOrType || request.HasJsonContentType();
+        }
+
+        if (request.ContentLength is > 0 || request.Headers.ContainsKey("Transfer-Encoding"))
+        {
+            return request.HasJsonContentType();
+        }
+
+        return true;
+    }
+
+    private static HashSet<IPAddress> GetLocalInterfaceAddresses(IPAddress listenAddress)
+    {
+        var addresses = new HashSet<IPAddress>();
+        if (!listenAddress.Equals(IPAddress.Any) && !listenAddress.Equals(IPAddress.IPv6Any))
+        {
+            addresses.Add(NormalizeIpAddress(listenAddress));
+        }
+
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                foreach (var unicast in nic.GetIPProperties().UnicastAddresses)
+                {
+                    addresses.Add(NormalizeIpAddress(unicast.Address));
+                }
+            }
+        }
+        catch (NetworkInformationException)
+        {
+            // Ignore restricted container network enumeration errors
+        }
+
+        return addresses;
+    }
+
+    private static IPAddress NormalizeIpAddress(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6)
+        {
+            return ip.MapToIPv4();
+        }
+
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && ip.ScopeId != 0)
+        {
+            return new IPAddress(ip.GetAddressBytes());
+        }
+
+        return ip;
+    }
+
+    internal static bool IsAllowedRequestHost(
+        string? host,
+        IPAddress listenAddress,
+        bool isLoopbackBinding,
+        IReadOnlySet<IPAddress> localInterfaceAddresses,
+        IReadOnlySet<string> allowedHosts
+    )
+    {
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return false;
+        }
+
+        if (IsLoopbackHost(host))
+        {
+            return true;
+        }
+
+        if (isLoopbackBinding)
+        {
+            return false;
+        }
+
+        var cleanHost = host.Trim().Trim('[', ']');
+        if (allowedHosts.Contains(cleanHost))
+        {
+            return true;
+        }
+
+        var percentIndex = cleanHost.IndexOf('%');
+        var ipCandidate = percentIndex >= 0 ? cleanHost[..percentIndex] : cleanHost;
+        if (IPAddress.TryParse(ipCandidate, out var requestIp))
+        {
+            var normalizedIp = NormalizeIpAddress(requestIp);
+            if (
+                (
+                    !listenAddress.Equals(IPAddress.Any)
+                    && !listenAddress.Equals(IPAddress.IPv6Any)
+                    && normalizedIp.Equals(NormalizeIpAddress(listenAddress))
+                ) || localInterfaceAddresses.Contains(normalizedIp)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static IPAddress ResolveListenAddress(string? hostOption)

@@ -44,6 +44,11 @@ public static class SettingsEndpoints
         CancellationToken token
     )
     {
+        if (!request.HasJsonContentType())
+        {
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        }
+
         if (request.ContentLength is > MaxSettingsPayloadLength * 4)
         {
             return Results.BadRequest(

@@ -580,4 +580,96 @@ public sealed class IgnoredUpdateWorkflowTests
         // Iteration 3 (after unchecking mod 1): openable = 2, installable = 2
         Assert.Equal((2, true, 2), reporter.PromptEndOfRunCalls[2]);
     }
+
+    [Fact]
+    public void Buildupdatepageurls_rejects_unsafe_detail_urls_and_falls_back_to_encoded_forge_mod_page()
+    {
+        var uncMod = MatchedMod(10, "safe-mod", @"\\attacker\share\payload.exe");
+        var fileMod = MatchedMod(11, "file-mod", "file:///C:/Windows/System32/cmd.exe");
+        var cleartextHttpMod = MatchedMod(12, "http-mod", "http://evil.example.com/mod/12");
+        var freeTextMod = MatchedMod(13, "a/b?c#d mod", "See Discord");
+        var loopbackHttpMod = MatchedMod(14, "loop-mod", "http://127.0.0.1:18080/mod/14/loop-mod");
+
+        var urls = IgnoredUpdateWorkflow.BuildUpdatePageUrls([
+            uncMod,
+            fileMod,
+            cleartextHttpMod,
+            freeTextMod,
+            loopbackHttpMod,
+        ]);
+
+        Assert.Equal(
+            [
+                "https://sp-mod.com/mod/10/safe-mod",
+                "https://sp-mod.com/mod/11/file-mod",
+                "https://sp-mod.com/mod/12/http-mod",
+                "https://sp-mod.com/mod/13/a%2Fb%3Fc%23d%20mod",
+                "http://127.0.0.1:18080/mod/14/loop-mod",
+            ],
+            urls
+        );
+        Assert.Equal(
+            "https://sp-mod.com/mod/download/13/a%2Fb%3Fc%23d%20mod/1.0.0%2Bb1%2Fx",
+            ForgeUrls.Download(13, "a/b?c#d mod", "1.0.0+b1/x")
+        );
+    }
+
+    [Fact]
+    public void Browserlauncher_tryopenurl_enforces_https_loopback_or_qualified_existing_directory()
+    {
+        var tempRoot = System.IO.Path.GetFullPath(
+            System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "cme_launcher_dir_" + System.Guid.NewGuid().ToString("N")
+            )
+        );
+        var exeFile = System.IO.Path.Combine(tempRoot, "SPT.Server.exe");
+        System.IO.Directory.CreateDirectory(tempRoot);
+        System.IO.File.WriteAllBytes(exeFile, [0x4D, 0x5A]);
+
+        try
+        {
+            var runner = new RecordingProcessRunner();
+            var launcher = new BrowserLauncher(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<BrowserLauncher>.Instance,
+                runner
+            );
+
+            Assert.True(launcher.TryOpenUrl("http://evil.example.com/mod").IsT1);
+            Assert.True(launcher.TryOpenUrl("file:///C:/Windows/System32/cmd.exe").IsT1);
+            Assert.True(launcher.TryOpenUrl("javascript:alert(1)").IsT1);
+            Assert.True(launcher.TryOpenUrl(@"\\evil-server\share\folder").IsT1);
+            Assert.True(launcher.TryOpenUrl("See Discord").IsT1);
+            Assert.True(launcher.TryOpenUrl(".").IsT1);
+            Assert.True(launcher.TryOpenUrl("cmd").IsT1);
+            Assert.True(launcher.TryOpenUrl(exeFile).IsT1);
+            Assert.Empty(runner.StartedFileNames);
+
+            Assert.True(launcher.TryOpenUrl("https://sp-mod.com/mod/1/cool-mod").IsT0);
+            Assert.True(launcher.TryOpenUrl("http://127.0.0.1:37194/").IsT0);
+            Assert.True(launcher.TryOpenUrl(tempRoot).IsT0);
+            Assert.Equal(
+                ["https://sp-mod.com/mod/1/cool-mod", "http://127.0.0.1:37194/", tempRoot],
+                runner.StartedFileNames
+            );
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(tempRoot))
+            {
+                System.IO.Directory.Delete(tempRoot, true);
+            }
+        }
+    }
+
+    private sealed class RecordingProcessRunner : IProcessRunner
+    {
+        public List<string> StartedFileNames { get; } = [];
+
+        public System.Diagnostics.Process? Start(System.Diagnostics.ProcessStartInfo startInfo)
+        {
+            StartedFileNames.Add(startInfo.FileName);
+            return null;
+        }
+    }
 }

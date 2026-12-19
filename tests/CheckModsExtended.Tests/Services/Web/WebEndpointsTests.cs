@@ -800,7 +800,7 @@ public class WebEndpointsTests
     {
         var cacheService = new FakeScanCacheService();
         var app = WebManagerHost.BuildApp(
-            ["/spt", "--host", "0.0.0.0", "--port", "0"],
+            ["/spt", "--host", "0.0.0.0", "--port", "0", "--allowed-hosts", "spt-container.local"],
             services =>
             {
                 services.AddSingleton<IScanCacheService>(cacheService);
@@ -1682,6 +1682,283 @@ public class WebEndpointsTests
             {
                 Directory.Delete(gameRoot, true);
             }
+        }
+    }
+
+    [Fact]
+    public async Task Post_system_open_rejects_relative_directory_paths_and_passes_canonical_target_to_launcher()
+    {
+        var sptPath = Path.Combine(Path.GetTempPath(), "cme_open_rel_" + System.Guid.NewGuid().ToString("N"));
+        var subModDir = Path.Combine(sptPath, "cmd");
+        Directory.CreateDirectory(subModDir);
+
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+        var recordingLauncher = new RecordingSystemOpenLauncher();
+        var app = WebManagerHost.BuildApp(
+            ["--port", "0", "--no-browser"],
+            services =>
+            {
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<IBrowserLauncher>(recordingLauncher);
+            }
+        );
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var address = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses.First();
+            using var client = new HttpClient { BaseAddress = new System.Uri(address) };
+
+            var dotResp = await client.PostAsJsonAsync("/api/system/open", new OpenSystemRequest("."));
+            Assert.Equal(HttpStatusCode.BadRequest, dotResp.StatusCode);
+
+            var relSubResp = await client.PostAsJsonAsync("/api/system/open", new OpenSystemRequest("cmd"));
+            Assert.Equal(HttpStatusCode.BadRequest, relSubResp.StatusCode);
+            Assert.Empty(recordingLauncher.OpenedTargets);
+
+            var nonCanonicalDir = Path.Combine(sptPath, "cmd", "..", "cmd");
+            var okDirResp = await client.PostAsJsonAsync("/api/system/open", new OpenSystemRequest(nonCanonicalDir));
+            Assert.Equal(HttpStatusCode.OK, okDirResp.StatusCode);
+
+            var okUrlResp = await client.PostAsJsonAsync(
+                "/api/system/open",
+                new OpenSystemRequest("  https://sp-mod.com/mod/100/test-mod  ")
+            );
+            Assert.Equal(HttpStatusCode.OK, okUrlResp.StatusCode);
+
+            Assert.Equal(
+                [Path.GetFullPath(subModDir), "https://sp-mod.com/mod/100/test-mod"],
+                recordingLauncher.OpenedTargets
+            );
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+            if (Directory.Exists(sptPath))
+            {
+                Directory.Delete(sptPath, true);
+            }
+        }
+    }
+
+    private sealed class RecordingSystemOpenLauncher : IBrowserLauncher
+    {
+        public List<string> OpenedTargets { get; } = [];
+
+        public OneOf.OneOf<OneOf.Types.Success, ApiError> TryOpenUrl(string url)
+        {
+            OpenedTargets.Add(url);
+            return new OneOf.Types.Success();
+        }
+    }
+
+    [Fact]
+    public async Task BuildApp_with_host_any_rejects_unallowlisted_host_headers_and_cross_site_fetch_metadata()
+    {
+        var prevAllowed = System.Environment.GetEnvironmentVariable("CHECKMODS_ALLOWED_HOSTS");
+        System.Environment.SetEnvironmentVariable("CHECKMODS_ALLOWED_HOSTS", "env-allowed.local");
+        try
+        {
+            var cacheService = new FakeScanCacheService();
+            var app = WebManagerHost.BuildApp(
+                ["--host", "0.0.0.0", "--port", "0", "--no-browser"],
+                services =>
+                {
+                    services.AddSingleton<IScanCacheService>(cacheService);
+                }
+            );
+
+            await app.StartAsync();
+            try
+            {
+                var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+                var rawAddress = server
+                    .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                    .Addresses.First();
+                var boundUri = new System.Uri(rawAddress.Replace("0.0.0.0", "127.0.0.1"));
+                using var client = new HttpClient { BaseAddress = boundUri };
+
+                // DNS rebinding attempt: unallowlisted Host even with matching Origin -> 403
+                var rebindReq = new HttpRequestMessage(HttpMethod.Get, "/api/cache");
+                rebindReq.Headers.Host = $"evil-rebind.example.com:{boundUri.Port}";
+                rebindReq.Headers.Add("Origin", $"http://evil-rebind.example.com:{boundUri.Port}");
+                var rebindResp = await client.SendAsync(rebindReq);
+                Assert.Equal(HttpStatusCode.Forbidden, rebindResp.StatusCode);
+
+                // Unallowlisted Host without Origin -> 403
+                var bareRebindReq = new HttpRequestMessage(HttpMethod.Get, "/api/cache");
+                bareRebindReq.Headers.Host = $"unlisted-host.local:{boundUri.Port}";
+                var bareRebindResp = await client.SendAsync(bareRebindReq);
+                Assert.Equal(HttpStatusCode.Forbidden, bareRebindResp.StatusCode);
+
+                // Host explicitly allowlisted via CHECKMODS_ALLOWED_HOSTS -> allowed (404 empty cache)
+                var envAllowedReq = new HttpRequestMessage(HttpMethod.Get, "/api/cache");
+                envAllowedReq.Headers.Host = $"env-allowed.local:{boundUri.Port}";
+                var envAllowedResp = await client.SendAsync(envAllowedReq);
+                Assert.Equal(HttpStatusCode.NotFound, envAllowedResp.StatusCode);
+
+                // Loopback Host on 0.0.0.0 listener -> allowed
+                var loopbackReq = new HttpRequestMessage(HttpMethod.Get, "/api/cache");
+                loopbackReq.Headers.Host = $"127.0.0.1:{boundUri.Port}";
+                var loopbackResp = await client.SendAsync(loopbackReq);
+                Assert.Equal(HttpStatusCode.NotFound, loopbackResp.StatusCode);
+
+                // Cross-site and cross-port Sec-Fetch-Site headers without Origin -> 403 on /api/*
+                var crossSiteFetchReq = new HttpRequestMessage(HttpMethod.Post, "/api/system/clean");
+                crossSiteFetchReq.Headers.Add("Sec-Fetch-Site", "cross-site");
+                var crossSiteFetchResp = await client.SendAsync(crossSiteFetchReq);
+                Assert.Equal(HttpStatusCode.Forbidden, crossSiteFetchResp.StatusCode);
+
+                var sameSiteFetchReq = new HttpRequestMessage(HttpMethod.Get, "/api/cache");
+                sameSiteFetchReq.Headers.Add("Sec-Fetch-Site", "same-site");
+                var sameSiteFetchResp = await client.SendAsync(sameSiteFetchReq);
+                Assert.Equal(HttpStatusCode.Forbidden, sameSiteFetchResp.StatusCode);
+
+                // Same-origin Sec-Fetch-Site -> allowed
+                var sameOriginFetchReq = new HttpRequestMessage(HttpMethod.Get, "/api/cache");
+                sameOriginFetchReq.Headers.Add("Sec-Fetch-Site", "same-origin");
+                var sameOriginFetchResp = await client.SendAsync(sameOriginFetchReq);
+                Assert.Equal(HttpStatusCode.NotFound, sameOriginFetchResp.StatusCode);
+            }
+            finally
+            {
+                await app.StopAsync();
+                await app.DisposeAsync();
+            }
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable("CHECKMODS_ALLOWED_HOSTS", prevAllowed);
+        }
+    }
+
+    [Fact]
+    public async Task Mutating_api_endpoints_reject_non_json_content_types_and_return_bad_request_on_malformed_json()
+    {
+        var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+        var settingsService = new SettingsService(fakeFs);
+        var app = WebManagerHost.BuildApp(
+            ["--port", "0", "--no-browser"],
+            services =>
+            {
+                services.AddSingleton<ISettingsService>(settingsService);
+            }
+        );
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var address = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses.First();
+            using var client = new HttpClient { BaseAddress = new System.Uri(address) };
+
+            foreach (
+                var route in new[]
+                {
+                    "/api/settings",
+                    "/api/ignore",
+                    "/api/confirm",
+                    "/api/confirm/unlink",
+                    "/api/system/path",
+                    "/api/system/open",
+                    "/api/system/diag",
+                    "/api/updates/plan",
+                    "/api/updates/install",
+                    "/api/backups/create",
+                    "/api/backups/restore",
+                }
+            )
+            {
+                using var textPlainContent = new StringContent("{}", System.Text.Encoding.UTF8, "text/plain");
+                var resp = await client.PostAsync(route, textPlainContent);
+                Assert.Equal(HttpStatusCode.UnsupportedMediaType, resp.StatusCode);
+            }
+
+            Assert.False(fakeFs.FileExists("appsettings.json"));
+
+            foreach (var jsonRoute in new[] { "/api/ignore", "/api/confirm", "/api/confirm/unlink" })
+            {
+                using var malformedJson = new StringContent("{bad-json", System.Text.Encoding.UTF8, "application/json");
+                var resp = await client.PostAsync(jsonRoute, malformedJson);
+                Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+            }
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Web_endpoints_sanitize_raw_unc_and_traversal_positional_arg_fallbacks()
+    {
+        var initService = new FakeInitializationService { ValidatedSptPathToReturn = null };
+        var recordingSptInstall = new RecordingPathSptInstallationService();
+        var updateCheck = new FakeUpdateCheckService();
+        var app = WebManagerHost.BuildApp(
+            [@"\\evil-server\share\spt", "--port", "0", "--no-browser"],
+            services =>
+            {
+                services.AddSingleton<IInitializationService>(initService);
+                services.AddSingleton<ISptInstallationService>(recordingSptInstall);
+                services.AddSingleton<IUpdateCheckService>(updateCheck);
+            }
+        );
+
+        await app.StartAsync();
+        try
+        {
+            var server = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+            var address = server
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!
+                .Addresses.First();
+            using var client = new HttpClient { BaseAddress = new System.Uri(address) };
+
+            var statusResp = await client.GetAsync("/api/status");
+            Assert.Equal(HttpStatusCode.OK, statusResp.StatusCode);
+            var status = await statusResp.Content.ReadFromJsonAsync(
+                CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.StatusResponse
+            );
+            Assert.NotNull(status);
+            Assert.Equal(System.Environment.CurrentDirectory, status.SptPath);
+            Assert.DoesNotContain(
+                recordingSptInstall.CheckedPaths,
+                p => p.StartsWith(@"\\", System.StringComparison.Ordinal)
+            );
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    private sealed class RecordingPathSptInstallationService : ISptInstallationService
+    {
+        public List<string> CheckedPaths { get; } = [];
+
+        public Task<SemanticVersioning.Version?> GetAndValidateSptVersionAsync(
+            string sptPath,
+            CancellationToken cancellationToken = default
+        )
+        {
+            CheckedPaths.Add(sptPath);
+            return Task.FromResult<SemanticVersioning.Version?>(null);
+        }
+
+        public Task<List<SptVersionResult>> CheckForSptUpdatesAsync(
+            SemanticVersioning.Version currentVersion,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Task.FromResult(new List<SptVersionResult>());
         }
     }
 

@@ -203,14 +203,41 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                     {
                         return false;
                     }
+
+                    if (
+                        string.Equals(childProp.Name, "RemoteUrl", StringComparison.OrdinalIgnoreCase)
+                        && !IsSafeUrlJsonValue(childProp.Value, "IgnoredUpdateOptions.RemoteUrl", out errorMessage)
+                    )
+                    {
+                        return false;
+                    }
+                }
+            }
+            else if (
+                string.Equals(prop.Name, "ForgeApiOptions", StringComparison.OrdinalIgnoreCase)
+                && prop.Value.ValueKind == JsonValueKind.Object
+            )
+            {
+                foreach (var childProp in prop.Value.EnumerateObject())
+                {
+                    if (
+                        string.Equals(childProp.Name, "BaseUrl", StringComparison.OrdinalIgnoreCase)
+                        && !IsSafeUrlJsonValue(childProp.Value, "ForgeApiOptions.BaseUrl", out errorMessage)
+                    )
+                    {
+                        return false;
+                    }
                 }
             }
             else if (
                 string.Equals(prop.Name, "AppDataDirectory", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(prop.Name, "AppPaths:AppDataDirectory", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "AppPaths__AppDataDirectory", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(prop.Name, "LogFilePath", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(prop.Name, "LoggingOptions:LogFilePath", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "LoggingOptions__LogFilePath", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(prop.Name, "IgnoredUpdateOptions:FilePath", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "IgnoredUpdateOptions__FilePath", StringComparison.OrdinalIgnoreCase)
             )
             {
                 if (!IsSafePathJsonValue(prop.Value, prop.Name, out errorMessage))
@@ -218,6 +245,50 @@ public sealed class SettingsService(IFileSystem fileSystem) : ISettingsService
                     return false;
                 }
             }
+            else if (
+                string.Equals(prop.Name, "BaseUrl", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "ForgeApiOptions:BaseUrl", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "ForgeApiOptions__BaseUrl", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "RemoteUrl", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "IgnoredUpdateOptions:RemoteUrl", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(prop.Name, "IgnoredUpdateOptions__RemoteUrl", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                if (!IsSafeUrlJsonValue(prop.Value, prop.Name, out errorMessage))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsSafeUrlJsonValue(JsonElement value, string settingName, out string? errorMessage)
+    {
+        errorMessage = null;
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return true;
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            errorMessage = $"Invalid {settingName} URL";
+            return false;
+        }
+
+        var rawUrl = value.GetString();
+        if (string.IsNullOrWhiteSpace(rawUrl))
+        {
+            return true;
+        }
+
+        if (!SecurityHelper.TryGetSafeHttpUri(rawUrl, out _))
+        {
+            errorMessage =
+                $"Invalid {settingName} URL: HTTPS is required (HTTP is only permitted for loopback addresses).";
+            return false;
         }
 
         return true;

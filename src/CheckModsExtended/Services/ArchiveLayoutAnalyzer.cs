@@ -208,7 +208,7 @@ public sealed class ArchiveLayoutAnalyzer(ILogger<ArchiveLayoutAnalyzer>? logger
 
         foreach (var action in rawActions)
         {
-            if (action.SourceRelativePath.Contains(".."))
+            if (SecurityHelper.ContainsTraversalSegment(action.SourceRelativePath))
             {
                 return new CorruptArchive(
                     stagingDirectory,

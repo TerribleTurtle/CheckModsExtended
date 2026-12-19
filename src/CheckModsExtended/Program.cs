@@ -463,13 +463,16 @@ public sealed class Program
         );
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[yellow]OPTIONS:[/]");
-        AnsiConsole.WriteLine("        --host <HOST>        Bind address (default: 127.0.0.1).");
-        AnsiConsole.WriteLine("    -p, --port <PORT>        Listen port (default: 37194-37204).");
-        AnsiConsole.WriteLine("        --no-browser         Do not automatically open the Web UI in a browser.");
-        AnsiConsole.WriteLine("    -t, --type <TYPE>        Initial component filter (all, server, client).");
-        AnsiConsole.WriteLine("    -v, --verbose            Enable verbose logging output.");
-        AnsiConsole.WriteLine("    -d, --debug              Enable debug logging output.");
-        AnsiConsole.WriteLine("    -h, --help               Prints help information.");
+        AnsiConsole.WriteLine("        --host <HOST>              Bind address (default: 127.0.0.1).");
+        AnsiConsole.WriteLine(
+            "        --allowed-hosts <HOSTS>    Comma-separated allowed Host headers for non-loopback binds."
+        );
+        AnsiConsole.WriteLine("    -p, --port <PORT>              Listen port (default: 37194-37204).");
+        AnsiConsole.WriteLine("        --no-browser               Do not automatically open the Web UI in a browser.");
+        AnsiConsole.WriteLine("    -t, --type <TYPE>              Initial component filter (all, server, client).");
+        AnsiConsole.WriteLine("    -v, --verbose                  Enable verbose logging output.");
+        AnsiConsole.WriteLine("    -d, --debug                    Enable debug logging output.");
+        AnsiConsole.WriteLine("    -h, --help                     Prints help information.");
     }
 
     private static void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)

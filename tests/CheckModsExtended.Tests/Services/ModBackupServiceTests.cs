@@ -655,4 +655,218 @@ public sealed class ModBackupServiceTests : IDisposable
         Assert.False(File.Exists(extraFile));
         Assert.True(File.Exists(Path.Combine(gameRoot, relPkg)));
     }
+
+    [Fact]
+    public async Task CreateBackupAsync_WhenZeroSourceFilesExist_ReturnsErrorWithoutWritingZipOrPruningExistingBackups()
+    {
+        var service = CreateService();
+        var mod = CreateTestMod("ZeroFileMod", "1.0.0", 901);
+        var modRelDir = Path.Combine("user", "mods", "ZeroFileMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        Directory.CreateDirectory(absModDir);
+        var relPkg = Path.Combine(modRelDir, "package.json");
+        var absPkg = Path.Combine(_sptDirectory, relPkg);
+        await File.WriteAllTextAsync(absPkg, "{\"version\":\"1.0.0\"}");
+
+        for (var i = 1; i <= 3; i++)
+        {
+            var res = await service.CreateBackupAsync(
+                CreateTestMod("ZeroFileMod", $"1.0.{i}", 901),
+                _sptDirectory,
+                [relPkg]
+            );
+            Assert.True(res.IsT0);
+            await Task.Delay(30);
+        }
+
+        var existingBefore = (await service.GetBackupsAsync("ZeroFileMod")).Select(b => b.BackupZipPath).ToList();
+        Assert.Equal(3, existingBefore.Count);
+
+        File.Delete(absPkg);
+
+        var zeroFileResult = await service.CreateBackupAsync(
+            CreateTestMod("ZeroFileMod", "1.0.4", 901),
+            _sptDirectory,
+            [relPkg]
+        );
+
+        Assert.True(zeroFileResult.IsT1);
+        var backupsDir = Path.Combine(_appDataDirectory, "backups");
+        Assert.Empty(Directory.GetFiles(backupsDir, "*.tmp"));
+        var existingAfter = (await service.GetBackupsAsync("ZeroFileMod")).Select(b => b.BackupZipPath).ToList();
+        Assert.Equal(existingBefore, existingAfter);
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_WhenOneTargetFileIsLocked_RestoresRemainingUnlockedFilesAndReturnsError()
+    {
+        var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+        var appData = Path.Combine(Path.GetTempPath(), "cme_restore_lock_appdata_" + Guid.NewGuid().ToString("N"));
+        var sptRoot = Path.Combine(Path.GetTempPath(), "cme_restore_lock_spt_" + Guid.NewGuid().ToString("N"));
+        var modRelDir = Path.Combine("user", "mods", "LockedRestoreMod");
+        var relA = Path.Combine(modRelDir, "a.dll");
+        var relB = Path.Combine(modRelDir, "b.dll");
+        var relC = Path.Combine(modRelDir, "c.dll");
+        var absA = Path.GetFullPath(Path.Combine(sptRoot, relA));
+        var absB = Path.GetFullPath(Path.Combine(sptRoot, relB));
+        var absC = Path.GetFullPath(Path.Combine(sptRoot, relC));
+
+        fakeFs.CreateDirectory(Path.GetDirectoryName(absA)!);
+        fakeFs.Files[absA] = Encoding.UTF8.GetBytes("orig-A");
+        fakeFs.Files[absB] = Encoding.UTF8.GetBytes("orig-B");
+        fakeFs.Files[absC] = Encoding.UTF8.GetBytes("orig-C");
+
+        var lockAwareFs = new ExclusiveWriteLockFileSystem(fakeFs);
+        var service = new ModBackupService(
+            Options.Create(new AppPaths { AppDataDirectory = appData }),
+            lockAwareFs,
+            NullLogger<ModBackupService>.Instance
+        );
+        var mod = CreateTestMod("LockedRestoreMod", "1.0.0", 902);
+        var backupRes = await service.CreateBackupAsync(mod, sptRoot, [relA, relB, relC]);
+        Assert.True(backupRes.IsT0);
+
+        // Simulate partial deletion before rollback while b.dll remains locked by game process
+        fakeFs.DeleteFile(absA);
+        fakeFs.DeleteFile(absC);
+        lockAwareFs.LockedPaths.Add(absB);
+
+        var restoreRes = await service.RestoreBackupAsync(backupRes.AsT0, sptRoot);
+
+        Assert.True(restoreRes.IsT1);
+        Assert.True(fakeFs.FileExists(absA));
+        Assert.True(fakeFs.FileExists(absC));
+        Assert.Equal("orig-A", Encoding.UTF8.GetString(fakeFs.Files[absA]));
+        Assert.Equal("orig-C", Encoding.UTF8.GetString(fakeFs.Files[absC]));
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_ManifestWithEscapedRelativePath_DoesNotDeleteDotNewOutsideAllowedRoots()
+    {
+        var service = CreateService();
+        var outsideDir = Path.Combine(_testRoot, "OutsideSpt");
+        Directory.CreateDirectory(outsideDir);
+        var outsideDotNew = Path.Combine(outsideDir, "secret.json.new");
+        await File.WriteAllTextAsync(outsideDotNew, "must-not-be-deleted");
+
+        var modRelDir = Path.Combine("user", "mods", "ContainedMod");
+        var absModDir = Path.Combine(_sptDirectory, modRelDir);
+        Directory.CreateDirectory(absModDir);
+        var relCfg = Path.Combine(modRelDir, "config.json");
+        var absCfg = Path.Combine(_sptDirectory, relCfg);
+        await File.WriteAllTextAsync(absCfg, "{\"v\":1}");
+
+        var mod = CreateTestMod("ContainedMod", "1.0.0", 903);
+        var backupRes = await service.CreateBackupAsync(mod, _sptDirectory, [relCfg]);
+        Assert.True(backupRes.IsT0);
+
+        var insideDotNew = absCfg + ".new";
+        await File.WriteAllTextAsync(insideDotNew, "{\"v\":2}");
+
+        var tamperedEntry = backupRes.AsT0 with
+        {
+            BackedUpRelativePaths = [relCfg, Path.Combine("..", "OutsideSpt", "secret.json")],
+        };
+
+        var restoreRes = await service.RestoreBackupAsync(tamperedEntry, _sptDirectory);
+
+        Assert.True(restoreRes.IsT0);
+        Assert.False(File.Exists(insideDotNew));
+        Assert.True(File.Exists(outsideDotNew));
+    }
+
+    private sealed class ExclusiveWriteLockFileSystem(CheckModsExtended.Tests.Fixtures.FakeFileSystem inner)
+        : IFileSystem
+    {
+        public HashSet<string> LockedPaths { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool FileExists(string path)
+        {
+            return inner.FileExists(path);
+        }
+
+        public Stream OpenRead(string path)
+        {
+            return inner.OpenRead(path);
+        }
+
+        public Stream Open(string path, FileMode mode, FileAccess access, FileShare share)
+        {
+            if (share == FileShare.None && LockedPaths.Contains(Path.GetFullPath(path)))
+            {
+                throw new IOException(
+                    $"The process cannot access the file '{path}' because it is being used by another process."
+                );
+            }
+
+            return inner.Open(path, mode, access, share);
+        }
+
+        public void DeleteFile(string path)
+        {
+            if (LockedPaths.Contains(Path.GetFullPath(path)))
+            {
+                throw new IOException(
+                    $"The process cannot access the file '{path}' because it is being used by another process."
+                );
+            }
+
+            inner.DeleteFile(path);
+        }
+
+        public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
+        {
+            return inner.ReadAllTextAsync(path, cancellationToken);
+        }
+
+        public Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken = default)
+        {
+            return inner.WriteAllTextAsync(path, contents, cancellationToken);
+        }
+
+        public void MoveFile(string sourceFileName, string destFileName, bool overwrite)
+        {
+            inner.MoveFile(sourceFileName, destFileName, overwrite);
+        }
+
+        public void CreateDirectory(string path)
+        {
+            inner.CreateDirectory(path);
+        }
+
+        public bool DirectoryExists(string path)
+        {
+            return inner.DirectoryExists(path);
+        }
+
+        public void DeleteDirectory(string path, bool recursive)
+        {
+            inner.DeleteDirectory(path, recursive);
+        }
+
+        public string[] GetDirectories(string path)
+        {
+            return inner.GetDirectories(path);
+        }
+
+        public string[] GetFiles(string path, string searchPattern, SearchOption searchOption)
+        {
+            return inner.GetFiles(path, searchPattern, searchOption);
+        }
+
+        public string GetCurrentDirectory()
+        {
+            return inner.GetCurrentDirectory();
+        }
+
+        public string? GetFileVersion(string path)
+        {
+            return inner.GetFileVersion(path);
+        }
+
+        public long GetFileLength(string path)
+        {
+            return inner.GetFileLength(path);
+        }
+    }
 }

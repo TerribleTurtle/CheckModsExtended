@@ -636,4 +636,19 @@ public sealed class ArchiveLayoutAnalyzerTests : IDisposable
         var action = Assert.Single(plan.Actions);
         Assert.Equal(Path.Combine(sptRuntimeDir, "user", "sptSettings", "custom.json"), action.TargetAbsolutePath);
     }
+
+    [Fact]
+    public void AnalyzeStagingDirectory_ConsecutiveDotsInFileOrFolderName_IsAllowedWithoutFalseZipSlipError()
+    {
+        var mod = CreateServerMod("DotMod");
+        var stagedModDir = Path.Combine(_stagingDirectory, "user", "mods", "Author..DotMod");
+        Directory.CreateDirectory(stagedModDir);
+        File.WriteAllText(Path.Combine(stagedModDir, "package.json"), "{\"name\":\"DotMod\"}");
+        File.WriteAllText(Path.Combine(stagedModDir, "Mod..v2.dll"), "binary");
+
+        var result = _analyzer.AnalyzeStagingDirectory(mod, _sptDirectory, _stagingDirectory);
+
+        Assert.True(result.IsT0);
+        Assert.Equal(2, result.AsT0.Actions.Count);
+    }
 }

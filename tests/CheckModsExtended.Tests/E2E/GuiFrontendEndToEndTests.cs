@@ -2323,4 +2323,234 @@ public sealed class GuiFrontendEndToEndTests
             return ["user/mods/SafeMod/package.json"];
         }
     }
+
+    [Fact]
+    public async Task Exporter_and_dependency_link_redact_host_paths_escape_markdown_mentions_and_route_via_system_open()
+    {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
+        {
+            return;
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_e2e_l1_l2_" + Guid.NewGuid().ToString("N"));
+        var sptPath = Path.Combine(tempDir, "Users", "SecretAlice", "Games", "SPT");
+        Directory.CreateDirectory(sptPath);
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", Path.Combine(tempDir, "AppData"));
+
+        try
+        {
+            var cacheService = new FakeScanCacheService();
+            var maliciousMod = new ModDto(
+                Id: 777,
+                Name: "Pipe|Mod ``` [Click](https://evil.test) @everyone @here",
+                LocalName: "PipeMod",
+                Author: "Auth|or @here",
+                LocalVersion: "1.0.0",
+                LatestVersion: "2.0.0",
+                Status: "UpdateAvailable",
+                IsServerMod: true,
+                ModUrl: "https://sp-mod.com/mod/777/pipemod",
+                DownloadUrl: "https://sp-mod.com/mod/download/777/pipemod/2.0.0",
+                LocalGuid: "com.test.pipemod",
+                AddedDependencies:
+                [
+                    new DependencyChangeDto(
+                        ModId: 888,
+                        Slug: "dep-mod",
+                        Name: "DepMod",
+                        RecommendedVersion: "1.0.0",
+                        InstalledVersion: null,
+                        InstallState: "NotInstalled",
+                        Conflict: false,
+                        DownloadLink: "javascript:window.__xssFired=true"
+                    ),
+                ]
+            );
+            var misplacedReport = new MisplacedModReportDto(
+                WrongFolder:
+                [
+                    new MisplacedModDto(
+                        Name: "",
+                        Version: "1.0.0",
+                        FilePath: Path.Combine(sptPath, "BepInEx", "user", "mods", "WrongFolder.dll"),
+                        IsServerMod: true
+                    ),
+                ],
+                CrossInstalled: []
+            );
+            await cacheService.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
+                    sptPath,
+                    new ScanResponse([maliciousMod], misplacedReport, "4.0.0")
+                )
+            );
+
+            var initService = new FakeInitializationService { ValidatedSptPathToReturn = sptPath };
+            var sptInstall = new FakeSptInstallationService
+            {
+                ValidatedVersion = new SemanticVersioning.Version(4, 0, 0),
+            };
+            var updateCheck = new FakeUpdateCheckService();
+            var launcher = new TestBrowserLauncher();
+            using var cts = new CancellationTokenSource();
+
+            var runTask = WebManagerHost.RunAsync(
+                [sptPath, "--port", "0"],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IScanCacheService>(cacheService);
+                    services.AddSingleton<IInitializationService>(initService);
+                    services.AddSingleton<ISptInstallationService>(sptInstall);
+                    services.AddSingleton<IUpdateCheckService>(updateCheck);
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                }
+            );
+
+            try
+            {
+                var url = await launcher.WaitForUrlAsync();
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
+                var page = await browser.NewPageAsync(
+                    new BrowserNewPageOptions
+                    {
+                        ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
+                    }
+                );
+
+                var systemOpenTargets = new List<string>();
+                page.Request += (_, req) =>
+                {
+                    if (req.Url.EndsWith("/api/system/open", StringComparison.OrdinalIgnoreCase))
+                    {
+                        systemOpenTargets.Add(req.PostData ?? string.Empty);
+                    }
+                };
+
+                await page.GotoAsync(url);
+                await page.Locator("tr.mod-row")
+                    .First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // L1: Click dependency View button and confirm it routes through POST /api/system/open (rejecting javascript:)
+                await page.Locator("tr.mod-row").First.ClickAsync();
+                var depsTabBtn = page.Locator(
+                    "aside.inspector-dock button",
+                    new PageLocatorOptions { HasText = "Deps" }
+                );
+                await depsTabBtn.ClickAsync();
+                var depViewBtn = page.Locator(
+                    "aside.inspector-dock button:visible",
+                    new PageLocatorOptions { HasText = "View" }
+                );
+                await depViewBtn.ClickAsync();
+                await page.Locator("#toast-container .toast")
+                    .First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                var xssFired = await page.EvaluateAsync<bool>("() => Boolean(window.__xssFired)");
+                Assert.False(xssFired);
+                Assert.Contains(systemOpenTargets, body => body.Contains("javascript:window.__xssFired=true"));
+
+                // L2: Verify exporter.js redacts sptPath/foundPath and escapes |, ```, masked links, and @everyone/@here
+                var exports = await page.EvaluateAsync<string[]>(
+                    """
+                    async () => {
+                        const { exporterMethods } = await import('./js/components/exporter.js');
+                        const ctx = {
+                            meta: {
+                                appVersion: '2.0.0',
+                                sptVersion: '4.0.0',
+                                sptPath: 'C:\\Users\\SecretAlice\\Games\\SPT'
+                            },
+                            mods: [{
+                                name: 'Pipe|Mod ``` [Click](https://evil.test) @everyone @here',
+                                localName: 'PipeMod',
+                                author: 'Auth|or @here',
+                                localVersion: '1.0.0',
+                                latestVersion: '2.0.0',
+                                status: 'UpdateAvailable',
+                                isServerMod: true,
+                                isPaired: false
+                            }],
+                            updatesAvailable: [{
+                                name: 'Pipe|Mod ``` [Click](https://evil.test) @everyone @here',
+                                localVersion: '1.0.0',
+                                latestVersion: '2.0.0'
+                            }],
+                            updatesBlocked: [],
+                            incompatibleMods: [],
+                            misplacedMods: [{
+                                foundPath: 'C:\\Users\\SecretAlice\\Games\\SPT\\BepInEx\\user\\mods\\WrongFolder',
+                                reason: 'Found under C:\\Users\\SecretAlice\\Games\\SPT @everyone',
+                                modsLabel: null
+                            }],
+                            needsConfirmationMods: [],
+                            ignoredMods: [],
+                            showToast() {}
+                        };
+                        return [
+                            exporterMethods.exportJson.call(ctx),
+                            exporterMethods.exportMarkdown.call(ctx),
+                            exporterMethods.buildDiscordSummary.call(ctx)
+                        ];
+                    }
+                    """
+                );
+
+                var jsonOut = exports[0];
+                var mdOut = exports[1];
+                var discordOut = exports[2];
+
+                Assert.DoesNotContain("SecretAlice", jsonOut, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("\"<SPT_ROOT>\"", jsonOut);
+
+                Assert.DoesNotContain("SecretAlice", mdOut, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(@"Pipe\|Mod", mdOut);
+                Assert.Contains(@"Auth\|or", mdOut);
+                Assert.Contains(@"\[Click\]", mdOut);
+                Assert.DoesNotContain("@everyone", mdOut);
+                Assert.DoesNotContain("@here", mdOut);
+
+                Assert.DoesNotContain("SecretAlice", discordOut, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("<SPT_ROOT>/BepInEx/user/mods/WrongFolder", discordOut);
+                Assert.Contains(@"\`\`\`", discordOut);
+                Assert.Contains(@"\[Click\]", discordOut);
+                Assert.DoesNotContain("@everyone", discordOut);
+                Assert.DoesNotContain("@here", discordOut);
+
+                await browser.CloseAsync();
+            }
+            catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist"))
+            {
+                Console.WriteLine("Skipping Playwright test because browser executable was not found.");
+                return;
+            }
+            finally
+            {
+                cts.Cancel();
+                try
+                {
+                    await runTask;
+                }
+                catch (OperationCanceledException) { }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
 }

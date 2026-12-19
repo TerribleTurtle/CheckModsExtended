@@ -750,7 +750,7 @@
                                             </div>
                                             <div class="flex items-center gap-xs">
                                                 <template x-if="dep.downloadLink">
-                                                    <button class="btn-secondary text-2xs" @click="window.open(dep.downloadLink, '_blank', 'noopener,noreferrer')">View</button>
+                                                    <button class="btn-secondary text-2xs" @click="systemOpen(dep.downloadLink)">View</button>
                                                 </template>
                                                 <span class="badge" :class="dep.installState === 'NotInstalled' ? 'badge-error' : (dep.installState === 'InstalledOutdated' ? 'badge-warning' : 'badge-success')" x-text="dep.installState === 'NotInstalled' ? 'MISSING' : (dep.installState === 'InstalledOutdated' ? 'OUTDATED' : 'SATISFIED')"></span>
                                             </div>

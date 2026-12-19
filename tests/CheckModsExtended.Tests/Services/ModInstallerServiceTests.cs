@@ -1518,7 +1518,7 @@ public sealed class ModInstallerServiceTests : IDisposable
     {
         public Process? Start(ProcessStartInfo startInfo)
         {
-            var destDir = ExtractDestinationArgument(startInfo.Arguments);
+            var destDir = ExtractDestinationArgument(startInfo);
             populateDestination(destDir);
 
             return Process.Start(
@@ -1535,8 +1535,23 @@ public sealed class ModInstallerServiceTests : IDisposable
             );
         }
 
-        private static string ExtractDestinationArgument(string arguments)
+        private static string ExtractDestinationArgument(ProcessStartInfo startInfo)
         {
+            for (var i = 0; i < startInfo.ArgumentList.Count; i++)
+            {
+                var token = startInfo.ArgumentList[i];
+                if (string.Equals(token, "-C", StringComparison.Ordinal) && i + 1 < startInfo.ArgumentList.Count)
+                {
+                    return startInfo.ArgumentList[i + 1];
+                }
+
+                if (token.StartsWith("-o", StringComparison.Ordinal) && token.Length > 2)
+                {
+                    return token[2..];
+                }
+            }
+
+            var arguments = startInfo.Arguments;
             const string tarMarker = "-C \"";
             var tarIdx = arguments.IndexOf(tarMarker, StringComparison.Ordinal);
             if (tarIdx >= 0)
@@ -1556,6 +1571,418 @@ public sealed class ModInstallerServiceTests : IDisposable
             }
 
             throw new InvalidOperationException($"Could not parse destination directory from: {arguments}");
+        }
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_ZipWithPathTraversalOrUnixSymlink_RejectsBeforeExtractingAnyEntry()
+    {
+        var zipSlipArchive = Path.Combine(_testRoot, "zipslip_mod.zip");
+        using (var fs = File.Create(zipSlipArchive))
+        using (var archive = new ZipArchive(fs, ZipArchiveMode.Create))
+        {
+            var safeEntry = archive.CreateEntry("user/mods/SlipMod/package.json");
+            using (var w = new StreamWriter(safeEntry.Open()))
+            {
+                await w.WriteAsync("{\"name\":\"SlipMod\",\"version\":\"2.0.0\"}");
+            }
+
+            var traversalEntry = archive.CreateEntry("../../escaped_payload.dll");
+            using (var w = new StreamWriter(traversalEntry.Open()))
+            {
+                await w.WriteAsync("evil");
+            }
+        }
+
+        var symlinkArchive = Path.Combine(_testRoot, "symlink_mod.zip");
+        using (var fs = File.Create(symlinkArchive))
+        using (var archive = new ZipArchive(fs, ZipArchiveMode.Create))
+        {
+            var symlinkEntry = archive.CreateEntry("user/mods/SymMod/link.dll");
+            symlinkEntry.ExternalAttributes = unchecked((int)(0xA1FFu << 16));
+            using (var w = new StreamWriter(symlinkEntry.Open()))
+            {
+                await w.WriteAsync("/etc/passwd");
+            }
+        }
+
+        var mod = CreateTestMod("SlipMod", "1.0.0", "2.0.0");
+        var slipService = new ModInstallerService(
+            new FakeModArchiveDownloader(zipSlipArchive),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var slipResult = await slipService.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(DryRun: true));
+        Assert.False(slipResult.Success);
+        Assert.Contains("Zip-Slip", slipResult.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(Path.Combine(_testRoot, "escaped_payload.dll")));
+
+        var symService = new ModInstallerService(
+            new FakeModArchiveDownloader(symlinkArchive),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        );
+
+        var symResult = await symService.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(DryRun: true));
+        Assert.False(symResult.Success);
+        Assert.Contains("symbolic link", symResult.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_ZipCapsAndCancellation_EnforceEntryByteLimitsAndRethrowCancellation()
+    {
+        var manyEntriesZip = Path.Combine(_testRoot, "many_entries.zip");
+        CreateZipArchive(
+            manyEntriesZip,
+            new Dictionary<string, string>
+            {
+                ["user/mods/CapMod/package.json"] = "{\"name\":\"CapMod\",\"version\":\"2.0.0\"}",
+                ["user/mods/CapMod/a.txt"] = "a",
+                ["user/mods/CapMod/b.txt"] = "b",
+                ["user/mods/CapMod/c.txt"] = "c",
+            }
+        );
+
+        var mod = CreateTestMod("CapMod", "1.0.0", "2.0.0");
+        var entryCappedService = new ModInstallerService(
+            new FakeModArchiveDownloader(manyEntriesZip),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        )
+        {
+            MaxArchiveEntries = 2,
+        };
+
+        var entryCapRes = await entryCappedService.InstallModUpdateAsync(
+            mod,
+            _sptDir,
+            new ModInstallOptions(DryRun: true)
+        );
+        Assert.False(entryCapRes.Success);
+        Assert.Contains("entry", entryCapRes.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+
+        var largePayloadZip = Path.Combine(_testRoot, "large_payload.zip");
+        CreateZipArchive(
+            largePayloadZip,
+            new Dictionary<string, string> { ["user/mods/CapMod/package.json"] = new string('x', 1024) }
+        );
+
+        var byteCappedService = new ModInstallerService(
+            new FakeModArchiveDownloader(largePayloadZip),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            _processRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        )
+        {
+            MaxExtractedBytes = 256,
+        };
+
+        var byteCapRes = await byteCappedService.InstallModUpdateAsync(
+            mod,
+            _sptDir,
+            new ModInstallOptions(DryRun: true)
+        );
+        Assert.False(byteCapRes.Success);
+        Assert.Contains("size", byteCapRes.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+
+        using var canceledCts = new CancellationTokenSource();
+        canceledCts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            byteCappedService.InstallModUpdateAsync(
+                mod,
+                _sptDir,
+                new ModInstallOptions(DryRun: true),
+                canceledCts.Token
+            )
+        );
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_SevenZipUsesArgumentListAndFailsGracefullyWhenExtractorTimesOut()
+    {
+        var sevenZipFile = Path.Combine(_testRoot, "spaced dir", "timed mod.7z");
+        Directory.CreateDirectory(Path.GetDirectoryName(sevenZipFile)!);
+        await File.WriteAllBytesAsync(sevenZipFile, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04]);
+
+        var hangingRunner = new HangingArgumentListInspectingProcessRunner();
+        var mod = CreateTestMod("TimedMod", "1.0.0", "2.0.0", "https://sp-mod.com/files/timed.7z");
+        var service = new ModInstallerService(
+            new FakeSevenZipArchiveDownloader(sevenZipFile),
+            _layoutAnalyzer,
+            new FakeModBackupService(_fileSystem),
+            new FakeModScannerService(),
+            hangingRunner,
+            _appPathsOptions,
+            NullLogger<ModInstallerService>.Instance
+        )
+        {
+            ExternalExtractionTimeout = TimeSpan.FromMilliseconds(200),
+        };
+
+        var result = await service.InstallModUpdateAsync(mod, _sptDir, new ModInstallOptions(DryRun: true));
+
+        Assert.False(result.Success);
+        Assert.NotNull(result.ErrorMessage);
+        Assert.Contains("timed out", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.True(hangingRunner.UsedArgumentListWithEmptyRawArguments);
+    }
+
+    [Fact]
+    public async Task InstallModUpdateAsync_LockedExistingModFile_FailsPreFlightWithoutDeletingSiblingsOrLeavingDuplicateDlls()
+    {
+        var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+        var virtualSpt = Path.Combine(Path.GetTempPath(), "cme_lock_preflight_" + Guid.NewGuid().ToString("N"));
+        var pluginDir = Path.Combine(virtualSpt, "BepInEx", "plugins", "LockedPlugin");
+        var oldLockedDll = Path.Combine(pluginDir, "LockedPlugin_v1.dll");
+        var siblingAsset = Path.Combine(pluginDir, "helper.bundle");
+        var newRenamedDll = Path.Combine(pluginDir, "LockedPlugin_v2.dll");
+
+        fakeFs.CreateDirectory(pluginDir);
+        fakeFs.Files[oldLockedDll] = System.Text.Encoding.UTF8.GetBytes("v1-locked-dll");
+        fakeFs.Files[siblingAsset] = System.Text.Encoding.UTF8.GetBytes("sibling-must-survive");
+
+        var zipPath = Path.Combine(_testRoot, "renamed_plugin_v2.zip");
+        CreateZipArchive(
+            zipPath,
+            new Dictionary<string, string> { ["BepInEx/plugins/LockedPlugin/LockedPlugin_v2.dll"] = "v2-new-dll" }
+        );
+        fakeFs.CreateDirectory(_testRoot);
+        fakeFs.Files[zipPath] = await File.ReadAllBytesAsync(zipPath);
+
+        var lockFs = newInstallerLockFileSystem(fakeFs, [oldLockedDll]);
+        var mod = new Mod
+        {
+            Local = new LocalModIdentity
+            {
+                Guid = "com.author.lockedplugin",
+                FilePath = Path.Combine("BepInEx", "plugins", "LockedPlugin", "LockedPlugin_v1.dll"),
+                IsServerMod = false,
+                LocalName = "LockedPlugin",
+                LocalAuthor = "Author",
+                LocalVersion = "1.0.0",
+            },
+            Api = new ForgeApiMetadata { ApiModId = 555, ApiName = "LockedPlugin" },
+            Update = new ModUpdateState
+            {
+                LatestVersion = "2.0.0",
+                DownloadLink = "https://sp-mod.com/mod/download/555/lockedplugin/2.0.0",
+                UpdateStatus = UpdateStatus.UpdateAvailable,
+            },
+        };
+
+        var analyzer = new ArchiveLayoutAnalyzer(NullLogger<ArchiveLayoutAnalyzer>.Instance, lockFs);
+        var backupSvc = new FakeModBackupService(lockFs);
+        var scanner = new FakeModScannerService();
+        scanner.ScannedMods.Add(mod with { Local = mod.Local with { LocalVersion = "2.0.0" } });
+        var service = new ModInstallerService(
+            new FakeInMemoryZipDownloader(lockFs, zipPath),
+            analyzer,
+            backupSvc,
+            scanner,
+            _processRunner,
+            Options.Create(new AppPaths { AppDataDirectory = Path.Combine(virtualSpt, "_appdata") }),
+            NullLogger<ModInstallerService>.Instance,
+            fileSystem: lockFs
+        );
+
+        var result = await service.InstallModUpdateAsync(mod, virtualSpt, new ModInstallOptions(CreateBackup: true));
+
+        Assert.False(result.Success);
+        Assert.True(fakeFs.FileExists(oldLockedDll));
+        Assert.True(fakeFs.FileExists(siblingAsset));
+        Assert.False(fakeFs.FileExists(newRenamedDll));
+
+        // Mid-cleanup TOCTOU lock: Open succeeds during pre-flight, DeleteFile throws IOException during directory cleanup
+        lockFs.LockedPaths.Clear();
+        lockFs.DeleteOnlyLockedPaths.Add(Path.GetFullPath(oldLockedDll));
+        var midCleanupResult = await service.InstallModUpdateAsync(
+            mod,
+            virtualSpt,
+            new ModInstallOptions(CreateBackup: true)
+        );
+        Assert.False(midCleanupResult.Success);
+        Assert.True(midCleanupResult.RolledBack);
+        Assert.False(fakeFs.FileExists(newRenamedDll));
+    }
+
+    private static InstallerExclusiveLockFileSystem newInstallerLockFileSystem(
+        CheckModsExtended.Tests.Fixtures.FakeFileSystem inner,
+        IEnumerable<string> lockedPaths
+    )
+    {
+        var wrapper = new InstallerExclusiveLockFileSystem(inner);
+        foreach (var p in lockedPaths)
+        {
+            wrapper.LockedPaths.Add(Path.GetFullPath(p));
+        }
+        return wrapper;
+    }
+
+    private sealed class FakeInMemoryZipDownloader(IFileSystem fs, string sourceZip) : IModArchiveDownloader
+    {
+        public Task<OneOf.OneOf<
+            DownloadedArchive,
+            UnsupportedDownloadHost,
+            CorruptArchive,
+            ApiError
+        >> DownloadArchiveAsync(
+            string downloadUrl,
+            string destinationDirectory,
+            CancellationToken cancellationToken = default
+        )
+        {
+            fs.CreateDirectory(destinationDirectory);
+            var dest = Path.Combine(destinationDirectory, "staged.zip");
+            using (var src = fs.OpenRead(sourceZip))
+            using (var dst = fs.Open(dest, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                src.CopyTo(dst);
+            }
+            return Task.FromResult<OneOf.OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>>(
+                new DownloadedArchive(dest, ArchiveFormat.Zip, fs.GetFileLength(dest))
+            );
+        }
+    }
+
+    private sealed class InstallerExclusiveLockFileSystem(CheckModsExtended.Tests.Fixtures.FakeFileSystem inner)
+        : IFileSystem
+    {
+        public HashSet<string> LockedPaths { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> DeleteOnlyLockedPaths { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool FileExists(string path)
+        {
+            return inner.FileExists(path);
+        }
+
+        public Stream OpenRead(string path)
+        {
+            return inner.OpenRead(path);
+        }
+
+        public Stream Open(string path, FileMode mode, FileAccess access, FileShare share)
+        {
+            if (share == FileShare.None && LockedPaths.Contains(Path.GetFullPath(path)))
+            {
+                throw new IOException($"File '{path}' is locked by another process.");
+            }
+            return inner.Open(path, mode, access, share);
+        }
+
+        public void DeleteFile(string path)
+        {
+            var full = Path.GetFullPath(path);
+            if (LockedPaths.Contains(full) || DeleteOnlyLockedPaths.Contains(full))
+            {
+                throw new IOException($"File '{path}' is locked by another process.");
+            }
+            inner.DeleteFile(path);
+        }
+
+        public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
+        {
+            return inner.ReadAllTextAsync(path, cancellationToken);
+        }
+
+        public Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken = default)
+        {
+            return inner.WriteAllTextAsync(path, contents, cancellationToken);
+        }
+
+        public void MoveFile(string sourceFileName, string destFileName, bool overwrite)
+        {
+            inner.MoveFile(sourceFileName, destFileName, overwrite);
+        }
+
+        public void CreateDirectory(string path)
+        {
+            inner.CreateDirectory(path);
+        }
+
+        public bool DirectoryExists(string path)
+        {
+            return inner.DirectoryExists(path);
+        }
+
+        public void DeleteDirectory(string path, bool recursive)
+        {
+            inner.DeleteDirectory(path, recursive);
+        }
+
+        public string[] GetDirectories(string path)
+        {
+            return inner.GetDirectories(path);
+        }
+
+        public string[] GetFiles(string path, string searchPattern, SearchOption searchOption)
+        {
+            return inner.GetFiles(path, searchPattern, searchOption);
+        }
+
+        public string GetCurrentDirectory()
+        {
+            return inner.GetCurrentDirectory();
+        }
+
+        public string? GetFileVersion(string path)
+        {
+            return inner.GetFileVersion(path);
+        }
+
+        public long GetFileLength(string path)
+        {
+            return inner.GetFileLength(path);
+        }
+    }
+
+    private sealed class HangingArgumentListInspectingProcessRunner : IProcessRunner
+    {
+        public bool UsedArgumentListWithEmptyRawArguments { get; private set; }
+
+        public Process? Start(ProcessStartInfo startInfo)
+        {
+            UsedArgumentListWithEmptyRawArguments =
+                string.IsNullOrEmpty(startInfo.Arguments) && startInfo.ArgumentList.Count >= 4;
+
+            var sleepInfo = OperatingSystem.IsWindows()
+                ? new ProcessStartInfo
+                {
+                    FileName = "powershell",
+                    Arguments = "-NoProfile -Command \"Start-Sleep -Seconds 2\"",
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                }
+                : new ProcessStartInfo
+                {
+                    FileName = "sleep",
+                    Arguments = "2",
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+
+            return Process.Start(sleepInfo);
         }
     }
 }

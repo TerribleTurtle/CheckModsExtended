@@ -3,7 +3,7 @@ services:
     image: ghcr.io/terribleturtle/checkmodsextended:latest
     container_name: spt-check-mods
     ports:
-      - "37194:37194"
+      - "127.0.0.1:37194:37194"
     volumes:
       # Replace ./spt with the host path to your SPT installation directory
       - ./spt:/spt

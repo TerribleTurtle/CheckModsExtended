@@ -23,6 +23,13 @@ public sealed class ModArchiveDownloader(
 {
     private const int HeaderBufferSize = 256;
 
+    /// <summary>
+    /// Default maximum allowed archive download size in bytes (1 GiB).
+    /// </summary>
+    public const long DefaultMaxDownloadBytes = 1024L * 1024 * 1024;
+
+    internal long MaxDownloadBytes { get; init; } = DefaultMaxDownloadBytes;
+
     /// <inheritdoc />
     public async Task<OneOf<DownloadedArchive, UnsupportedDownloadHost, CorruptArchive, ApiError>> DownloadArchiveAsync(
         string downloadUrl,
@@ -31,6 +38,16 @@ public sealed class ModArchiveDownloader(
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (!SecurityHelper.TryGetSafeHttpUri(downloadUrl, out var requestUri))
+        {
+            logger.LogWarning("Blocked archive download from unsafe URL {DownloadUrl}", downloadUrl);
+            return new UnsupportedDownloadHost(
+                downloadUrl,
+                "Download URL must use HTTPS (HTTP is only permitted for loopback addresses)."
+            );
+        }
+
         fileSystem.CreateDirectory(destinationDirectory);
 
         string? tempFilePath = null;
@@ -38,8 +55,20 @@ public sealed class ModArchiveDownloader(
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
             response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+            if (
+                response.RequestMessage?.RequestUri is { } finalUri
+                && !SecurityHelper.TryGetSafeHttpUri(finalUri.AbsoluteUri, out _)
+            )
+            {
+                logger.LogWarning("Blocked redirected archive download to unsafe URL {FinalUrl}", finalUri);
+                return new UnsupportedDownloadHost(
+                    finalUri.AbsoluteUri,
+                    "Redirected download URL must use HTTPS (HTTP is only permitted for loopback addresses)."
+                );
+            }
 
             if (!response.IsSuccessStatusCode)
             {
@@ -68,14 +97,61 @@ public sealed class ModArchiveDownloader(
                 );
             }
 
+            if (response.Content.Headers.ContentLength is long declaredLength && declaredLength > MaxDownloadBytes)
+            {
+                logger.LogWarning(
+                    "Download URL {DownloadUrl} declared Content-Length {ContentLength} exceeding limit {MaxDownloadBytes}",
+                    downloadUrl,
+                    declaredLength,
+                    MaxDownloadBytes
+                );
+                return new CorruptArchive(
+                    downloadUrl,
+                    $"The archive size ({declaredLength} bytes) exceeds the maximum allowed limit ({MaxDownloadBytes} bytes)."
+                );
+            }
+
             tempFilePath = Path.Combine(destinationDirectory, $"{Guid.NewGuid():N}.download.tmp");
+            var exceededCap = false;
 
             await using (var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken))
             await using (
                 var fileStream = fileSystem.Open(tempFilePath, FileMode.Create, FileAccess.Write, FileShare.None)
             )
             {
-                await contentStream.CopyToAsync(fileStream, cancellationToken);
+                var copyBuffer = new byte[81920];
+                long totalCopied = 0;
+                while (true)
+                {
+                    var read = await contentStream.ReadAsync(copyBuffer, cancellationToken);
+                    if (read == 0)
+                    {
+                        break;
+                    }
+
+                    totalCopied += read;
+                    if (totalCopied > MaxDownloadBytes)
+                    {
+                        exceededCap = true;
+                        break;
+                    }
+
+                    await fileStream.WriteAsync(copyBuffer.AsMemory(0, read), cancellationToken);
+                }
+            }
+
+            if (exceededCap)
+            {
+                DeleteTempFile(tempFilePath);
+                logger.LogWarning(
+                    "Downloaded stream from {DownloadUrl} exceeded maximum allowed limit {MaxDownloadBytes}",
+                    downloadUrl,
+                    MaxDownloadBytes
+                );
+                return new CorruptArchive(
+                    tempFilePath,
+                    $"The downloaded archive exceeds the maximum allowed size limit ({MaxDownloadBytes} bytes)."
+                );
             }
 
             var (format, isHtml, bytesRead) = InspectFileHeader(tempFilePath);

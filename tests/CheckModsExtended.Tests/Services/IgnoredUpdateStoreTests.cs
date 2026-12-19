@@ -114,6 +114,123 @@ public sealed class IgnoredUpdateStoreTests : IDisposable
         await CreateStore().SaveAsync([Entry(1, "1.0.0", "1.0.1")]);
 
         Assert.False(_fileSystem.FileExists(_path + ".tmp"));
+        Assert.Empty(
+            _fileSystem.GetFiles(
+                System.IO.Path.GetDirectoryName(_path)!,
+                "*.tmp",
+                System.IO.SearchOption.TopDirectoryOnly
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Save_cleans_up_unique_temp_file_when_move_throws()
+    {
+        var failingMoveFs = new FailingMoveWrapper(_fileSystem);
+        var store = new IgnoredUpdateStore(
+            Options.Create(new IgnoredUpdateOptions { FilePath = _path }),
+            Options.Create(new AppPaths()),
+            failingMoveFs
+        );
+
+        await Assert.ThrowsAsync<System.IO.IOException>(() => store.SaveAsync([Entry(1, "1.0.0", "1.0.1")]));
+
+        Assert.True(failingMoveFs.MoveAttempted);
+        Assert.Empty(
+            _fileSystem.GetFiles(
+                System.IO.Path.GetDirectoryName(_path)!,
+                "*.tmp",
+                System.IO.SearchOption.TopDirectoryOnly
+            )
+        );
+    }
+
+    private sealed class FailingMoveWrapper(CheckModsExtended.Tests.Fixtures.FakeFileSystem inner)
+        : CheckModsExtended.Utils.IFileSystem
+    {
+        public bool MoveAttempted { get; private set; }
+
+        public bool FileExists(string path)
+        {
+            return inner.FileExists(path);
+        }
+
+        public System.IO.Stream OpenRead(string path)
+        {
+            return inner.OpenRead(path);
+        }
+
+        public System.IO.Stream Open(
+            string path,
+            System.IO.FileMode mode,
+            System.IO.FileAccess access,
+            System.IO.FileShare share
+        )
+        {
+            return inner.Open(path, mode, access, share);
+        }
+
+        public void DeleteFile(string path)
+        {
+            inner.DeleteFile(path);
+        }
+
+        public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
+        {
+            return inner.ReadAllTextAsync(path, cancellationToken);
+        }
+
+        public Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken = default)
+        {
+            return inner.WriteAllTextAsync(path, contents, cancellationToken);
+        }
+
+        public void MoveFile(string sourceFileName, string destFileName, bool overwrite)
+        {
+            MoveAttempted = true;
+            Assert.True(inner.FileExists(sourceFileName));
+            throw new System.IO.IOException("Simulated move failure after temp write");
+        }
+
+        public void CreateDirectory(string path)
+        {
+            inner.CreateDirectory(path);
+        }
+
+        public bool DirectoryExists(string path)
+        {
+            return inner.DirectoryExists(path);
+        }
+
+        public void DeleteDirectory(string path, bool recursive)
+        {
+            inner.DeleteDirectory(path, recursive);
+        }
+
+        public string[] GetDirectories(string path)
+        {
+            return inner.GetDirectories(path);
+        }
+
+        public string[] GetFiles(string path, string searchPattern, System.IO.SearchOption searchOption)
+        {
+            return inner.GetFiles(path, searchPattern, searchOption);
+        }
+
+        public string GetCurrentDirectory()
+        {
+            return inner.GetCurrentDirectory();
+        }
+
+        public string? GetFileVersion(string path)
+        {
+            return inner.GetFileVersion(path);
+        }
+
+        public long GetFileLength(string path)
+        {
+            return inner.GetFileLength(path);
+        }
     }
 
     [Fact]

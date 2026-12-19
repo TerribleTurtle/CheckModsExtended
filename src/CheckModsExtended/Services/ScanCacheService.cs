@@ -56,9 +56,7 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
                 CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.ScanCacheRecord
             );
 
-            var tempPath = _resolvedFilePath + ".tmp";
-            await _fileSystem.WriteAllTextAsync(tempPath, json, cancellationToken);
-            _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
+            await WriteFileAtomicallyAsync(_resolvedFilePath, json, cancellationToken);
 
             if (!string.IsNullOrWhiteSpace(record.SptPath))
             {
@@ -69,9 +67,7 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
                     _fileSystem.CreateDirectory(perPathDir);
                 }
 
-                var perPathTemp = perPathFile + ".tmp";
-                await _fileSystem.WriteAllTextAsync(perPathTemp, json, cancellationToken);
-                _fileSystem.MoveFile(perPathTemp, perPathFile, true);
+                await WriteFileAtomicallyAsync(perPathFile, json, cancellationToken);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -81,6 +77,30 @@ public sealed class ScanCacheService : IScanCacheService, IDisposable
         finally
         {
             _lock.Release();
+        }
+    }
+
+    private async Task WriteFileAtomicallyAsync(string targetPath, string json, CancellationToken cancellationToken)
+    {
+        var tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await _fileSystem.WriteAllTextAsync(tempPath, json, cancellationToken);
+            _fileSystem.MoveFile(tempPath, targetPath, true);
+        }
+        finally
+        {
+            try
+            {
+                if (_fileSystem.FileExists(tempPath))
+                {
+                    _fileSystem.DeleteFile(tempPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogDebug(ex, "Failed to delete temporary scan cache file {TempPath}", tempPath);
+            }
         }
     }
 

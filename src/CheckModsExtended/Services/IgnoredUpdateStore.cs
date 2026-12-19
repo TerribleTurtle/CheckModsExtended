@@ -319,10 +319,27 @@ public sealed class IgnoredUpdateStore(
             CheckModsExtended.Configuration.CheckModsExtendedJsonSerializerContext.Default.IgnoredUpdatesFile
         );
 
-        // Atomic write: stage to a temp file then move into place.
-        var tempPath = _resolvedFilePath + ".tmp";
-        await _fileSystem.WriteAllTextAsync(tempPath, json, cancellationToken);
-        _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
+        // Atomic write: stage to a unique temp file then move into place.
+        var tempPath = $"{_resolvedFilePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await _fileSystem.WriteAllTextAsync(tempPath, json, cancellationToken);
+            _fileSystem.MoveFile(tempPath, _resolvedFilePath, true);
+        }
+        finally
+        {
+            try
+            {
+                if (_fileSystem.FileExists(tempPath))
+                {
+                    _fileSystem.DeleteFile(tempPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogDebug(ex, "Failed to delete temporary ignored updates file {TempPath}", tempPath);
+            }
+        }
     }
 
     private static string MakeKey(int apiModId, string localVersion, string latestVersion)
