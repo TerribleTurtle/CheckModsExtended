@@ -310,6 +310,9 @@ export const exporterMethods = {
         }
         this.ui.discordReportMarkdown = summary;
         this.ui.showDiscordModal = true;
+        if (typeof this.focusActiveModal === 'function') {
+            this.focusActiveModal();
+        }
         return summary;
     },
 
@@ -354,6 +357,9 @@ export const exporterMethods = {
         this.ui.diagOutputPath = '';
         this.ui.lastDiagArchivePath = '';
         this.ui.showDiagnosticsModal = true;
+        if (typeof this.focusActiveModal === 'function') {
+            this.focusActiveModal();
+        }
     },
 
     /**
@@ -409,6 +415,25 @@ export const exporterMethods = {
     },
 
     /**
+     * Prompts for confirmation before clearing CheckModsExtended cache and state via `cleanAppData()`.
+     * @returns {void}
+     */
+    requestCleanAppData() {
+        if (this.isWorkspaceBusy) return;
+        if (typeof this.openConfirmDialog === 'function') {
+            this.openConfirmDialog({
+                title: 'Clear Cache & Reset State',
+                message: 'Clear cached scans, ignored updates, confirmed matches, and logs? Your mod backups in the backups folder will be preserved.',
+                confirmLabel: 'Clear Cache & Reset',
+                confirmVariant: 'danger',
+                onConfirm: () => this.cleanAppData()
+            });
+            return;
+        }
+        this.cleanAppData();
+    },
+
+    /**
      * Clears application cache and state via `/api/system/clean` and runs a fresh scan.
      * @returns {Promise<import('../types.js').MessageResponse|null>}
      */
@@ -428,6 +453,7 @@ export const exporterMethods = {
             this.misplacedMods = [];
             this.selectedMod = null;
             this.selectedModIds = [];
+            this.ui.lastSelectedKey = null;
             this.ignores = [];
             this.confirmedMatches = [];
             this.backups.modalItems = [];
@@ -678,6 +704,7 @@ export const exporterMethods = {
             this.misplacedMods = [];
             this.selectedMod = null;
             this.selectedModIds = [];
+            this.ui.lastSelectedKey = null;
             this.ignores = [];
             this.updater.planResults = [];
             this.updater.installResults = [];

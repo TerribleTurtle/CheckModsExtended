@@ -18,9 +18,80 @@ export const backupsMethods = {
         this.ui.lastFocus = typeof this.captureModalReturnFocus === 'function'
             ? this.captureModalReturnFocus()
             : document.activeElement;
+        this.ui.backupSearch = '';
         this.ui.backupsModalOpen = true;
+        if (typeof this.focusActiveModal === 'function') {
+            this.focusActiveModal();
+        }
         const modFilter = mod ? (mod.localName || mod.name || (mod.id > 0 ? String(mod.id) : null)) : null;
         return this.loadModalBackups(modFilter);
+    },
+
+    /**
+     * Global backup entries filtered by `ui.backupSearch` and grouped alphabetically by mod name (newest first per group).
+     * @returns {Array<{modName: string, apiModId: number|null, items: import('../types.js').ModBackupEntry[]}>}
+     */
+    get groupedModalBackups() {
+        const items = Array.isArray(this.backups.modalItems) ? this.backups.modalItems : [];
+        const query = (this.ui.backupSearch || '').trim().toLowerCase();
+        const filtered = query
+            ? items.filter(item => {
+                const modName = (item.modName || item.ModName || '').toLowerCase();
+                const version = String(item.version || item.Version || '').toLowerCase();
+                const archive = (item.backupZipPath || item.BackupZipPath || '').toLowerCase();
+                const modId = String(item.apiModId || item.ApiModId || '').toLowerCase();
+                return modName.includes(query) || version.includes(query) || archive.includes(query) || modId.includes(query);
+            })
+            : items;
+
+        const groups = new Map();
+        for (const item of filtered) {
+            const displayName = item.modName || item.ModName || 'Mod Backup';
+            const groupKey = displayName.toLowerCase();
+            if (!groups.has(groupKey)) {
+                groups.set(groupKey, {
+                    modName: displayName,
+                    apiModId: item.apiModId ?? item.ApiModId ?? null,
+                    items: []
+                });
+            }
+            groups.get(groupKey).items.push(item);
+        }
+
+        const sortedGroups = Array.from(groups.values()).sort((a, b) =>
+            a.modName.toLowerCase().localeCompare(b.modName.toLowerCase())
+        );
+        for (const group of sortedGroups) {
+            group.items.sort((a, b) => {
+                const timeA = new Date(a.createdAtUtc || a.CreatedAtUtc || 0).getTime();
+                const timeB = new Date(b.createdAtUtc || b.CreatedAtUtc || 0).getTime();
+                return timeB - timeA;
+            });
+        }
+        return sortedGroups;
+    },
+
+    /**
+     * Opens a confirmation dialog before restoring a mod backup archive via `restoreBackup`.
+     * @param {{backupZipPath?: string|null, modIdOrName?: string|null, modName?: string|null, version?: string|null}} payload
+     * @returns {void}
+     */
+    requestRestoreBackup(payload) {
+        if (this.isWorkspaceBusy) return;
+        const modLabel = payload?.modIdOrName || payload?.modName || 'this mod';
+        const verSuffix = payload?.version ? ` to v${payload.version}` : '';
+        if (typeof this.openConfirmDialog === 'function') {
+            this.openConfirmDialog({
+                title: 'Confirm Mod Rollback',
+                message: `Restore ${modLabel}${verSuffix} from its backup archive? Existing mod files for this version will be replaced.`,
+                detail: payload?.backupZipPath || '',
+                confirmLabel: 'Confirm Rollback',
+                confirmVariant: 'danger',
+                onConfirm: () => this.restoreBackup(payload)
+            });
+            return;
+        }
+        this.restoreBackup(payload);
     },
 
     /**

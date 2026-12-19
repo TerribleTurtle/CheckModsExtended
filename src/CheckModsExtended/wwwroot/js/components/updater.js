@@ -18,6 +18,37 @@ export const updaterMethods = {
                 : document.activeElement;
         }
         this.ui.updateModalOpen = true;
+        if (typeof this.focusActiveModal === 'function') {
+            this.focusActiveModal();
+        }
+    },
+
+    /**
+     * Formats an absolute deployment path relative to the active SPT installation root (or parent game root for split layouts).
+     * @param {string|null|undefined} targetPath - Absolute or relative target path from a planned file action.
+     * @returns {string}
+     */
+    formatSptRelativePath(targetPath) {
+        if (!targetPath) return '—';
+        const normTarget = String(targetPath).trim().replace(/\\/g, '/');
+        const sptRoot = this.meta?.sptPath ? String(this.meta.sptPath).trim().replace(/\\/g, '/').replace(/\/+$/, '') : '';
+        if (sptRoot) {
+            const lowerTarget = normTarget.toLowerCase();
+            const lowerRoot = sptRoot.toLowerCase();
+            if (lowerTarget.startsWith(lowerRoot + '/')) {
+                return normTarget.slice(sptRoot.length + 1);
+            }
+            const segments = sptRoot.split('/').filter(Boolean);
+            const leaf = segments.length > 0 ? segments[segments.length - 1].toLowerCase() : '';
+            if ((leaf === 'spt' || leaf === 'spt_runtime') && segments.length > 1) {
+                const lastSlash = sptRoot.lastIndexOf('/');
+                const parentRoot = lastSlash > 0 ? sptRoot.slice(0, lastSlash) : '';
+                if (parentRoot && lowerTarget.startsWith(parentRoot.toLowerCase() + '/')) {
+                    return normTarget.slice(parentRoot.length + 1);
+                }
+            }
+        }
+        return normTarget;
     },
 
     /**

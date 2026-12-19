@@ -24,6 +24,10 @@ public sealed class GuiFrontendEndToEndTests
 {
     private sealed class E2EFakeModInstallerService : IModInstallerService
     {
+        public bool FailInstall { get; set; }
+        public bool RollBackOnFailure { get; set; }
+        public string FailureMessage { get; set; } = "Archive verification failed";
+
         public Task<ModInstallResult> InstallModUpdateAsync(
             Mod mod,
             string sptPath,
@@ -58,15 +62,16 @@ public sealed class GuiFrontendEndToEndTests
                 ),
             };
 
+            var isInstallFailure = !options.DryRun && FailInstall;
             var result = new ModInstallResult(
                 mod.DisplayName,
                 mod.Api.ApiModId ?? 1,
                 mod.Local.LocalVersion,
                 mod.Update.LatestVersion ?? "1.0.1",
-                Success: true,
-                RolledBack: false,
+                Success: !isInstallFailure,
+                RolledBack: isInstallFailure && RollBackOnFailure,
                 AuthorUnbumpedVersionWarning: false,
-                ErrorMessage: null,
+                ErrorMessage: isInstallFailure ? FailureMessage : null,
                 BackupPath: options.DryRun ? null : Path.Combine(sptPath, "backups", "FakeMod-1.0.0.zip"),
                 ConfigNotices: configNotices,
                 PlannedActions: plannedActions,
@@ -79,6 +84,8 @@ public sealed class GuiFrontendEndToEndTests
 
     private sealed class E2EFakeModBackupService : IModBackupService
     {
+        public string? RestoreErrorMessage { get; set; }
+
         private readonly List<ModBackupEntry> _backups =
         [
             new ModBackupEntry(
@@ -154,6 +161,12 @@ public sealed class GuiFrontendEndToEndTests
             CancellationToken cancellationToken = default
         )
         {
+            if (!string.IsNullOrWhiteSpace(RestoreErrorMessage))
+            {
+                return Task.FromResult<OneOf<Success, BackupRestoreError>>(
+                    new BackupRestoreError(backup.ModName, RestoreErrorMessage)
+                );
+            }
             return Task.FromResult<OneOf<Success, BackupRestoreError>>(new Success());
         }
 
@@ -267,6 +280,17 @@ public sealed class GuiFrontendEndToEndTests
             }
         );
         return new TrackedPage(page, expectedHttpErrorPaths);
+    }
+
+    private static async Task<string> WaitForUrlOrFaultAsync(Task runTask, TestBrowserLauncher launcher)
+    {
+        var urlTask = launcher.WaitForUrlAsync();
+        if (await Task.WhenAny(runTask, urlTask) == runTask)
+        {
+            await runTask;
+            throw new InvalidOperationException("WebManagerHost exited prematurely before URL was broadcast.");
+        }
+        return await urlTask;
     }
 
     private static async Task ClickToolsMenuItemAsync(IPage page, string label)
@@ -775,6 +799,16 @@ public sealed class GuiFrontendEndToEndTests
                 await plannedActionsTable.WaitForAsync(
                     new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
                 );
+                await plannedActionsTable
+                    .Locator(".badge", new LocatorLocatorOptions { HasText = "Overwrite" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await plannedActionsTable
+                    .Locator(".badge", new LocatorLocatorOptions { HasText = "Preserve (.new)" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var plannedActionsText = await plannedActionsTable.InnerTextAsync();
+                Assert.Contains("user/mods/FakeMod/package.json", plannedActionsText);
+                Assert.DoesNotContain(tempDir, plannedActionsText, StringComparison.OrdinalIgnoreCase);
+
                 var configNoticeCard = inspectorDock
                     .Locator(".config-diff-card")
                     .Filter(new LocatorFilterOptions { HasText = "enableNewLootTable" });
@@ -816,6 +850,17 @@ public sealed class GuiFrontendEndToEndTests
                 await rollbackButton.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await rollbackButton.ClickAsync();
 
+                var confirmDialog = page.Locator(".modal-overlay[aria-label='Confirm Action']");
+                await confirmDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await confirmDialog.Locator("button", new LocatorLocatorOptions { HasText = "Cancel" }).ClickAsync();
+                await confirmDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+
+                await rollbackButton.ClickAsync();
+                await confirmDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await confirmDialog
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Confirm Rollback" })
+                    .ClickAsync();
+
                 await toastContainer
                     .Filter(new LocatorFilterOptions { HasText = "Restored FakeMod" })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -837,7 +882,7 @@ public sealed class GuiFrontendEndToEndTests
                     new LocatorWaitForOptions { State = WaitForSelectorState.Hidden }
                 );
 
-                // 11. Global Backups Modal (via Tools menu)
+                // 11. Global Backups Modal (via Tools menu): verify search + grouping + Backup All Mods
                 await ClickToolsMenuItemAsync(page, "Backups");
                 var backupsModalHeading = page.Locator(
                     "h2",
@@ -846,6 +891,17 @@ public sealed class GuiFrontendEndToEndTests
                 await backupsModalHeading.WaitForAsync(
                     new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
                 );
+                var backupsSearchInput = page.Locator("#backups-search-input");
+                await backupsSearchInput.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                await page.Locator(".modal-overlay[aria-label='Mod Backups Archive'] .backup-group-header")
+                    .Filter(new LocatorFilterOptions { HasText = "FakeMod" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await backupsSearchInput.FillAsync("NoSuchModFilter");
+                await page.Locator("text='No backup archives match your search filter.'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await backupsSearchInput.FillAsync(string.Empty);
 
                 var backupAllBtn = page.Locator(
                     ".modal-overlay:not(.hidden) button",
@@ -948,7 +1004,7 @@ public sealed class GuiFrontendEndToEndTests
                 await page.Keyboard.PressAsync("Escape");
                 await diagModalHeading.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
 
-                // 15. Verify Settings & Shortcuts Modal & Clear Cache / Reset State button
+                // 15. Verify Settings & Shortcuts Modal & confirmed Clear Cache / Reset State + post-clean rescan completion
                 await ClickToolsMenuItemAsync(page, "Settings & Shortcuts");
                 var settingsHeading = page.Locator("h2", new PageLocatorOptions { HasText = "Application Settings" });
                 await settingsHeading.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -958,10 +1014,26 @@ public sealed class GuiFrontendEndToEndTests
                 );
                 await clearCacheBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await clearCacheBtn.ClickAsync();
+                await confirmDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await confirmDialog.Locator("button", new LocatorLocatorOptions { HasText = "Cancel" }).ClickAsync();
+                await confirmDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+                Assert.True(await settingsHeading.IsVisibleAsync());
+
+                await clearCacheBtn.ClickAsync();
+                await confirmDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var postCleanScanTask = page.WaitForResponseAsync(res =>
+                    res.Url.Contains("/api/scan", StringComparison.OrdinalIgnoreCase)
+                    && res.Request.Method == "POST"
+                    && res.Status == 200
+                );
+                await confirmDialog
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Clear Cache & Reset" })
+                    .ClickAsync();
                 await toastContainer
                     .Filter(new LocatorFilterOptions { HasText = "Application cache and state cleared." })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-                await page.Keyboard.PressAsync("Escape");
+                await postCleanScanTask;
+                await modRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 // Assert zero uncaught JS/console errors and zero external requests across the entire UI walkthrough
                 tracked.AssertClean();
@@ -1568,6 +1640,14 @@ public sealed class GuiFrontendEndToEndTests
                 await rollbackBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await rollbackBtn.ClickAsync();
 
+                var confirmRollbackDialog = page.Locator(".modal-overlay[aria-label='Confirm Action']");
+                await confirmRollbackDialog.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                await confirmRollbackDialog
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Confirm Rollback" })
+                    .ClickAsync();
+
                 await page.Locator("#toast-container")
                     .Filter(new LocatorFilterOptions { HasText = "Restored SafeMod to v1.2.0." })
                     .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -1790,23 +1870,26 @@ public sealed class GuiFrontendEndToEndTests
                 await staleCompatRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
                 await confirmRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-                // Verify initial cached incompatible state before LOCAL SCAN
+                // Verify initial cached incompatible state before LOCAL SCAN (unified Version diff column)
                 Assert.Equal("INCOMPATIBLE", (await unmatchedRow.Locator(".status-pill").InnerTextAsync()).Trim());
                 Assert.Equal("INCOMPATIBLE", (await unknownLatestRow.Locator(".status-pill").InnerTextAsync()).Trim());
                 Assert.Equal(
                     "v1.5.0",
-                    (await unknownLatestRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
+                    (await unknownLatestRow.Locator("td.col-version-diff .version-target").InnerTextAsync()).Trim()
                 );
                 Assert.Equal("SPT UPDATE", (await staleCompatRow.Locator(".status-pill").InnerTextAsync()).Trim());
                 Assert.Equal(
                     "v1.9.0",
-                    (await staleCompatRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
+                    (await staleCompatRow.Locator("td.col-version-diff .version-target").InnerTextAsync()).Trim()
                 );
                 Assert.Equal("CONFIRM?", (await confirmRow.Locator(".status-pill").InnerTextAsync()).Trim());
                 Assert.Equal(
                     "v1.2.0",
-                    (await confirmRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
+                    (await confirmRow.Locator("td.col-version-diff .version-target").InnerTextAsync()).Trim()
                 );
+                // Contract C4: zero duplicate CONFIRM? badge in .col-name and zero Confirm Mod Match modal
+                Assert.Equal(0, await confirmRow.Locator("td.col-name .badge").CountAsync());
+                Assert.Equal(0, await page.Locator(".modal-overlay[aria-label='Confirm Mod Match']").CountAsync());
 
                 var incompatibleChip = page.Locator(
                     ".filter-chips .chip",
@@ -1854,26 +1937,20 @@ public sealed class GuiFrontendEndToEndTests
                 Assert.Equal("UNKNOWN", (await unknownLatestRow.Locator(".status-pill").InnerTextAsync()).Trim());
                 Assert.Equal(
                     "v2.0.0",
-                    (await unknownLatestRow.Locator("td.col-installed .col-version").InnerTextAsync()).Trim()
+                    (await unknownLatestRow.Locator("td.col-version-diff .version-installed").InnerTextAsync()).Trim()
                 );
-                Assert.Equal(
-                    "—",
-                    (await unknownLatestRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
-                );
+                Assert.Equal(0, await unknownLatestRow.Locator("td.col-version-diff .version-target").CountAsync());
                 await unknownLatestRow.ClickAsync();
                 Assert.Equal(0, await inspectorDock.Locator(".alert-box.alert-error").CountAsync());
                 Assert.DoesNotContain("~3.9.0", await inspectorDock.InnerTextAsync());
 
-                // 3. Matched incompatible mod upgraded to latestVersion -> UpToDate, stale compatibleVersion cleared (shows v2.1.0, not v1.9.0)
+                // 3. Matched incompatible mod upgraded to latestVersion -> UpToDate, stale compatibleVersion cleared (shows v2.1.0 only, not v1.9.0)
                 Assert.Equal("UP TO DATE", (await staleCompatRow.Locator(".status-pill").InnerTextAsync()).Trim());
                 Assert.Equal(
                     "v2.1.0",
-                    (await staleCompatRow.Locator("td.col-installed .col-version").InnerTextAsync()).Trim()
+                    (await staleCompatRow.Locator("td.col-version-diff .version-installed").InnerTextAsync()).Trim()
                 );
-                Assert.Equal(
-                    "v2.1.0",
-                    (await staleCompatRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim()
-                );
+                Assert.Equal(0, await staleCompatRow.Locator("td.col-version-diff .version-target").CountAsync());
                 await staleCompatRow.ClickAsync();
                 Assert.Equal(0, await inspectorDock.Locator(".alert-box.alert-error").CountAsync());
                 Assert.DoesNotContain("SPT Version Update Available", await inspectorDock.InnerTextAsync());
@@ -1886,7 +1963,7 @@ public sealed class GuiFrontendEndToEndTests
 
                 // 4. needsConfirmation mod with cleared local incompatibility -> preserves CONFIRM?, clears status/incompatibilityReason/compatibleVersion & null localSptVersion
                 Assert.Equal("CONFIRM?", (await confirmRow.Locator(".status-pill").InnerTextAsync()).Trim());
-                Assert.Equal("—", (await confirmRow.Locator("td.col-latest .col-version").InnerTextAsync()).Trim());
+                Assert.Equal(0, await confirmRow.Locator("td.col-version-diff .version-target").CountAsync());
                 await confirmRow.ClickAsync();
                 await inspectorDock
                     .Locator("text='Match Confirmation Required'")
@@ -2118,6 +2195,45 @@ public sealed class GuiFrontendEndToEndTests
                 await toolsMenu.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
                 Assert.True(await inspectorHeader.IsVisibleAsync());
                 Assert.Equal("ClientOnlyMod", (await inspectorHeader.Locator("h2").InnerTextAsync()).Trim());
+
+                // M20: Path Switcher role="option" keyboard navigation (ArrowDown / ArrowUp / Home / End)
+                var secondSavedPath = Path.Combine(tempDir, "SPT_SavedSecondary");
+                await pageA.EvaluateAsync(
+                    "(secondary) => { const existing = JSON.parse(localStorage.getItem('cme-saved-spt-paths') || '[]'); existing.push({ path: secondary, name: 'SPT_SavedSecondary', sptVersion: '4.0.0' }); localStorage.setItem('cme-saved-spt-paths', JSON.stringify(existing)); }",
+                    secondSavedPath
+                );
+                await pageA.ReloadAsync();
+                await pageA
+                    .Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "ServerOnlyMod" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await pageA.Locator(".path-switcher-btn").ClickAsync();
+                var savedList = pageA.Locator(".path-switcher-popover .saved-paths-list");
+                await savedList.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var savedOptions = savedList.Locator("[role='option']");
+                Assert.True(await savedOptions.CountAsync() >= 2);
+                await savedOptions.First.FocusAsync();
+                await pageA.Keyboard.PressAsync("ArrowDown");
+                var secondOptionFocused = await pageA.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.getAttribute('role') === 'option' && document.activeElement.textContent.includes('SPT_SavedSecondary'))"
+                );
+                Assert.True(secondOptionFocused);
+                await pageA.Keyboard.PressAsync("Home");
+                var firstOptionFocused = await pageA.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.getAttribute('role') === 'option' && document.activeElement.getAttribute('aria-selected') === 'true')"
+                );
+                Assert.True(firstOptionFocused);
+                await pageA.Keyboard.PressAsync("End");
+                var endOptionFocused = await pageA.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.getAttribute('role') === 'option' && document.activeElement.textContent.includes('SPT_SavedSecondary'))"
+                );
+                Assert.True(endOptionFocused);
+                await pageA.Keyboard.PressAsync("ArrowUp");
+                var backToFirstFocused = await pageA.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.getAttribute('role') === 'option' && document.activeElement.getAttribute('aria-selected') === 'true')"
+                );
+                Assert.True(backToFirstFocused);
+                await pageA.Keyboard.PressAsync("Escape");
+                await savedList.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
 
                 // --- Verify Part B (Cold-start !meta.sptVersion empty state & hidden dock) ---
                 await using var trackedB = await CreateTrackedPageAsync(
@@ -2694,7 +2810,9 @@ public sealed class GuiFrontendEndToEndTests
                     services.AddSingleton<IModBackupService>(new Wave5FakeBackupService(sptRoot));
                     services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
                     services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
-                    services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
+                    services.AddSingleton<IModUpdateClient>(
+                        new FakeModUpdateClient { OnGetModUpdates = () => new ModUpdatesData([], [], [], []) }
+                    );
                     services.AddSingleton<IMaintenanceService>(new E2EFakeMaintenanceService());
                     services.AddSingleton<ISptInstallationService>(
                         new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) }
@@ -3064,6 +3182,893 @@ public sealed class GuiFrontendEndToEndTests
                     """
                 );
                 Assert.Equal("true|true|true|true|true|true|true|true", moduleChecks);
+
+                tracked.AssertClean();
+                await browser.CloseAsync();
+            }
+            finally
+            {
+                cts.Cancel();
+                try
+                {
+                    await runTask;
+                }
+                catch (TaskCanceledException) { }
+                catch (OperationCanceledException) { }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    private static async Task AssertComputedWcagContrastAsync(IPage page, string expectedTheme)
+    {
+        var activeTheme = await page.EvaluateAsync<string>("() => document.documentElement.dataset.theme || ''");
+        Assert.Equal(expectedTheme, activeTheme);
+
+        var contrastFailures = await page.EvaluateAsync<string[]>(
+            """
+            () => {
+                const parseRgba = (str) => {
+                    const m = String(str || '').match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+                    if (!m) return null;
+                    return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+                };
+                const blend = (fg, bg) => {
+                    const a = fg.a;
+                    return {
+                        r: fg.r * a + bg.r * (1 - a),
+                        g: fg.g * a + bg.g * (1 - a),
+                        b: fg.b * a + bg.b * (1 - a),
+                        a: 1
+                    };
+                };
+                const effectiveBg = (el) => {
+                    const stack = [];
+                    let cur = el;
+                    while (cur && cur.nodeType === 1) {
+                        const c = parseRgba(getComputedStyle(cur).backgroundColor);
+                        if (c && c.a > 0) stack.push(c);
+                        if (c && c.a >= 0.999) break;
+                        cur = cur.parentElement;
+                    }
+                    let acc = { r: 12, g: 16, b: 23, a: 1 };
+                    for (let i = stack.length - 1; i >= 0; i--) {
+                        acc = blend(stack[i], acc);
+                    }
+                    return acc;
+                };
+                const lum = ({ r, g, b }) => {
+                    const toLin = (v) => {
+                        const s = v / 255;
+                        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+                    };
+                    return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+                };
+                const ratio = (c1, c2) => {
+                    const l1 = lum(c1);
+                    const l2 = lum(c2);
+                    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+                };
+
+                const selectors = [
+                    '.header-title h1',
+                    '.header-controls .btn-primary',
+                    '.header-controls .btn-secondary',
+                    '.filter-chips .chip.active',
+                    '.mod-name-text',
+                    '.mod-author-text',
+                    '.status-pill',
+                    '.inspector-overview-header h2'
+                ];
+                const failures = [];
+                for (const sel of selectors) {
+                    const el = document.querySelector(sel);
+                    if (!el || el.getClientRects().length === 0) continue;
+                    const bg = effectiveBg(el);
+                    const fgRaw = parseRgba(getComputedStyle(el).color);
+                    if (!fgRaw) continue;
+                    const fg = fgRaw.a < 1 ? blend(fgRaw, bg) : fgRaw;
+                    const cr = ratio(fg, bg);
+                    if (cr < 4.5) {
+                        failures.push(`${sel}: ${cr.toFixed(2)} (fg=${getComputedStyle(el).color}, bg=rgb(${Math.round(bg.r)},${Math.round(bg.g)},${Math.round(bg.b)}))`);
+                    }
+                }
+                return failures;
+            }
+            """
+        );
+        Assert.Empty(contrastFailures);
+    }
+
+    [Fact]
+    public async Task WebManager_wave6_table_workflows_c4_m19_shortcuts_focus_trap_and_theme_contrast()
+    {
+        if (IsPlaywrightExplicitlySkipped())
+        {
+            return;
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_ui_wave6a_" + Guid.NewGuid().ToString("N"));
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        var wrongFolderDir = Path.Combine(sptRoot, "BepInEx", "plugins", "WrongServerMod");
+        var dottedCrossDir = Path.Combine(sptRoot, "BepInEx", "plugins", "Author-Mod-1.2.3");
+        Directory.CreateDirectory(sptRoot);
+        Directory.CreateDirectory(wrongFolderDir);
+        Directory.CreateDirectory(dottedCrossDir);
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, "SPT.Server.exe"), "dummy");
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, ".spt_version_test"), "4.0.0");
+        await File.WriteAllTextAsync(Path.Combine(wrongFolderDir, "package.json"), "{}");
+
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+            fakeFs.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+                """{"IgnoredUpdateOptions":{"UseCommunityList":false}}"""
+            );
+            var settingsService = new CheckModsExtended.Services.SettingsService(fakeFs);
+
+            var misplacedReport = new MisplacedModReportDto(
+                WrongFolder:
+                [
+                    new MisplacedModDto(
+                        Name: "WrongServerMod",
+                        Version: "1.0.0",
+                        FilePath: Path.Combine(wrongFolderDir, "package.json"),
+                        IsServerMod: true
+                    ),
+                ],
+                CrossInstalled:
+                [
+                    new CrossInstalledDirectoryDto(
+                        Directory: dottedCrossDir,
+                        Mods:
+                        [
+                            new MisplacedModDto(
+                                Name: "NestedMod",
+                                Version: "1.2.3",
+                                FilePath: Path.Combine(dottedCrossDir, "NestedMod.dll"),
+                                IsServerMod: false
+                            ),
+                        ],
+                        Ambiguous: false
+                    ),
+                ]
+            );
+
+            var fakeCache = new FakeScanCacheService();
+            await fakeCache.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
+                    sptRoot,
+                    new ScanResponse(
+                        [
+                            new ModDto(
+                                Id: 601,
+                                Name: "UpdateModA",
+                                LocalName: "UpdateModA",
+                                Author: "ZetaAuthor",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "2.0.0",
+                                Status: "UpdateAvailable",
+                                IsServerMod: true,
+                                ModUrl: "https://sp-mod.com/mod/601/updatemoda",
+                                DownloadUrl: "https://sp-mod.com/dl/601.zip",
+                                LocalGuid: "com.wave6.updatemoda",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "UpdateModA", "package.json")
+                            ),
+                            new ModDto(
+                                Id: 602,
+                                Name: "UpdateModB",
+                                LocalName: "LocalAliasBeta",
+                                Author: "AlphaAuthor",
+                                LocalVersion: "1.1.0",
+                                LatestVersion: "1.2.0",
+                                Status: "UpdateAvailable",
+                                IsServerMod: true,
+                                ModUrl: "https://sp-mod.com/mod/602/updatemodb",
+                                DownloadUrl: "https://sp-mod.com/dl/602.zip",
+                                LocalGuid: "com.wave6.unique-guid-beta",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "UpdateModB", "package.json")
+                            ),
+                            new ModDto(
+                                Id: 603,
+                                Name: "BlockedMod",
+                                LocalName: "BlockedMod",
+                                Author: "MidAuthor",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "2.0.0",
+                                Status: "UpdateBlocked",
+                                IsServerMod: true,
+                                ModUrl: "https://sp-mod.com/mod/603/blockedmod",
+                                DownloadUrl: null,
+                                BlockReason: "DEPENDENCY_CONSTRAINT",
+                                BlockingMods: [new BlockingModDto(604, "BlockerMod", "<2.0.0")],
+                                LocalGuid: "com.wave6.blocked",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "BlockedMod", "package.json")
+                            ),
+                            new ModDto(
+                                Id: 604,
+                                Name: "BlockerMod",
+                                LocalName: "BlockerMod",
+                                Author: "CoreAuthor",
+                                LocalVersion: "1.5.0",
+                                LatestVersion: "1.5.0",
+                                Status: "UpToDate",
+                                IsServerMod: true,
+                                ModUrl: "https://sp-mod.com/mod/604/blockermod",
+                                DownloadUrl: null,
+                                LocalGuid: "com.wave6.blocker",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "BlockerMod", "package.json")
+                            ),
+                            new ModDto(
+                                Id: null,
+                                Name: "ConfirmWithSlug",
+                                LocalName: "ConfirmWithSlug",
+                                Author: "SlugAuthor",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "Unknown",
+                                Status: "Unknown",
+                                IsServerMod: true,
+                                ModUrl: null,
+                                DownloadUrl: null,
+                                NeedsConfirmation: true,
+                                ConfidenceScore: 84,
+                                CandidateApiModId: 605,
+                                CandidateApiName: "Cool Mod Candidate",
+                                CandidateApiAuthor: "SlugAuthor",
+                                CandidateApiSlug: "cool mod/v2",
+                                LocalGuid: "com.wave6.confirmslug",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "ConfirmWithSlug", "package.json")
+                            ),
+                            new ModDto(
+                                Id: null,
+                                Name: "ConfirmNoSlug",
+                                LocalName: "ConfirmNoSlug",
+                                Author: "NoSlugAuthor",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "Unknown",
+                                Status: "Unknown",
+                                IsServerMod: true,
+                                ModUrl: null,
+                                DownloadUrl: null,
+                                NeedsConfirmation: true,
+                                ConfidenceScore: 76,
+                                CandidateApiModId: 606,
+                                CandidateApiName: "Null Slug Candidate",
+                                CandidateApiAuthor: "NoSlugAuthor",
+                                CandidateApiSlug: null,
+                                LocalGuid: "com.wave6.confirmnoslug",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "ConfirmNoSlug", "package.json")
+                            ),
+                            new ModDto(
+                                Id: 607,
+                                Name: "CompatSortMod",
+                                LocalName: "CompatSortMod",
+                                Author: "MidCompatAuthor",
+                                LocalVersion: "0.9.0",
+                                LatestVersion: "Unknown",
+                                Status: "Incompatible",
+                                IsServerMod: true,
+                                ModUrl: "https://sp-mod.com/mod/607/compatsort",
+                                DownloadUrl: null,
+                                IncompatibilityReason: "Requires SPT ~3.9.0",
+                                CompatibleVersion: "3.0.0",
+                                LocalGuid: "com.wave6.compatsort",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "CompatSortMod", "package.json")
+                            ),
+                        ],
+                        misplacedReport,
+                        "4.0.0"
+                    )
+                )
+            );
+
+            var launcher = new TestBrowserLauncher();
+            using var cts = new CancellationTokenSource();
+
+            var runTask = WebManagerHost.RunAsync(
+                [sptRoot, "--port", "0"],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
+                    services.AddSingleton<IScanCacheService>(fakeCache);
+                    services.AddSingleton<ISettingsService>(settingsService);
+                    services.AddSingleton<IModInstallerService>(new E2EFakeModInstallerService());
+                    services.AddSingleton<IModBackupService>(new E2EFakeModBackupService());
+                    services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                    services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                    services.AddSingleton<IModUpdateClient>(new FakeModUpdateClient());
+                    services.AddSingleton<ISptInstallationService>(
+                        new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) }
+                    );
+                }
+            );
+
+            var url = await WaitForUrlOrFaultAsync(runTask, launcher);
+
+            try
+            {
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
+                await using var tracked = await CreateTrackedPageAsync(browser, width: 1440, height: 900);
+                var page = tracked.Page;
+
+                var openedTargets = new List<string>();
+                page.Request += (_, req) =>
+                {
+                    if (req.Url.EndsWith("/api/system/open", StringComparison.OrdinalIgnoreCase))
+                    {
+                        openedTargets.Add(req.PostData ?? string.Empty);
+                    }
+                };
+
+                // M20: Emulated ColorScheme.Dark and ColorScheme.Light computed WCAG AA contrast checks
+                await page.EmulateMediaAsync(
+                    new PageEmulateMediaOptions { ColorScheme = ColorScheme.Dark, ReducedMotion = ReducedMotion.Reduce }
+                );
+                await page.GotoAsync(url);
+                var updateARow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "UpdateModA" }
+                );
+                await updateARow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.WaitForFunctionAsync(
+                    "() => !document.querySelector('.header-controls .btn-primary')?.disabled"
+                );
+                await AssertComputedWcagContrastAsync(page, "dark");
+
+                await page.EmulateMediaAsync(
+                    new PageEmulateMediaOptions
+                    {
+                        ColorScheme = ColorScheme.Light,
+                        ReducedMotion = ReducedMotion.Reduce,
+                    }
+                );
+                await page.EvaluateAsync("() => localStorage.removeItem('cme-theme')");
+                await page.ReloadAsync();
+                await updateARow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.WaitForFunctionAsync(
+                    "() => !document.querySelector('.header-controls .btn-primary')?.disabled"
+                );
+                await AssertComputedWcagContrastAsync(page, "light");
+
+                // Restore dark theme for remaining assertions
+                await page.EmulateMediaAsync(
+                    new PageEmulateMediaOptions { ColorScheme = ColorScheme.Dark, ReducedMotion = ReducedMotion.Reduce }
+                );
+                await page.ReloadAsync();
+                await updateARow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // Verify Author column is sortable and non-sortable headers use cursor: default
+                var authorHeader = page.Locator("th.col-author");
+                await authorHeader.ClickAsync();
+                Assert.Equal("ascending", await authorHeader.GetAttributeAsync("aria-sort"));
+                var firstAuthorRowText = await page.Locator("table.mod-table tbody tr").First.InnerTextAsync();
+                Assert.Contains("UpdateModB", firstAuthorRowText);
+                var nonSortableCursors = await page.EvaluateAsync<string[]>(
+                    """
+                    () => [
+                        getComputedStyle(document.querySelector('th.col-select')).cursor,
+                        getComputedStyle(document.querySelector('th.col-actions')).cursor
+                    ]
+                    """
+                );
+                Assert.Equal(["default", "default"], nonSortableCursors);
+                // Verify unified Version column sort considers compatibleVersion (CompatSortMod 3.0.0 sorts first on desc)
+                var versionHeader = page.Locator("th.col-version-diff");
+                await versionHeader.ClickAsync(); // asc
+                await versionHeader.ClickAsync(); // desc
+                Assert.Equal("descending", await versionHeader.GetAttributeAsync("aria-sort"));
+                var highestVersionRowText = await page.Locator("table.mod-table tbody tr").First.InnerTextAsync();
+                Assert.Contains("CompatSortMod", highestVersionRowText);
+                // Reset sort back to status asc
+                await page.Locator("th.col-status").ClickAsync();
+
+                // Verify search matches localName & localGuid and clear button clears search
+                var searchInput = page.Locator(".search-input");
+                await searchInput.FillAsync("LocalAliasBeta");
+                Assert.Equal(1, await page.Locator("table.mod-table tbody tr").CountAsync());
+                await searchInput.FillAsync("unique-guid-beta");
+                Assert.Equal(1, await page.Locator("table.mod-table tbody tr").CountAsync());
+                var clearSearchBtn = page.Locator("button.search-clear-btn");
+                await clearSearchBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await clearSearchBtn.ClickAsync();
+                Assert.Equal(string.Empty, await searchInput.InputValueAsync());
+                Assert.Equal(7, await page.Locator("table.mod-table tbody tr").CountAsync());
+
+                // M19A: Full-cell checkbox click + Shift+Click range select + Preview-First Batch Bar + Aggregated bulkIgnore toast
+                var rows = page.Locator("table.mod-table tbody tr");
+                await rows.Nth(0).Locator("td.col-select").ClickAsync();
+                await rows.Nth(2)
+                    .Locator("td.col-select")
+                    .ClickAsync(new LocatorClickOptions { Modifiers = [KeyboardModifier.Shift] });
+                var batchBar = page.Locator(".batch-action-bar");
+                await batchBar.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Contains("3 mod(s) selected", await batchBar.InnerTextAsync());
+                // Preview-first batch bar: has Preview Selected, no un-previewed Update Selected bypass
+                Assert.Equal(
+                    0,
+                    await batchBar
+                        .Locator("button", new LocatorLocatorOptions { HasText = "Update Selected" })
+                        .CountAsync()
+                );
+
+                await batchBar
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Preview Selected" })
+                    .ClickAsync();
+                var updateModal = page.Locator(".modal-overlay[aria-label='Planned Mod Updates']");
+                await updateModal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await updateModal
+                    .Locator(".planned-actions-table .badge", new LocatorLocatorOptions { HasText = "Preserve (.new)" })
+                    .First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.Keyboard.PressAsync("Escape");
+                await updateModal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+
+                await batchBar
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Backup Selected" })
+                    .ClickAsync();
+                await page.Locator("#toast-container")
+                    .Filter(new LocatorFilterOptions { HasText = "Created backup(s) for" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                await batchBar
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Ignore Selected" })
+                    .ClickAsync();
+                await page.Locator("#toast-container .toast")
+                    .Filter(new LocatorFilterOptions { HasText = "Ignored updates for 2 mods." })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // M19B: Misplaced Mods Open Folder uses precomputed openFolderPath (parent dir for wrongFolder file; exact dotted dir for crossInstalled)
+                var misplacedToggle = page.Locator(
+                    ".banner-error button",
+                    new PageLocatorOptions { HasText = "Show Details" }
+                );
+                await misplacedToggle.ClickAsync();
+                var misplacedRows = page.Locator(".misplaced-table tbody tr");
+                Assert.Equal(2, await misplacedRows.CountAsync());
+                openedTargets.Clear();
+                await misplacedRows
+                    .Nth(0)
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Open Folder" })
+                    .ClickAsync();
+                await misplacedRows
+                    .Nth(1)
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Open Folder" })
+                    .ClickAsync();
+                await page.WaitForTimeoutAsync(250);
+                Assert.Contains(
+                    openedTargets,
+                    payload => payload.Contains("WrongServerMod") && !payload.Contains("package.json")
+                );
+                Assert.Contains(openedTargets, payload => payload.Contains("Author-Mod-1.2.3"));
+
+                // M19C: Clickable blockingMods row jump relaxes hiding Blocked filter and selects BlockerMod
+                await page.Locator(".filter-chips .chip", new PageLocatorOptions { HasText = "Blocked" }).ClickAsync();
+                Assert.Equal(1, await page.Locator("table.mod-table tbody tr").CountAsync());
+                await page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "BlockedMod" })
+                    .ClickAsync();
+                var inspectorDock = page.Locator("aside.inspector-dock");
+                await inspectorDock
+                    .Locator("button[role='tab']", new LocatorLocatorOptions { HasText = "Dependencies" })
+                    .ClickAsync();
+                var blockerJumpBtn = inspectorDock.Locator(
+                    "button.blocking-mod-jump",
+                    new LocatorLocatorOptions { HasText = "BlockerMod" }
+                );
+                await blockerJumpBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await blockerJumpBtn.ClickAsync();
+                Assert.Equal(
+                    "BlockerMod",
+                    (await inspectorDock.Locator(".inspector-header h2").InnerTextAsync()).Trim()
+                );
+                Assert.True(
+                    await page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "BlockerMod" })
+                        .IsVisibleAsync()
+                );
+                Assert.True(
+                    await page.Locator(".filter-chips .chip.active", new PageLocatorOptions { HasText = "All" })
+                        .IsVisibleAsync()
+                );
+
+                // M5 / Contract C4: Single Match Confirmation card with encoded candidate URL & null-slug omission
+                Assert.Equal(0, await page.Locator(".modal-overlay[aria-label='Confirm Mod Match']").CountAsync());
+                Assert.Equal(
+                    0,
+                    await page.Locator("td.col-name .badge", new PageLocatorOptions { HasText = "CONFIRM?" })
+                        .CountAsync()
+                );
+                openedTargets.Clear();
+                await page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "ConfirmWithSlug" })
+                    .ClickAsync();
+                await inspectorDock
+                    .Locator("button", new LocatorLocatorOptions { HasText = "View on Forge" })
+                    .ClickAsync();
+                await page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "ConfirmNoSlug" })
+                    .ClickAsync();
+                await inspectorDock
+                    .Locator("button", new LocatorLocatorOptions { HasText = "View on Forge" })
+                    .ClickAsync();
+                await page.WaitForTimeoutAsync(250);
+                Assert.Contains(openedTargets, p => p.Contains("https://sp-mod.com/mod/605/cool%20mod%2Fv2"));
+                Assert.Contains(openedTargets, p => p.Contains("https://sp-mod.com/mod/606\"") && !p.Contains("/null"));
+
+                // '?' Keyboard Shortcuts Legend Modal & Modal Focus Trap (Tab / Shift+Tab wrap inside modal)
+                await page.EvaluateAsync("() => document.activeElement && document.activeElement.blur()");
+                await page.Keyboard.PressAsync("?");
+                var shortcutsModal = page.Locator(".modal-overlay[aria-label='Keyboard Shortcuts']");
+                await shortcutsModal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await page.WaitForFunctionAsync(
+                    "() => Boolean(document.activeElement && document.activeElement.closest('.modal-overlay[aria-label=\"Keyboard Shortcuts\"]'))"
+                );
+                // Shift+Tab from first focusable wraps to last focusable inside the modal
+                await page.Keyboard.PressAsync("Shift+Tab");
+                var wrappedToLast = await page.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.closest('.modal-overlay[aria-label=\"Keyboard Shortcuts\"]') && document.activeElement.textContent.trim() === 'Close')"
+                );
+                Assert.True(wrappedToLast);
+                // Tab from last focusable wraps back to first focusable inside the modal
+                await page.Keyboard.PressAsync("Tab");
+                var wrappedToFirst = await page.EvaluateAsync<bool>(
+                    "() => Boolean(document.activeElement && document.activeElement.closest('.modal-overlay[aria-label=\"Keyboard Shortcuts\"]') && document.activeElement.classList.contains('btn-close-detail'))"
+                );
+                Assert.True(wrappedToFirst);
+                await page.Keyboard.PressAsync("Escape");
+                await shortcutsModal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+
+                tracked.AssertClean();
+                await browser.CloseAsync();
+            }
+            finally
+            {
+                cts.Cancel();
+                try
+                {
+                    await runTask;
+                }
+                catch (TaskCanceledException) { }
+                catch (OperationCanceledException) { }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", originalAppDir);
+            if (Directory.Exists(tempDir))
+            {
+                try
+                {
+                    Directory.Delete(tempDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task WebManager_wave6_failure_injection_confirm_match_unlink_and_post_clean_rescan()
+    {
+        if (IsPlaywrightExplicitlySkipped())
+        {
+            return;
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "cme_ui_wave6b_" + Guid.NewGuid().ToString("N"));
+        var sptRoot = Path.Combine(tempDir, "SPT");
+        Directory.CreateDirectory(sptRoot);
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, "SPT.Server.exe"), "dummy");
+        await File.WriteAllTextAsync(Path.Combine(sptRoot, ".spt_version_test"), "4.0.0");
+
+        var originalAppDir = Environment.GetEnvironmentVariable("AppPaths__AppDataDirectory");
+        Environment.SetEnvironmentVariable("AppPaths__AppDataDirectory", tempDir);
+
+        try
+        {
+            var fakeFs = new CheckModsExtended.Tests.Fixtures.FakeFileSystem();
+            fakeFs.Files["appsettings.json"] = System.Text.Encoding.UTF8.GetBytes(
+                """{"IgnoredUpdateOptions":{"UseCommunityList":false}}"""
+            );
+            var settingsService = new CheckModsExtended.Services.SettingsService(fakeFs);
+
+            var fakeInstaller = new E2EFakeModInstallerService
+            {
+                FailInstall = true,
+                RollBackOnFailure = true,
+                FailureMessage = "Archive verification failed",
+            };
+            var fakeBackup = new E2EFakeModBackupService
+            {
+                RestoreErrorMessage = "Target DLL is locked by SPT.Server.exe",
+            };
+            var fakeConfirmedStore = new FakeConfirmedMatchStore();
+            var fakeSearchClient = new FakeModSearchClient
+            {
+                OnGetModById = id => new ModSearchResult(
+                    Id: id,
+                    HubId: null,
+                    Name: "Accepted Forge Mod",
+                    Slug: "accepted-forge-mod",
+                    Teaser: null,
+                    Thumbnail: null,
+                    Downloads: 10,
+                    SourceCodeLinks: null,
+                    DetailUrl: $"https://sp-mod.com/mod/{id}/accepted-forge-mod",
+                    Owner: new ModAuthor(1, "ForgeAuthor", null),
+                    Versions:
+                    [
+                        new ModVersion(
+                            Id: 1,
+                            HubId: null,
+                            Version: "1.0.0",
+                            Link: "https://sp-mod.com/dl/accept.zip",
+                            Description: null,
+                            SptVersionConstraint: "^4.0.0",
+                            VirusTotalLink: null,
+                            Downloads: 10,
+                            PublishedAt: null,
+                            CreatedAt: null,
+                            UpdatedAt: null
+                        ),
+                    ],
+                    Guid: "com.wave6.acceptmod"
+                ),
+            };
+
+            var fakeCache = new FakeScanCacheService();
+            await fakeCache.SaveCacheAsync(
+                new ScanCacheRecord(
+                    DateTimeOffset.UtcNow,
+                    sptRoot,
+                    new ScanResponse(
+                        [
+                            new ModDto(
+                                Id: 1,
+                                Name: "FakeMod",
+                                LocalName: "FakeMod",
+                                Author: "FakeAuthor",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "1.0.1",
+                                Status: "UpdateAvailable",
+                                IsServerMod: true,
+                                ModUrl: "https://sp-mod.com/mod/1/fakemod",
+                                DownloadUrl: "https://sp-mod.com/dl/1.zip",
+                                LocalGuid: "com.wave6.fakemod",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "FakeMod", "package.json")
+                            ),
+                            new ModDto(
+                                Id: null,
+                                Name: "RejectCandMod",
+                                LocalName: "RejectCandMod",
+                                Author: "LocalAuthor",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "Unknown",
+                                Status: "Unknown",
+                                IsServerMod: true,
+                                ModUrl: null,
+                                DownloadUrl: null,
+                                NeedsConfirmation: true,
+                                ConfidenceScore: 72,
+                                CandidateApiModId: 701,
+                                CandidateApiName: "Wrong Forge Candidate",
+                                CandidateApiAuthor: "OtherAuthor",
+                                CandidateApiSlug: "wrong-candidate",
+                                LocalGuid: "com.wave6.rejectmod",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "RejectCandMod", "package.json")
+                            ),
+                            new ModDto(
+                                Id: null,
+                                Name: "AcceptCandMod",
+                                LocalName: "AcceptCandMod",
+                                Author: "ForgeAuthor",
+                                LocalVersion: "1.0.0",
+                                LatestVersion: "Unknown",
+                                Status: "Unknown",
+                                IsServerMod: true,
+                                ModUrl: null,
+                                DownloadUrl: null,
+                                NeedsConfirmation: true,
+                                ConfidenceScore: 88,
+                                CandidateApiModId: 702,
+                                CandidateApiName: "Accepted Forge Mod",
+                                CandidateApiAuthor: "ForgeAuthor",
+                                CandidateApiSlug: "accepted-forge-mod",
+                                LocalGuid: "com.wave6.acceptmod",
+                                FilePath: Path.Combine(sptRoot, "user", "mods", "AcceptCandMod", "package.json")
+                            ),
+                        ],
+                        null,
+                        "4.0.0"
+                    )
+                )
+            );
+
+            var launcher = new TestBrowserLauncher();
+            using var cts = new CancellationTokenSource();
+
+            var runTask = WebManagerHost.RunAsync(
+                [sptRoot, "--port", "0"],
+                cts.Token,
+                services =>
+                {
+                    services.AddSingleton<IBrowserLauncher>(launcher);
+                    services.AddSingleton<IUpdateCheckService>(new FakeUpdateCheckService());
+                    services.AddSingleton<IScanCacheService>(fakeCache);
+                    services.AddSingleton<ISettingsService>(settingsService);
+                    services.AddSingleton<IModInstallerService>(fakeInstaller);
+                    services.AddSingleton<IModBackupService>(fakeBackup);
+                    services.AddSingleton<IConfirmedMatchStore>(fakeConfirmedStore);
+                    services.AddSingleton<IModSearchClient>(fakeSearchClient);
+                    services.AddSingleton<IIgnoredUpdateStore>(new FakeIgnoredUpdateStore());
+                    services.AddSingleton<IModDependencyService>(new FakeModDependencyService());
+                    services.AddSingleton<IModUpdateClient>(
+                        new FakeModUpdateClient { OnGetModUpdates = () => new ModUpdatesData([], [], [], []) }
+                    );
+                    services.AddSingleton<IMaintenanceService>(new E2EFakeMaintenanceService());
+                    services.AddSingleton<ISptInstallationService>(
+                        new FakeSptInstallationService { ValidatedVersion = new SemanticVersioning.Version(4, 0, 0) }
+                    );
+                }
+            );
+
+            var url = await WaitForUrlOrFaultAsync(runTask, launcher);
+
+            try
+            {
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(
+                    new BrowserTypeLaunchOptions { Headless = true }
+                );
+                await using var tracked = await CreateTrackedPageAsync(
+                    browser,
+                    width: 1440,
+                    height: 900,
+                    expectedHttpErrorPaths: ["/api/backups/restore"]
+                );
+                var page = tracked.Page;
+                await page.GotoAsync(url);
+
+                var fakeModRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "FakeMod" }
+                );
+                await fakeModRow.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var inspectorDock = page.Locator("aside.inspector-dock");
+
+                // 1. Failure-injected install error + rolled-back notice
+                await fakeModRow.Locator("button.btn-action-update").ClickAsync();
+                await inspectorDock
+                    .Locator(".planned-actions-table")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await inspectorDock
+                    .Locator("button:visible", new LocatorLocatorOptions { HasText = "Install Update" })
+                    .First.ClickAsync();
+                await inspectorDock
+                    .Locator("text='✗ Installation Failed'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await inspectorDock
+                    .Locator("text='Archive verification failed'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // 2. Failure-injected rollback error after confirming in dialog
+                await inspectorDock
+                    .Locator("button[role='tab']", new LocatorLocatorOptions { HasText = "Backups" })
+                    .ClickAsync();
+                var rollbackBtn = inspectorDock
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Rollback" })
+                    .First;
+                await rollbackBtn.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await rollbackBtn.ClickAsync();
+                var confirmDialog = page.Locator(".modal-overlay[aria-label='Confirm Action']");
+                await confirmDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await confirmDialog
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Confirm Rollback" })
+                    .ClickAsync();
+                await page.Locator("#toast-container .toast")
+                    .Filter(new LocatorFilterOptions { HasText = "Target DLL is locked by SPT.Server.exe" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                // 3. confirmMatch reject -> transitions to UNKNOWN and clears confirmation card
+                await page.Locator("table.mod-table tbody tr", new PageLocatorOptions { HasText = "RejectCandMod" })
+                    .ClickAsync();
+                await inspectorDock
+                    .Locator("button[role='tab']", new LocatorLocatorOptions { HasText = "Overview" })
+                    .ClickAsync();
+                await inspectorDock.Locator("button.btn-confirm-reject").ClickAsync();
+                await page.Locator("#toast-container .toast")
+                    .Filter(new LocatorFilterOptions { HasText = "Rejected match for RejectCandMod" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.Equal(0, await inspectorDock.Locator("button.btn-confirm-reject").CountAsync());
+
+                // 4. confirmMatch accept -> Inspector Unlink Match -> Undo toast re-links -> Settings Manually Linked Mods Unlink removes it
+                var acceptRow = page.Locator(
+                    "table.mod-table tbody tr",
+                    new PageLocatorOptions { HasText = "AcceptCandMod" }
+                );
+                await acceptRow.ClickAsync();
+                await inspectorDock.Locator("button.btn-confirm-accept").ClickAsync();
+                var confirmedToast = page.Locator(
+                    "#toast-container .toast",
+                    new PageLocatorOptions { HasText = "Confirmed:" }
+                );
+                await confirmedToast.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await confirmedToast
+                    .Locator("button.toast-action-btn", new LocatorLocatorOptions { HasText = "Undo" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.True(fakeConfirmedStore.Matches.ContainsKey("com.wave6.acceptmod"));
+
+                // Unlink via Inspector button -> produces Unlinked toast with Undo button -> Undo re-links
+                var inspectorUnlinkBtn = inspectorDock.Locator(
+                    "button:visible",
+                    new LocatorLocatorOptions { HasText = "Unlink Match" }
+                );
+                await inspectorUnlinkBtn.WaitForAsync(
+                    new LocatorWaitForOptions { State = WaitForSelectorState.Visible }
+                );
+                await inspectorUnlinkBtn.ClickAsync();
+                var unlinkedToast = page.Locator(
+                    "#toast-container .toast",
+                    new PageLocatorOptions { HasText = "Unlinked:" }
+                );
+                await unlinkedToast.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.False(fakeConfirmedStore.Matches.ContainsKey("com.wave6.acceptmod"));
+
+                await unlinkedToast
+                    .Locator("button.toast-action-btn", new LocatorLocatorOptions { HasText = "Undo" })
+                    .ClickAsync();
+                await page.WaitForFunctionAsync(
+                    "() => document.querySelectorAll('#toast-container .toast').length >= 1"
+                );
+                await page.Locator("#toast-container .toast")
+                    .Filter(new LocatorFilterOptions { HasText = "Confirmed:" })
+                    .Last.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.True(fakeConfirmedStore.Matches.ContainsKey("com.wave6.acceptmod"));
+
+                // Unlink via Tools -> Settings & Shortcuts -> Manually Linked Mods
+                await ClickToolsMenuItemAsync(page, "Settings & Shortcuts");
+                var settingsModal = page.Locator(".modal-overlay[aria-label='Application Settings']");
+                await settingsModal
+                    .Locator("text='com.wave6.acceptmod'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await settingsModal.Locator("button", new LocatorLocatorOptions { HasText = "Unlink" }).ClickAsync();
+                await settingsModal
+                    .Locator("text='No manually linked mods.'")
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                Assert.False(fakeConfirmedStore.Matches.ContainsKey("com.wave6.acceptmod"));
+
+                // 5. Post-cleanAppData rescan completes cleanly (0 mods on disk -> No Mods Found empty state)
+                await settingsModal
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Clear Cache & Reset State" })
+                    .ClickAsync();
+                await confirmDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                var cleanScanTask = page.WaitForResponseAsync(res =>
+                    res.Url.Contains("/api/scan", StringComparison.OrdinalIgnoreCase)
+                    && res.Request.Method == "POST"
+                    && res.Status == 200
+                );
+                await confirmDialog
+                    .Locator("button", new LocatorLocatorOptions { HasText = "Clear Cache & Reset" })
+                    .ClickAsync();
+                await cleanScanTask;
+                await page.Locator("h2", new PageLocatorOptions { HasText = "No Mods Found" })
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
                 tracked.AssertClean();
                 await browser.CloseAsync();

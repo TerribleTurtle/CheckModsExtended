@@ -227,6 +227,7 @@
                                     <th>Detected Mod(s)</th>
                                     <th>Issue</th>
                                     <th>Suggested Location</th>
+                                    <th>Action</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -236,6 +237,9 @@
                                         <td x-text="item.modsLabel || item.name || '—'"></td>
                                         <td class="text-warning" x-text="item.reason"></td>
                                         <td class="font-mono" x-text="item.suggestedPath || '—'"></td>
+                                        <td>
+                                            <button type="button" class="btn-secondary text-2xs" x-show="item.openFolderPath" @click="systemOpen(item.openFolderPath)">Open Folder</button>
+                                        </td>
                                     </tr>
                                 </template>
                             </tbody>
@@ -334,8 +338,9 @@
                                 <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                             </svg>
                         </span>
-                        <input type="text" x-ref="searchInput" x-model="filters.search" class="search-input" placeholder="Search mods by name or author..." aria-label="Search mods">
-                        <span class="kbd-shortcut" title="Press / to search">/</span>
+                        <input type="text" x-ref="searchInput" x-model="filters.search" class="search-input" placeholder="Search by name, author, or GUID..." aria-label="Search mods">
+                        <button type="button" class="search-clear-btn" x-show="filters.search.length > 0" @click="filters.search = ''; $refs.searchInput?.focus()" aria-label="Clear search" title="Clear search">✕</button>
+                        <span class="kbd-shortcut" x-show="filters.search.length === 0" title="Press / to search">/</span>
                     </div>
                 </div>
             </section>
@@ -397,10 +402,9 @@
                                     </th>
                                     <th class="col-status" tabindex="0" @click="setSort('status')" @keydown.enter="setSort('status')" @keydown.space.prevent="setSort('status')" :aria-sort="sort.column === 'status' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Status</th>
                                     <th class="col-name" tabindex="0" @click="setSort('name')" @keydown.enter="setSort('name')" @keydown.space.prevent="setSort('name')" :aria-sort="sort.column === 'name' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Mod Name</th>
-                                    <th class="col-author">Author</th>
+                                    <th class="col-author" tabindex="0" @click="setSort('author')" @keydown.enter="setSort('author')" @keydown.space.prevent="setSort('author')" :aria-sort="sort.column === 'author' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Author</th>
                                     <th class="col-scope" tabindex="0" @click="setSort('type')" @keydown.enter="setSort('type')" @keydown.space.prevent="setSort('type')" :aria-sort="sort.column === 'type' ? (sort.direction === 'asc' ? 'ascending' : (sort.direction === 'paired' ? 'other' : 'descending')) : 'none'">Scope</th>
-                                    <th class="col-installed">Installed Ver</th>
-                                    <th class="col-latest" tabindex="0" @click="setSort('version')" @keydown.enter="setSort('version')" @keydown.space.prevent="setSort('version')" :aria-sort="sort.column === 'version' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Latest Ver</th>
+                                    <th class="col-version-diff" tabindex="0" @click="setSort('version')" @keydown.enter="setSort('version')" @keydown.space.prevent="setSort('version')" :aria-sort="sort.column === 'version' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'">Version</th>
                                     <th class="col-actions">Actions</th>
                                 </tr>
                             </thead>
@@ -413,27 +417,26 @@
                                             <td class="col-name"><div class="skeleton-block-strong" style="width: 168px; height: 18px;"></div></td>
                                             <td class="col-author"><div class="skeleton-block" style="width: 84px; height: 18px;"></div></td>
                                             <td class="col-scope"><div class="skeleton-block" style="width: 54px; height: 18px;"></div></td>
-                                            <td class="col-installed"><div class="skeleton-block" style="width: 56px; height: 18px;"></div></td>
-                                            <td class="col-latest"><div class="skeleton-block" style="width: 74px; height: 18px;"></div></td>
+                                            <td class="col-version-diff"><div class="skeleton-block" style="width: 118px; height: 18px;"></div></td>
                                             <td class="col-actions"><div class="skeleton-block" style="width: 64px; height: 18px; margin-left: auto;"></div></td>
                                         </tr>
                                     </template>
                                 </template>
                                 <template x-if="mods.length > 0 && filteredMods.length === 0 && !ui.initialLoading">
                                     <tr>
-                                        <td colspan="8">
+                                        <td colspan="7">
                                             <div class="empty-state">
                                                 No mods match your current filters.
-                                                <div class="mt-2"><button class="btn-secondary text-xs" @click="clearFilters()">Clear Filters</button></div>
+                                                <div class="mt-2"><button type="button" class="btn-secondary text-xs" @click="clearFilters()">Clear Filters</button></div>
                                             </div>
                                         </td>
                                     </tr>
                                 </template>
                                 <template x-for="mod in filteredMods" :key="getModKey(mod)">
                                     <tr :data-guid="mod.localGuid" :data-mod-key="getModKey(mod)" :class="{ 'selected': selectedMod && getModKey(selectedMod) === getModKey(mod), 'keyboard-focus': ui.keyboardFocusedKey === getModKey(mod) }" @click="selectMod(mod)">
-                                        <!-- 1. Checkbox -->
-                                        <td class="col-select" @click.stop>
-                                            <input type="checkbox" class="row-checkbox action-select" :value="getModKey(mod)" aria-label="Select mod" :checked="isSelected(mod)" @change="toggleSelect(mod, $event)">
+                                        <!-- 1. Full-Cell Checkbox (Shift+Click range select) -->
+                                        <td class="col-select" @click.stop="toggleSelect(mod, $event)">
+                                            <input type="checkbox" class="row-checkbox action-select" :value="getModKey(mod)" :aria-label="`Select ${mod.name || mod.localName || 'mod'}`" :checked="isSelected(mod)" @click.stop="toggleSelect(mod, $event)">
                                         </td>
                                         <!-- 2. Status -->
                                         <td class="col-status">
@@ -446,11 +449,16 @@
                                         <td class="col-name">
                                             <div class="mod-name-cell">
                                                 <span class="mod-name-text" x-text="mod.name || mod.localName || '&lt;Unnamed Mod&gt;'" :title="mod.name || mod.localName"></span>
-                                                <template x-if="mod.hasWarnings"><span title="Mod has warnings" class="text-warning text-2xs">⚠️</span></template>
-                                                <template x-if="mod.isDuplicate"><span class="badge badge-warning text-2xs">DUP</span></template>
-                                                <template x-if="mod.needsConfirmation">
-                                                    <span class="badge badge-info badge-clickable text-2xs" @click.stop="openConfirmModal(mod)" title="Review match candidate">CONFIRM?</span>
+                                                <template x-if="mod.hasWarnings">
+                                                    <span class="text-warning flex items-center" title="Mod has warnings" aria-label="Mod has warnings">
+                                                        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                                                            <line x1="12" y1="9" x2="12" y2="13"></line>
+                                                            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                                                        </svg>
+                                                    </span>
                                                 </template>
+                                                <template x-if="mod.isDuplicate"><span class="badge badge-warning text-2xs">DUP</span></template>
                                             </div>
                                         </td>
                                         <!-- 4. Author -->
@@ -469,27 +477,49 @@
                                                 <span class="badge badge-scope badge-client">Client</span>
                                             </template>
                                         </td>
-                                        <!-- 6. Installed Version -->
-                                        <td class="col-installed">
-                                            <span class="col-version text-secondary" x-text="mod.localVersion && mod.localVersion !== 'Unknown' ? 'v' + mod.localVersion : '—'"></span>
-                                        </td>
-                                        <!-- 7. Latest Version + SemVer Diff Badge -->
-                                        <td class="col-latest">
-                                            <div class="flex items-center gap-xs">
-                                                <span class="col-version font-semibold" :class="canUpdateMod(mod) ? 'text-warning' : 'text-primary'" x-text="(mod.compatibleVersion || mod.latestVersion) && (mod.compatibleVersion || mod.latestVersion) !== 'Unknown' ? 'v' + (mod.compatibleVersion || mod.latestVersion) : '—'"></span>
-                                                <template x-if="canUpdateMod(mod) && getSemverDiffBadge(mod.localVersion, mod.compatibleVersion || mod.latestVersion)">
-                                                    <span class="badge semver-badge" :class="'semver-' + getSemverDiffBadge(mod.localVersion, mod.compatibleVersion || mod.latestVersion)" x-text="getSemverDiffBadge(mod.localVersion, mod.compatibleVersion || mod.latestVersion).toUpperCase()"></span>
+                                        <!-- 6. Unified Version Diff + SemVer Diff Badge -->
+                                        <td class="col-version-diff">
+                                            <div class="version-diff-cell">
+                                                <span class="version-installed text-secondary" x-text="mod.localVersion && mod.localVersion !== 'Unknown' ? 'v' + mod.localVersion : '—'"></span>
+                                                <template x-if="hasDistinctTargetVersion(mod)">
+                                                    <span class="version-arrow" aria-hidden="true">&rarr;</span>
+                                                </template>
+                                                <template x-if="hasDistinctTargetVersion(mod)">
+                                                    <span class="version-target font-semibold" :class="canUpdateMod(mod) ? 'text-warning' : 'text-primary'" x-text="'v' + getTargetVersion(mod)"></span>
+                                                </template>
+                                                <template x-if="canUpdateMod(mod) && getSemverDiffBadge(mod.localVersion, getTargetVersion(mod))">
+                                                    <span class="badge semver-badge" :class="'semver-' + getSemverDiffBadge(mod.localVersion, getTargetVersion(mod))" x-text="getSemverDiffBadge(mod.localVersion, getTargetVersion(mod)).toUpperCase()"></span>
                                                 </template>
                                             </div>
                                         </td>
-                                        <!-- 8. Quick Actions -->
+                                        <!-- 7. Quick Actions (Inline SVGs, Preview-First) -->
                                         <td class="col-actions" @click.stop>
                                             <div class="flex items-center justify-end gap-2xs">
-                                                <button class="btn-icon-action btn-action-update" x-show="canUpdateMod(mod)" @click="applyUpdate(mod)" title="Update this mod">⚡</button>
-                                                <button class="btn-icon-action btn-action-preview" x-show="canUpdateMod(mod)" @click="previewUpdate(mod)" title="Preview update dry-run">👁️</button>
-                                                <button class="btn-icon-action" x-show="mod.localDirectory" @click="openLocalFolder(mod)" title="Open local folder">📂</button>
-                                                <button class="btn-icon-action" x-show="mod.modUrl || mod.downloadUrl" @click="openForgeUrl(mod)" title="Open Forge page">🌐</button>
-                                                <button class="btn-icon-action" x-show="mod.sourceCodeUrl && !mod.modUrl && !mod.downloadUrl" @click="openSourceUrl(mod)" title="Open source repository">💻</button>
+                                                <button type="button" class="btn-icon-action btn-action-update" x-show="canUpdateMod(mod)" @click="previewUpdate(mod)" aria-label="Preview update" title="Preview update dry-run">
+                                                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                                        <polyline points="7 10 12 15 17 10"></polyline>
+                                                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                                                    </svg>
+                                                </button>
+                                                <button type="button" class="btn-icon-action" x-show="mod.localDirectory" @click="openLocalFolder(mod)" aria-label="Open local folder" title="Open local folder">
+                                                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                                                    </svg>
+                                                </button>
+                                                <button type="button" class="btn-icon-action" x-show="mod.modUrl || mod.downloadUrl" @click="openForgeUrl(mod)" aria-label="Open Forge page" title="Open Forge page">
+                                                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <circle cx="12" cy="12" r="10"></circle>
+                                                        <line x1="2" y1="12" x2="22" y2="12"></line>
+                                                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                                                    </svg>
+                                                </button>
+                                                <button type="button" class="btn-icon-action" x-show="mod.sourceCodeUrl && !mod.modUrl && !mod.downloadUrl" @click="openSourceUrl(mod)" aria-label="Open source repository" title="Open source repository">
+                                                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <polyline points="16 18 22 12 16 6"></polyline>
+                                                        <polyline points="8 6 2 12 8 18"></polyline>
+                                                    </svg>
+                                                </button>
                                             </div>
                                         </td>
                                     </tr>
@@ -498,14 +528,13 @@
                         </table>
                     </div>
 
-                    <!-- Contextual Batch Action Bar -->
+                    <!-- Contextual Batch Action Bar (Preview-First) -->
                     <div class="batch-action-bar" x-show="selectedMods.length > 0" style="display: none;">
                         <span class="batch-action-count" x-text="`${selectedMods.length} mod(s) selected`"></span>
-                        <button class="btn-secondary text-xs" @click="previewSelectedUpdates()" :disabled="updater.planning">Preview Selected</button>
-                        <button class="btn-primary text-xs" @click="applySelectedUpdates()" :disabled="updater.installing">Update Selected</button>
-                        <button class="btn-secondary text-xs" @click="backupSelectedMods()" :disabled="backups.creating">Backup Selected</button>
-                        <button class="btn-secondary text-xs text-warning" @click="bulkIgnore($event)">Ignore Selected</button>
-                        <button class="btn-secondary text-xs ml-auto" @click="clearSelection()">Deselect All</button>
+                        <button type="button" class="btn-primary text-xs" @click="previewSelectedUpdates()" :disabled="isWorkspaceBusy">Preview Selected</button>
+                        <button type="button" class="btn-secondary text-xs" @click="backupSelectedMods()" :disabled="isWorkspaceBusy">Backup Selected</button>
+                        <button type="button" class="btn-secondary text-xs text-warning" @click="bulkIgnore($event)" :disabled="ui.bulkIgnoring">Ignore Selected</button>
+                        <button type="button" class="btn-secondary text-xs ml-auto" @click="clearSelection()">Deselect All</button>
                     </div>
                 </div>
 
@@ -602,6 +631,9 @@
                                             <h4>Forge Candidate</h4>
                                             <div class="compare-value" x-text="selectedMod?.candidateApiName"></div>
                                             <div class="compare-label" x-text="`by ${selectedMod?.candidateApiAuthor || 'Unknown'}`"></div>
+                                            <template x-if="getCandidateForgeUrl(selectedMod)">
+                                                <button type="button" class="btn-secondary text-2xs mt-1" @click="openCandidateForgeUrl(selectedMod)">View on Forge</button>
+                                            </template>
                                         </div>
                                     </div>
                                     <div class="flex items-center justify-between text-2xs text-muted mt-2 mb-1">
@@ -762,11 +794,17 @@
                             <template x-if="selectedMod?.blockingMods && selectedMod.blockingMods.length > 0">
                                 <div class="mt-3">
                                     <div class="detail-section-title text-error">Blocking Mods</div>
-                                    <ul class="text-xs text-secondary pl-3">
-                                        <template x-for="b in selectedMod.blockingMods" :key="b.modId">
-                                            <li x-text="`${b.name} (${b.constraint})`"></li>
+                                    <div class="flex flex-col gap-xs">
+                                        <template x-for="b in selectedMod.blockingMods" :key="b.modId || b.name">
+                                            <button type="button" class="backup-item-card blocking-mod-jump" @click="jumpToBlockingMod(b)" :title="`Jump to ${b.name}`">
+                                                <div class="flex flex-col">
+                                                    <span class="font-semibold text-xs text-primary" x-text="b.name"></span>
+                                                    <span class="font-mono text-2xs text-muted" x-text="b.constraint"></span>
+                                                </div>
+                                                <span class="text-2xs text-info font-semibold">Inspect &rarr;</span>
+                                            </button>
                                         </template>
-                                    </ul>
+                                    </div>
                                 </div>
                             </template>
 
@@ -895,7 +933,6 @@
                                                     <thead>
                                                         <tr>
                                                             <th>Action</th>
-                                                            <th>Source File</th>
                                                             <th>Target Path</th>
                                                             <th>Component</th>
                                                         </tr>
@@ -904,10 +941,9 @@
                                                         <template x-for="(act, aIdx) in plan.plannedActions" :key="(act.targetAbsolutePath || act.sourceRelativePath) + ':' + aIdx">
                                                             <tr>
                                                                 <td>
-                                                                    <span class="badge" :class="act.willWriteDotNew ? 'badge-warning' : (act.isConfigFile ? 'badge-info' : 'badge-neutral')" x-text="act.willWriteDotNew ? '.NEW' : (act.isConfigFile ? 'CONFIG' : 'COPY')"></span>
+                                                                    <span class="badge" :class="act.willWriteDotNew ? 'badge-warning' : (act.isConfigFile ? 'badge-info' : 'badge-neutral')" x-text="act.willWriteDotNew ? 'Preserve (.new)' : 'Overwrite'"></span>
                                                                 </td>
-                                                                <td x-text="act.sourceRelativePath"></td>
-                                                                <td class="font-mono text-2xs" x-text="act.targetAbsolutePath" :title="act.targetAbsolutePath"></td>
+                                                                <td class="font-mono text-2xs" x-text="formatSptRelativePath(act.targetAbsolutePath)" :title="act.targetAbsolutePath"></td>
                                                                 <td x-text="act.isServerComponent ? 'Server' : 'Client'"></td>
                                                             </tr>
                                                         </template>
@@ -952,7 +988,7 @@
                                                 <div class="text-2xs text-muted" x-text="new Date(b.createdAtUtc || b.CreatedAtUtc).toLocaleString()"></div>
                                                 <div class="text-2xs text-secondary mt-1" x-text="`${(b.backedUpRelativePaths || b.BackedUpRelativePaths)?.length || 0} files preserved`"></div>
                                             </div>
-                                            <button class="btn-secondary text-xs" @click="restoreBackup({ backupZipPath: b.backupZipPath, modIdOrName: b.modName || (selectedMod?.name || selectedMod?.localName) })" :disabled="backups.restoring">Rollback</button>
+                                            <button type="button" class="btn-secondary text-xs" @click="requestRestoreBackup({ backupZipPath: b.backupZipPath, modIdOrName: b.modName || (selectedMod?.name || selectedMod?.localName), version: b.version || b.Version })" :disabled="backups.restoring">Rollback</button>
                                         </div>
                                     </template>
                                 </div>
@@ -1084,7 +1120,6 @@
                                     <thead>
                                         <tr>
                                             <th>Action</th>
-                                            <th>Source File</th>
                                             <th>Target Path</th>
                                             <th>Component</th>
                                         </tr>
@@ -1093,10 +1128,9 @@
                                         <template x-for="(act, aIdx) in res.plannedActions" :key="(act.targetAbsolutePath || act.sourceRelativePath) + ':' + aIdx">
                                             <tr>
                                                 <td>
-                                                    <span class="badge" :class="act.willWriteDotNew ? 'badge-warning' : (act.isConfigFile ? 'badge-info' : 'badge-neutral')" x-text="act.willWriteDotNew ? '.NEW' : (act.isConfigFile ? 'CONFIG' : 'COPY')"></span>
+                                                    <span class="badge" :class="act.willWriteDotNew ? 'badge-warning' : (act.isConfigFile ? 'badge-info' : 'badge-neutral')" x-text="act.willWriteDotNew ? 'Preserve (.new)' : 'Overwrite'"></span>
                                                 </td>
-                                                <td x-text="act.sourceRelativePath"></td>
-                                                <td class="font-mono text-2xs" x-text="act.targetAbsolutePath" :title="act.targetAbsolutePath"></td>
+                                                <td class="font-mono text-2xs" x-text="formatSptRelativePath(act.targetAbsolutePath)" :title="act.targetAbsolutePath"></td>
                                                 <td x-text="act.isServerComponent ? 'Server' : 'Client'"></td>
                                             </tr>
                                         </template>
@@ -1124,23 +1158,39 @@
                 <button class="btn-close-detail" aria-label="Close backups modal" @click="closeBackupsModal()">&times;</button>
             </div>
             <div class="modal-body">
+                <div class="flex items-center justify-between gap-xs mb-3 flex-wrap">
+                    <input id="backups-search-input" type="text" x-model="ui.backupSearch" class="form-input flex-1 text-xs" placeholder="Filter backups by mod name or version..." aria-label="Filter backups">
+                </div>
                 <template x-if="backups.modalLoading">
                     <div class="flex justify-center p-20"><div class="spinner-sm"></div><span class="ml-2 text-muted text-xs">Loading backups…</span></div>
                 </template>
                 <template x-if="!backups.modalLoading && (!backups.modalItems || backups.modalItems.length === 0)">
                     <p class="text-muted text-xs">No mod backup archives found in your backup directory.</p>
                 </template>
-                <template x-if="!backups.modalLoading && backups.modalItems && backups.modalItems.length > 0">
+                <template x-if="!backups.modalLoading && backups.modalItems && backups.modalItems.length > 0 && groupedModalBackups.length === 0">
+                    <p class="text-muted text-xs">No backup archives match your search filter.</p>
+                </template>
+                <template x-if="!backups.modalLoading && groupedModalBackups.length > 0">
                     <div class="flex flex-col gap-xs">
-                        <template x-for="(item, index) in backups.modalItems" :key="(item.backupZipPath || '') + '_' + index">
-                            <div class="backup-item-card">
-                                <div>
-                                    <div class="font-semibold text-xs text-primary" x-text="item.modName || 'Mod Backup'"></div>
-                                    <div class="text-2xs text-muted" x-text="`v${item.version} · ${new Date(item.createdAtUtc || item.CreatedAtUtc).toLocaleString()}`"></div>
-                                    <div class="text-2xs text-secondary mt-1" x-text="`${(item.backedUpRelativePaths || item.BackedUpRelativePaths)?.length || 0} files preserved in archive`"></div>
-                                    <div class="text-2xs font-mono text-muted mt-1" x-text="item.backupZipPath"></div>
+                        <template x-for="group in groupedModalBackups" :key="group.modName">
+                            <div class="backup-group">
+                                <div class="backup-group-header">
+                                    <span class="font-semibold text-xs text-primary" x-text="group.modName"></span>
+                                    <span class="badge badge-neutral text-2xs" x-text="`${group.items.length} ${group.items.length === 1 ? 'archive' : 'archives'}`"></span>
                                 </div>
-                                <button class="btn-secondary text-xs" @click="restoreBackup({ backupZipPath: item.backupZipPath, modIdOrName: item.modName })" :disabled="backups.restoring">Rollback</button>
+                                <div class="flex flex-col gap-xs">
+                                    <template x-for="(item, index) in group.items" :key="(item.backupZipPath || '') + '_' + index">
+                                        <div class="backup-item-card">
+                                            <div>
+                                                <div class="font-semibold text-xs text-primary" x-text="item.modName || 'Mod Backup'"></div>
+                                                <div class="text-2xs text-muted" x-text="`v${item.version} · ${new Date(item.createdAtUtc || item.CreatedAtUtc).toLocaleString()}`"></div>
+                                                <div class="text-2xs text-secondary mt-1" x-text="`${(item.backedUpRelativePaths || item.BackedUpRelativePaths)?.length || 0} files preserved in archive`"></div>
+                                                <div class="text-2xs font-mono text-muted mt-1" x-text="item.backupZipPath"></div>
+                                            </div>
+                                            <button type="button" class="btn-secondary text-xs" @click="requestRestoreBackup({ backupZipPath: item.backupZipPath, modIdOrName: item.modName, version: item.version || item.Version })" :disabled="backups.restoring">Rollback</button>
+                                        </div>
+                                    </template>
+                                </div>
                             </div>
                         </template>
                     </div>
@@ -1211,51 +1261,6 @@
                 <button class="btn-primary" @click="exportDiagnostics()" :disabled="ui.diagExporting" :class="{'is-loading': ui.diagExporting}">
                     <span x-text="ui.diagExporting ? 'Exporting…' : 'Export to Folder'"></span>
                 </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- ───── Confirm Match Modal ───── -->
-    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Confirm Mod Match" x-cloak :class="{'hidden': !ui.showConfirmModal}" @click.self="closeModals()">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2>Confirm Mod Match</h2>
-                <button class="btn-close-detail" aria-label="Close match confirmation modal" @click="closeModals()">&times;</button>
-            </div>
-            <div class="modal-body" x-show="confirmTarget">
-                <p class="text-muted text-xs mb-2">
-                    We found a candidate match with partial confidence. Verify if these are the same mod:
-                </p>
-                <div class="confirm-comparison">
-                    <div class="compare-card">
-                        <h3>Local Mod</h3>
-                        <div class="compare-value" x-text="confirmTarget?.localName"></div>
-                        <div class="compare-label" x-text="`Author: ${confirmTarget?.author || 'Unknown'}`"></div>
-                    </div>
-                    <div class="compare-card">
-                        <h3>Forge Candidate</h3>
-                        <div class="compare-value" x-text="confirmTarget?.candidateApiName"></div>
-                        <div class="compare-label" x-text="`Author: ${confirmTarget?.candidateApiAuthor || 'Unknown'}`"></div>
-                    </div>
-                </div>
-                <div class="flex items-center justify-between text-2xs text-muted mt-2 mb-1">
-                    <span>Match confidence</span>
-                    <span class="font-mono font-semibold" x-text="`${Math.round(confirmTarget?.confidenceScore || 0)}%`"></span>
-                </div>
-                <div class="confidence-bar-container">
-                    <div class="confidence-bar" :style="`width: ${confirmTarget?.confidenceScore || 0}%; background: hsl(${(confirmTarget?.confidenceScore || 0) * 1.2}, 80%, 55%);`"></div>
-                </div>
-                <div class="confirm-actions mt-3">
-                    <button class="btn-confirm-accept" @click="confirmMatch(confirmTarget, true)" :disabled="ui.isConfirming">
-                        <span x-show="ui.isConfirming && ui.confirmingAction === 'accept'" class="spinner-sm"></span>
-                        <span x-text="(ui.isConfirming && ui.confirmingAction === 'accept') ? 'Verifying with Forge...' : '✓ Yes, same mod'">✓ Yes, same mod</span>
-                    </button>
-                    <button class="btn-confirm-reject" @click="confirmMatch(confirmTarget, false)" :disabled="ui.isConfirming">
-                        <span x-show="ui.isConfirming && ui.confirmingAction === 'reject'" class="spinner-sm"></span>
-                        <span x-text="(ui.isConfirming && ui.confirmingAction === 'reject') ? 'Rejecting...' : '✗ Not a match'">✗ Not a match</span>
-                    </button>
-                </div>
-                <p x-show="ui.isConfirming" class="text-xs text-muted mt-2" x-text="ui.confirmingAction === 'accept' ? 'Saving match and checking Forge versions & dependencies...' : 'Updating mod status...'"></p>
             </div>
         </div>
     </div>
@@ -1340,7 +1345,12 @@
                             <div class="text-muted text-2xs mb-2">Default: <code>%APPDATA%\SptCheckModsExtended</code></div>
                             <div class="flex gap-xs">
                                 <input type="text" id="setting-appdata" name="appDataDirectory" x-model="settings.AppPaths.AppDataDirectory" class="form-input flex-1" placeholder="Leave empty for default">
-                                <button type="button" class="btn-secondary text-xs" @click="pickFolderForInput('appdata')" :disabled="ui.pickingFolder" title="Browse for App Data folder">📂 Browse…</button>
+                                <button type="button" class="btn-secondary text-xs" @click="pickFolderForInput('appdata')" :disabled="ui.pickingFolder" title="Browse for App Data folder">
+                                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                                    </svg>
+                                    <span>Browse…</span>
+                                </button>
                             </div>
                         </div>
                         <div class="settings-group">
@@ -1394,8 +1404,9 @@
                             <h3>Maintenance &amp; Cache</h3>
                             <div class="text-muted text-2xs mb-2">Clear cached scan results, in-memory state, or export diagnostic log archives.</div>
                             <div class="flex gap-xs flex-wrap">
-                                <button type="button" class="btn-secondary text-xs text-warning" @click="cleanAppData()" :disabled="isWorkspaceBusy">Clear Cache &amp; Reset State</button>
+                                <button type="button" class="btn-secondary text-xs text-warning" @click="requestCleanAppData()" :disabled="isWorkspaceBusy">Clear Cache &amp; Reset State</button>
                                 <button type="button" class="btn-secondary text-xs" @click="closeModals(); openDiagnosticsModal()">Export Diagnostic Logs</button>
+                                <button type="button" class="btn-secondary text-xs" @click="closeModals(); openShortcutsModal()">Keyboard Shortcuts (?)</button>
                             </div>
                         </div>
                     </div>
@@ -1404,6 +1415,71 @@
             <div class="modal-footer">
                 <button class="btn-primary" @click="saveSettings($event)" :disabled="ui.savingSettings" :class="{'is-loading': ui.savingSettings}">Save Settings</button>
                 <button class="btn-secondary" @click="closeModals()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ───── Keyboard Shortcuts Legend Modal ('?') ───── -->
+    <div class="modal-overlay glass-modal" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts" x-cloak :class="{'hidden': !ui.showShortcutsModal}" @click.self="closeModals()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Keyboard Shortcuts</h2>
+                <button type="button" class="btn-close-detail" aria-label="Close keyboard shortcuts modal" @click="closeModals()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="shortcuts-list">
+                    <div class="shortcut-row">
+                        <span class="text-secondary">Focus mod search input</span>
+                        <kbd class="shortcut-kbd">/</kbd>
+                    </div>
+                    <div class="shortcut-row">
+                        <span class="text-secondary">Inspect next mod row</span>
+                        <kbd class="shortcut-kbd">j / &darr;</kbd>
+                    </div>
+                    <div class="shortcut-row">
+                        <span class="text-secondary">Inspect previous mod row</span>
+                        <kbd class="shortcut-kbd">k / &uarr;</kbd>
+                    </div>
+                    <div class="shortcut-row">
+                        <span class="text-secondary">Select range of mod rows</span>
+                        <kbd class="shortcut-kbd">Shift + Click</kbd>
+                    </div>
+                    <div class="shortcut-row">
+                        <span class="text-secondary">Navigate controls inside open modal</span>
+                        <kbd class="shortcut-kbd">Tab / Shift + Tab</kbd>
+                    </div>
+                    <div class="shortcut-row">
+                        <span class="text-secondary">Close modal, menu, or inspector selection</span>
+                        <kbd class="shortcut-kbd">Esc</kbd>
+                    </div>
+                    <div class="shortcut-row">
+                        <span class="text-secondary">Open this shortcuts legend</span>
+                        <kbd class="shortcut-kbd">?</kbd>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-primary" @click="closeModals()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ───── Accessible Confirmation Dialog ───── -->
+    <div class="modal-overlay glass-modal confirm-dialog-overlay" role="alertdialog" aria-modal="true" aria-label="Confirm Action" x-cloak :class="{'hidden': !ui.confirmDialog.open}" @click.self="cancelConfirmDialog()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 x-text="ui.confirmDialog.title || 'Confirm Action'"></h2>
+                <button type="button" class="btn-close-detail" aria-label="Close confirmation dialog" @click="cancelConfirmDialog()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="text-sm text-primary mb-2" x-text="ui.confirmDialog.message"></p>
+                <template x-if="ui.confirmDialog.detail">
+                    <div class="text-2xs font-mono text-muted p-2 border border-subtle" x-text="ui.confirmDialog.detail"></div>
+                </template>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" @click="cancelConfirmDialog()">Cancel</button>
+                <button type="button" :class="ui.confirmDialog.confirmVariant === 'danger' ? 'btn-danger' : 'btn-primary'" @click="acceptConfirmDialog()" x-text="ui.confirmDialog.confirmLabel || 'Confirm'"></button>
             </div>
         </div>
     </div>

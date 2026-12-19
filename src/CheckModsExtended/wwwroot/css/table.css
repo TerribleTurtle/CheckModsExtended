@@ -10,7 +10,7 @@
 .mod-table {
     border-collapse: collapse;
     width: 100%;
-    min-width: 880px;
+    min-width: 820px;
     table-layout: fixed;
 }
 
@@ -26,14 +26,18 @@
     text-transform: uppercase;
     font-weight: 700;
     letter-spacing: 0.05em;
-    cursor: pointer;
+    cursor: default;
     user-select: none;
     text-align: left;
     white-space: nowrap;
     transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
-.mod-table th:hover {
+.mod-table th[aria-sort] {
+    cursor: pointer;
+}
+
+.mod-table th[aria-sort]:hover {
     color: var(--text-primary);
     background-color: var(--bg-elevated);
 }
@@ -52,15 +56,24 @@
     white-space: nowrap;
 }
 
-/* Fixed Column Widths for High Density */
-.col-select    { width: 38px; text-align: center; }
-.col-status    { width: 132px; }
-.col-name      { width: auto; }
-.col-author    { width: 118px; }
-.col-scope     { width: 78px; }
-.col-installed { width: 88px; }
-.col-latest    { width: 132px; }
-.col-actions   { width: 128px; text-align: right; }
+/* Fixed Column Widths for High Density (7-column unified Version diff layout) */
+.col-select       { width: 38px; text-align: center; }
+.col-status       { width: 132px; }
+.col-name         { width: auto; }
+.col-author       { width: 116px; }
+.col-scope        { width: 86px; }
+.col-version-diff { width: 196px; }
+.col-actions      { width: 108px; text-align: right; }
+
+.mod-table td.col-select {
+    cursor: pointer;
+    user-select: none;
+    padding: 0;
+}
+
+.mod-table td.col-select:hover {
+    background-color: var(--accent-brand-subtle);
+}
 
 @media (min-width: 1200px) and (max-width: 1420px) {
     .workspace-split.has-dock .col-author,
@@ -70,7 +83,7 @@
 
     .workspace-split.has-dock .mod-table,
     .workspace-split.has-inspector .mod-table {
-        min-width: 720px;
+        min-width: 680px;
     }
 }
 
@@ -80,17 +93,17 @@
     }
 
     .mod-table {
-        min-width: 720px;
+        min-width: 680px;
     }
 }
 
 @media (max-width: 860px) {
-    .col-installed {
-        display: none;
+    .col-version-diff {
+        width: 168px;
     }
 
     .mod-table {
-        min-width: 630px;
+        min-width: 600px;
     }
 }
 
@@ -146,10 +159,23 @@
     white-space: nowrap;
 }
 
-.col-version {
+.col-version,
+.version-diff-cell {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
+}
+
+.version-diff-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.version-arrow {
+    color: var(--text-muted);
+    font-size: var(--text-2xs);
 }
 
 .row-checkbox {

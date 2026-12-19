@@ -124,6 +124,91 @@ export const inspectorMethods = {
     },
 
     /**
+     * Builds a safe Forge candidate URL from an integer `candidateApiModId > 0`, omitting null/empty slugs
+     * and URL-encoding non-empty slugs (`M5` / Contract C4).
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod awaiting confirmation.
+     * @returns {string|null}
+     */
+    getCandidateForgeUrl(mod) {
+        if (!mod) return null;
+        const rawId = mod.candidateApiModId;
+        if (rawId === null || rawId === undefined || rawId === '') return null;
+        const modId = Number(rawId);
+        if (!Number.isInteger(modId) || modId <= 0) return null;
+        const slug = typeof mod.candidateApiSlug === 'string' ? mod.candidateApiSlug.trim() : '';
+        if (slug) {
+            return `https://sp-mod.com/mod/${modId}/${encodeURIComponent(slug)}`;
+        }
+        return `https://sp-mod.com/mod/${modId}`;
+    },
+
+    /**
+     * Opens the Forge candidate detail page for a low-confidence match via `/api/system/open` (`M5` / Contract C4).
+     * @param {import('../types.js').ModDto|null} [mod] - Mod awaiting confirmation, defaulting to `selectedMod`.
+     * @returns {void}
+     */
+    openCandidateForgeUrl(mod) {
+        const url = this.getCandidateForgeUrl(mod || this.selectedMod);
+        if (url) {
+            this.systemOpen(url);
+        } else {
+            this.showToast('No Forge candidate URL available for this mod', 'warning');
+        }
+    },
+
+    /**
+     * Selects and scrolls to a blocking mod from the Inspector Dependencies tab, relaxing any filters hiding it (`M19C`).
+     * @param {import('../types.js').BlockingModDto|null|undefined} blockingMod - Blocking mod reference.
+     * @returns {void}
+     */
+    jumpToBlockingMod(blockingMod) {
+        if (!blockingMod) return;
+        const blockingName = (blockingMod.name || '').trim().toLowerCase();
+        const target = (this.mods || []).find(m =>
+            (blockingMod.modId && m.id === blockingMod.modId) ||
+            (blockingName && ((m.name || '').toLowerCase() === blockingName || (m.localName || '').toLowerCase() === blockingName))
+        );
+        if (!target) {
+            this.showToast(`Could not locate "${blockingMod.name || 'blocking mod'}" in installed mods.`, 'warning');
+            return;
+        }
+
+        const targetKey = this.getModKey(target);
+        const isVisibleInFiltered = () => (this.filteredMods || []).some(m => this.getModKey(m) === targetKey);
+
+        if (!isVisibleInFiltered()) {
+            if (this.filters.status !== 'all') {
+                this.setFilter('all');
+                this.updateFilteredMods();
+            }
+            if (!isVisibleInFiltered() && this.filters.type !== 'all') {
+                this.filters.type = 'all';
+                this.updateFilteredMods();
+            }
+            if (!isVisibleInFiltered() && this.filters.search) {
+                this.filters.search = '';
+                this.updateFilteredMods();
+            }
+        }
+
+        this.selectMod(target);
+        this.setInspectorTab('overview');
+        this.ui.keyboardFocusedKey = targetKey;
+
+        const scrollToRow = () => {
+            const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                ? CSS.escape(targetKey)
+                : String(targetKey).replace(/["\\]/g, '\\$&');
+            document.querySelector(`tr[data-mod-key="${escapedKey}"]`)?.scrollIntoView({ block: 'nearest' });
+        };
+        if (typeof this.$nextTick === 'function') {
+            this.$nextTick(scrollToRow);
+        } else {
+            queueMicrotask(scrollToRow);
+        }
+    },
+
+    /**
      * Requests the backend to open a URL or local path on the host system, showing a toast on error.
      * @param {string} target - URL or local filesystem path.
      * @returns {void}
@@ -281,14 +366,137 @@ export const inspectorMethods = {
     },
 
     /**
-     * Opens the match confirmation modal for a mod with a pending candidate match.
-     * @param {import('../types.js').ModDto} mod - Mod awaiting confirmation.
+     * Returns the topmost currently open modal overlay element, prioritizing the confirmation dialog.
+     * @returns {HTMLElement|null}
+     */
+    getActiveModalElement() {
+        if (typeof document === 'undefined') return null;
+        if (this.ui.confirmDialog?.open) {
+            const confirmOverlay = document.querySelector('.modal-overlay.confirm-dialog-overlay:not(.hidden)');
+            if (confirmOverlay) return confirmOverlay;
+        }
+        const overlays = Array.from(document.querySelectorAll('.modal-overlay:not(.hidden)'));
+        return overlays.length > 0 ? overlays[overlays.length - 1] : null;
+    },
+
+    /**
+     * Returns visible, enabled focusable descendants inside a modal container.
+     * @param {HTMLElement|null} container - Modal overlay or content container.
+     * @returns {HTMLElement[]}
+     */
+    getFocusableElements(container) {
+        if (!container) return [];
+        const selector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        return Array.from(container.querySelectorAll(selector)).filter(el => {
+            if (el.getAttribute('aria-hidden') === 'true') return false;
+            const style = window.getComputedStyle(el);
+            return style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0;
+        });
+    },
+
+    /**
+     * Moves keyboard focus into the topmost active modal after Alpine renders it.
      * @returns {void}
      */
-    openConfirmModal(mod) {
-        this.ui.lastFocus = this.captureModalReturnFocus();
-        this.confirmTarget = mod;
-        this.ui.showConfirmModal = true;
+    focusActiveModal() {
+        const focusFirst = () => {
+            const modal = this.getActiveModalElement();
+            if (!modal) return;
+            const focusables = this.getFocusableElements(modal);
+            if (focusables.length > 0) {
+                focusables[0].focus();
+            } else {
+                const content = modal.querySelector('.modal-content');
+                if (content) content.focus();
+            }
+        };
+        const schedule = () => {
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(focusFirst);
+            } else {
+                setTimeout(focusFirst, 0);
+            }
+        };
+        if (typeof this.$nextTick === 'function') {
+            this.$nextTick(schedule);
+        } else {
+            queueMicrotask(schedule);
+        }
+    },
+
+    /**
+     * Opens the accessible confirmation dialog for destructive actions (e.g., rollback, cache reset).
+     * @param {{title: string, message: string, detail?: string, confirmLabel?: string, confirmVariant?: 'primary'|'danger', onConfirm: (() => Promise<void>|void)}} options
+     * @returns {void}
+     */
+    openConfirmDialog({ title, message, detail = '', confirmLabel = 'Confirm', confirmVariant = 'primary', onConfirm }) {
+        this.ui.confirmDialog = {
+            open: true,
+            title,
+            message,
+            detail,
+            confirmLabel,
+            confirmVariant,
+            onConfirm,
+            lastFocus: this.captureModalReturnFocus()
+        };
+        this.focusActiveModal();
+    },
+
+    /**
+     * Cancels and closes the confirmation dialog without disturbing any underlying modal.
+     * @returns {void}
+     */
+    cancelConfirmDialog() {
+        const returnEl = this.ui.confirmDialog?.lastFocus || null;
+        this.ui.confirmDialog = {
+            open: false,
+            title: '',
+            message: '',
+            detail: '',
+            confirmLabel: 'Confirm',
+            confirmVariant: 'primary',
+            onConfirm: null,
+            lastFocus: null
+        };
+        if (returnEl && typeof returnEl.focus === 'function') {
+            returnEl.focus();
+        }
+    },
+
+    /**
+     * Confirms and executes the pending confirmation dialog action.
+     * @returns {Promise<void>}
+     */
+    async acceptConfirmDialog() {
+        const action = this.ui.confirmDialog?.onConfirm;
+        this.ui.confirmDialog = {
+            open: false,
+            title: '',
+            message: '',
+            detail: '',
+            confirmLabel: 'Confirm',
+            confirmVariant: 'primary',
+            onConfirm: null,
+            lastFocus: null
+        };
+        if (typeof action === 'function') {
+            await action();
+        }
+    },
+
+    /**
+     * Opens the keyboard shortcuts legend modal (`?`).
+     * @returns {void}
+     */
+    openShortcutsModal() {
+        if (!this.ui.showShortcutsModal) {
+            this.ui.lastFocus = this.captureModalReturnFocus();
+        }
+        this.ui.showToolsMenu = false;
+        this.ui.showPathSwitcher = false;
+        this.ui.showShortcutsModal = true;
+        this.focusActiveModal();
     },
 
     /**
@@ -337,12 +545,23 @@ export const inspectorMethods = {
         this.ui.showSettingsModal = false;
         this.ui.showCommunityListModal = false;
         this.ui.pendingInitialScan = false;
-        this.ui.showConfirmModal = false;
+        this.ui.showShortcutsModal = false;
         this.ui.backupsModalOpen = false;
         this.ui.updateModalOpen = false;
         this.ui.showDiscordModal = false;
         this.ui.showDiagnosticsModal = false;
-        setTimeout(() => { this.confirmTarget = null; }, 200);
+        if (this.ui.confirmDialog) {
+            this.ui.confirmDialog = {
+                open: false,
+                title: '',
+                message: '',
+                detail: '',
+                confirmLabel: 'Confirm',
+                confirmVariant: 'primary',
+                onConfirm: null,
+                lastFocus: null
+            };
+        }
         if (this.ui.lastFocus) {
             this.ui.lastFocus.focus();
             this.ui.lastFocus = null;
@@ -456,14 +675,14 @@ export const inspectorMethods = {
     },
 
     /**
-     * Ignores all currently selected mods that have an available update.
+     * Ignores all currently selected mods that have an available update and reports one aggregated summary toast.
      * @param {Event} [btnEvent] - Optional button click event for loading indicator styling.
      * @returns {Promise<void>}
      */
     async bulkIgnore(btnEvent) {
         if (this.ui.bulkIgnoring) return;
         const selectedMods = this.selectedMods.filter(mod =>
-            mod && mod.id > 0 && mod.localVersion && mod.latestVersion && mod.latestVersion !== 'Unknown' && mod.status === 'UpdateAvailable'
+            mod && mod.id > 0 && mod.localVersion && mod.latestVersion && mod.latestVersion !== 'Unknown' && mod.status === 'UpdateAvailable' && !mod.isIgnored
         );
         const uniqueById = [];
         const seenIds = new Set();
@@ -473,9 +692,16 @@ export const inspectorMethods = {
                 uniqueById.push(mod);
             }
         }
+        if (uniqueById.length === 0) {
+            this.showToast('No selected mods have ignorable updates.', 'warning');
+            return;
+        }
         const btnEl = btnEvent?.currentTarget || btnEvent?.target?.closest?.('button') || btnEvent?.target || null;
         this.ui.bulkIgnoring = true;
         if (btnEl?.classList) btnEl.classList.add('is-loading');
+        let succeededCount = 0;
+        let failedCount = 0;
+        let lastError = '';
         try {
             for (const mod of uniqueById) {
                 try {
@@ -496,20 +722,29 @@ export const inspectorMethods = {
                         this.selectedMod.isIgnored = true;
                         this.selectedMod.ignoreSource = 'User';
                     }
-                    this.showToast(`Successfully ignored ${mod.id}.`, 'success');
+                    succeededCount++;
                 } catch (err) {
-                    this.showToast(`Error ignoring mod ${mod.id}: ${err.message}`, 'error');
+                    failedCount++;
+                    lastError = err?.message || String(err);
                 }
             }
         } finally {
             this.ui.bulkIgnoring = false;
             if (btnEl?.classList) btnEl.classList.remove('is-loading');
         }
+        if (succeededCount > 0 && failedCount === 0) {
+            this.showToast(`Ignored updates for ${succeededCount} ${succeededCount === 1 ? 'mod' : 'mods'}.`, 'success');
+        } else if (succeededCount > 0 && failedCount > 0) {
+            this.showToast(`Ignored ${succeededCount} mod(s); ${failedCount} failed.`, 'warning');
+        } else if (failedCount > 0) {
+            this.showToast(`Failed to ignore ${failedCount} mod(s): ${lastError}`, 'error');
+        }
         this.ensureValidInspectorTab();
         if (typeof this.prunePlanResults === 'function') {
             this.prunePlanResults();
         }
         this.selectedModIds = [];
+        this.ui.lastSelectedKey = null;
         this.updateFilteredMods();
     },
 
@@ -520,6 +755,7 @@ export const inspectorMethods = {
     async showIgnoreDashboard() {
         this.ui.lastFocus = this.captureModalReturnFocus();
         this.ui.showIgnoreModal = true;
+        this.focusActiveModal();
         await this.loadIgnores();
     },
 
@@ -635,13 +871,48 @@ export const inspectorMethods = {
     },
 
     /**
-     * Handles global keyboard shortcuts (`Escape`, `j`/`k`, `ArrowUp`/`ArrowDown`) for menus, modals, and table row navigation.
+     * Handles global keyboard shortcuts (`Escape`, `Tab` focus trap, `/`, `?`, `j`/`k`, `ArrowUp`/`ArrowDown`) for menus, modals, and table row navigation.
      * @param {KeyboardEvent} e - Keydown event.
      * @returns {void}
      */
     handleKeydown(e) {
-        const modalOpen = this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showConfirmModal || this.ui.showCommunityListModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal || this.ui.showDiagnosticsModal;
+        const confirmOpen = Boolean(this.ui.confirmDialog?.open);
+        const modalOpen = confirmOpen || this.ui.showIgnoreModal || this.ui.showSettingsModal || this.ui.showCommunityListModal || this.ui.showShortcutsModal || this.ui.backupsModalOpen || this.ui.updateModalOpen || this.ui.showDiscordModal || this.ui.showDiagnosticsModal;
+
+        if (e.key === 'Tab' && modalOpen) {
+            const activeModal = this.getActiveModalElement();
+            if (activeModal) {
+                const focusables = this.getFocusableElements(activeModal);
+                if (focusables.length === 0) {
+                    e.preventDefault();
+                    return;
+                }
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                if (!activeModal.contains(document.activeElement)) {
+                    e.preventDefault();
+                    (e.shiftKey ? last : first).focus();
+                    return;
+                }
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                    return;
+                }
+                if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                    return;
+                }
+            }
+            return;
+        }
+
         if (e.key === 'Escape') {
+            if (confirmOpen) {
+                this.cancelConfirmDialog();
+                return;
+            }
             if (this.ui.showToolsMenu) {
                 this.ui.showToolsMenu = false;
                 document.querySelector('.tools-menu-btn')?.focus();
@@ -667,6 +938,12 @@ export const inspectorMethods = {
         if (e.key === '/' && !modalOpen && !this.ui.showToolsMenu && !this.ui.showPathSwitcher) {
             e.preventDefault();
             (this.$refs?.searchInput || document.querySelector('.search-input'))?.focus();
+            return;
+        }
+
+        if (e.key === '?' && !modalOpen && !this.ui.showToolsMenu && !this.ui.showPathSwitcher) {
+            e.preventDefault();
+            this.openShortcutsModal();
             return;
         }
 

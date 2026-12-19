@@ -11,6 +11,7 @@ using Xunit;
 
 namespace CheckModsExtended.Tests.Services.Pipeline;
 
+[Collection("Sequential")]
 public sealed class UpdateWorkflowOrchestratorTests
 {
     [Fact]

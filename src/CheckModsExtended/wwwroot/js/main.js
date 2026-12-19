@@ -17,8 +17,23 @@ const STATUS_FILTER_ALIASES = {
     update: 'updates',
     'needs-confirmation': 'confirm'
 };
-const VALID_SORT_COLUMNS = new Set(['status', 'name', 'version', 'type']);
+const VALID_SORT_COLUMNS = new Set(['status', 'name', 'author', 'version', 'type']);
 const VALID_SORT_DIRECTIONS = new Set(['asc', 'desc']);
+
+/**
+ * Extracts the parent directory from a file path while preserving Windows drive roots.
+ * @param {string|null|undefined} rawPath - File or directory path.
+ * @returns {string}
+ */
+function getParentDirectory(rawPath) {
+    if (!rawPath || typeof rawPath !== 'string') return '';
+    const trimmed = rawPath.trim().replace(/[\\/]+$/, '');
+    if (!trimmed) return '';
+    const lastSep = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
+    if (lastSep <= 0) return '';
+    if (lastSep === 2 && trimmed[1] === ':') return trimmed.slice(0, 3);
+    return trimmed.slice(0, lastSep);
+}
 
 /**
  * Normalizes and validates a status filter key against the active UI filter allowlist.
@@ -186,6 +201,9 @@ export function createModManager() {
                     this.settings = normalizeSettings(loadedSettings);
                     if (this.settings.IgnoredUpdateOptions.RemoteUrl && this.settings.IgnoredUpdateOptions.UseCommunityList == null) {
                         this.ui.showCommunityListModal = true;
+                        if (typeof this.focusActiveModal === 'function') {
+                            this.focusActiveModal();
+                        }
                     }
                 } catch (e) {
                     console.error("Failed to fetch settings on init:", e);
@@ -336,6 +354,7 @@ export function createModManager() {
 
             this.selectedMod = null;
             this.selectedModIds = [];
+            this.ui.lastSelectedKey = null;
             this.backups.inspectorItems = [];
             this.updater.planResults = [];
             this.updater.installResults = [];
@@ -582,25 +601,36 @@ export function createModManager() {
         },
 
         /**
-         * Normalizes a backend `MisplacedModReportDto` or legacy array into flat UI display items.
+         * Normalizes a backend `MisplacedModReportDto` or legacy array into flat UI display items,
+         * preserving directory vs. file semantics via precomputed `openFolderPath` (`M19B`).
          * @param {import('./types.js').MisplacedModReportDto|Array<Object>|null|undefined} raw - Raw misplaced-mod payload.
-         * @returns {Array<{foundPath: string, reason: string, suggestedPath: string, modsLabel: string}>}
+         * @returns {Array<{foundPath: string, openFolderPath: string, isDirectory: boolean, reason: string, suggestedPath: string, modsLabel: string}>}
          */
         normalizeMisplacedMods(raw) {
             if (!raw) return [];
             if (Array.isArray(raw)) {
-                return raw.map(item => ({
-                    foundPath: item.foundPath || item.filePath || '',
-                    reason: item.reason || (item.isServerMod !== undefined ? (item.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)') : 'Misplaced mod file'),
-                    suggestedPath: item.suggestedPath || (item.isServerMod !== undefined ? (item.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins') : ''),
-                    modsLabel: item.modsLabel || (item.name ? (item.version ? `${item.name} (v${item.version})` : item.name) : '')
-                }));
+                return raw.map(item => {
+                    const isDirectory = Boolean(item.isDirectory || item.directory);
+                    const foundPath = item.directory || item.foundPath || item.filePath || '';
+                    const openFolderPath = item.openFolderPath || (isDirectory ? foundPath : getParentDirectory(foundPath));
+                    return {
+                        foundPath,
+                        openFolderPath,
+                        isDirectory,
+                        reason: item.reason || (item.isServerMod !== undefined ? (item.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)') : 'Misplaced mod file'),
+                        suggestedPath: item.suggestedPath || (item.isServerMod !== undefined ? (item.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins') : ''),
+                        modsLabel: item.modsLabel || (item.name ? (item.version ? `${item.name} (v${item.version})` : item.name) : '')
+                    };
+                });
             }
             const items = [];
             if (Array.isArray(raw.wrongFolder)) {
                 for (const m of raw.wrongFolder) {
+                    const foundPath = m.filePath || m.foundPath || '';
                     items.push({
-                        foundPath: m.filePath || m.foundPath || '',
+                        foundPath,
+                        openFolderPath: m.openFolderPath || getParentDirectory(foundPath),
+                        isDirectory: false,
                         reason: m.reason || (m.isServerMod ? 'Server mod found in client folder (BepInEx/plugins)' : 'Client mod found in server folder (SPT/user/mods)'),
                         suggestedPath: m.suggestedPath || (m.isServerMod ? 'SPT/user/mods' : 'BepInEx/plugins'),
                         modsLabel: m.name ? (m.version ? `${m.name} (v${m.version})` : m.name) : ''
@@ -609,8 +639,11 @@ export function createModManager() {
             }
             if (Array.isArray(raw.crossInstalled)) {
                 for (const d of raw.crossInstalled) {
+                    const foundPath = d.directory || d.foundPath || '';
                     items.push({
-                        foundPath: d.directory || d.foundPath || '',
+                        foundPath,
+                        openFolderPath: d.openFolderPath || foundPath,
+                        isDirectory: true,
                         reason: d.reason || (d.ambiguous ? 'Unrelated mods share one folder' : 'Mods nested inside another mod folder'),
                         suggestedPath: d.suggestedPath || (d.ambiguous ? 'Separate into dedicated folders' : 'Move into its own folder under BepInEx/plugins'),
                         modsLabel: Array.isArray(d.mods) && d.mods.length > 0 ? d.mods.map(m => m.name ? (m.version ? `${m.name} (v${m.version})` : m.name) : (m.filePath || '')).filter(Boolean).join(', ') : ''
@@ -630,6 +663,9 @@ export function createModManager() {
                 : document.activeElement;
             this.ui.showSettingsModal = true;
             this.ui.loadingSettings = true;
+            if (typeof this.focusActiveModal === 'function') {
+                this.focusActiveModal();
+            }
             try {
                 this.settings = normalizeSettings(await ApiService.fetchSettings());
                 await this.loadConfirmedMatches();

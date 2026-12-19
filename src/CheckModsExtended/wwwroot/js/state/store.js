@@ -6,7 +6,7 @@
 /**
  * @typedef {Object} ModManagerState
  * @property {import('../types.js').ModDto[]} mods - All mods from the latest scan or cache.
- * @property {Array<{foundPath: string, reason: string, suggestedPath: string, modsLabel: string}>} misplacedMods - Normalized misplaced/cross-installed mod entries.
+ * @property {Array<{foundPath: string, openFolderPath: string, isDirectory: boolean, reason: string, suggestedPath: string, modsLabel: string}>} misplacedMods - Normalized misplaced/cross-installed mod entries.
  * @property {{search: string, status: string, type: string}} filters - Active table search, status, and type filters.
  * @property {{column: string, direction: string}} sort - Active table sort column and direction.
  * @property {Object} ui - Transient UI flags, modals, toasts, and telemetry fields.
@@ -18,7 +18,6 @@
  * @property {import('../types.js').ConfirmedMatchDto[]} confirmedMatches - Persisted user-confirmed mod matches.
  * @property {Record<string, any>|null} settings - Normalized persisted settings JSON.
  * @property {import('../types.js').ModDto|null} selectedMod - Mod currently displayed in the docked inspector.
- * @property {import('../types.js').ModDto|null} confirmTarget - Mod currently targeted by the match confirmation modal.
  * @property {number} loaderProgress - Current progress bar percentage (0–100).
  * @property {number} loaderPhase - Numeric progress phase bucket (0–3).
  * @property {number} loaderRunId - Monotonic run identifier from SSE `ScanProgress.runId`.
@@ -72,12 +71,23 @@ export function createInitialState() {
             driftTimerId: null,
             showMisplacedDetails: false,
             keyboardFocusedKey: null,
+            lastSelectedKey: null,
             localScanController: null,
             lastFocus: null,
             showIgnoreModal: false,
             showSettingsModal: false,
             showCommunityListModal: false,
-            showConfirmModal: false,
+            showShortcutsModal: false,
+            confirmDialog: {
+                open: false,
+                title: '',
+                message: '',
+                detail: '',
+                confirmLabel: 'Confirm',
+                confirmVariant: 'primary',
+                onConfirm: null,
+                lastFocus: null
+            },
             isConfirming: false,
             confirmingAction: null,
             isUnlinking: false,
@@ -108,7 +118,8 @@ export function createInitialState() {
             diagExporting: false,
             lastDiagArchivePath: '',
             ignoreSourceFilter: 'all',
-            ignoreSearch: ''
+            ignoreSearch: '',
+            backupSearch: ''
         },
         meta: {
             sptVersion: null,
@@ -141,7 +152,6 @@ export function createInitialState() {
         confirmedMatches: [],
         settings: null,
         selectedMod: null,
-        confirmTarget: null,
         loaderProgress: 0,
         loaderPhase: 0,
         loaderRunId: 0,

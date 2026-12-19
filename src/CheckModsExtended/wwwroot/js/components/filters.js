@@ -27,6 +27,8 @@ export const filterMethods = {
             if (this.filters.search) {
                 const query = this.filters.search.toLowerCase();
                 const matchName = mod.name && mod.name.toLowerCase().includes(query);
+                const matchLocalName = mod.localName && mod.localName.toLowerCase().includes(query);
+                const matchGuid = mod.localGuid && mod.localGuid.toLowerCase().includes(query);
                 const matchAuthor = mod.author && mod.author.toLowerCase().includes(query);
                 let matchCandidateName = false;
                 let matchCandidateAuthor = false;
@@ -34,7 +36,7 @@ export const filterMethods = {
                     matchCandidateName = mod.candidateApiName && mod.candidateApiName.toLowerCase().includes(query);
                     matchCandidateAuthor = mod.candidateApiAuthor && mod.candidateApiAuthor.toLowerCase().includes(query);
                 }
-                if (!matchName && !matchAuthor && !matchCandidateName && !matchCandidateAuthor) return false;
+                if (!matchName && !matchLocalName && !matchGuid && !matchAuthor && !matchCandidateName && !matchCandidateAuthor) return false;
             }
 
             // Status filter
@@ -67,6 +69,9 @@ export const filterMethods = {
             if (this.sort.column === 'name') {
                 valA = (a.name || a.localName || '').toLowerCase();
                 valB = (b.name || b.localName || '').toLowerCase();
+            } else if (this.sort.column === 'author') {
+                valA = (a.author || '').toLowerCase();
+                valB = (b.author || '').toLowerCase();
             } else if (this.sort.column === 'status') {
                 if (a.isIgnored && !b.isIgnored) return this.sort.direction === 'asc' ? 1 : -1;
                 if (!a.isIgnored && b.isIgnored) return this.sort.direction === 'asc' ? -1 : 1;
@@ -90,11 +95,19 @@ export const filterMethods = {
                 valA = getOrder(a);
                 valB = getOrder(b);
             } else if (this.sort.column === 'version') {
-                const verA = a.latestVersion && a.latestVersion !== 'Unknown' ? a.latestVersion : a.localVersion;
-                const verB = b.latestVersion && b.latestVersion !== 'Unknown' ? b.latestVersion : b.localVersion;
+                const verA = (a.compatibleVersion && a.compatibleVersion !== 'Unknown')
+                    ? a.compatibleVersion
+                    : (a.latestVersion && a.latestVersion !== 'Unknown' ? a.latestVersion : a.localVersion);
+                const verB = (b.compatibleVersion && b.compatibleVersion !== 'Unknown')
+                    ? b.compatibleVersion
+                    : (b.latestVersion && b.latestVersion !== 'Unknown' ? b.latestVersion : b.localVersion);
                 const cmp = compareSemVer(verA, verB);
                 if (cmp !== 0) {
                     return this.sort.direction === 'asc' ? cmp : -cmp;
+                }
+                const localCmp = compareSemVer(a.localVersion, b.localVersion);
+                if (localCmp !== 0) {
+                    return this.sort.direction === 'asc' ? localCmp : -localCmp;
                 }
                 valA = 0;
                 valB = 0;
@@ -147,6 +160,7 @@ export const filterMethods = {
         this.filters.status = validated;
         localStorage.setItem('cme-filter-status', validated);
         this.selectedModIds = [];
+        this.ui.lastSelectedKey = null;
     },
 
     /**
@@ -161,7 +175,7 @@ export const filterMethods = {
 
     /**
      * Cycles or switches the active table sort column and direction, persisting both to `localStorage`.
-     * @param {'name'|'status'|'version'|'type'|string} column - Column identifier to sort by.
+     * @param {'name'|'author'|'status'|'version'|'type'|string} column - Column identifier to sort by.
      * @returns {void}
      */
     setSort(column) {
@@ -220,12 +234,13 @@ export const filterMethods = {
      */
     clearSelection() {
         this.selectedModIds = [];
+        this.ui.lastSelectedKey = null;
     },
 
     /**
-     * Toggles selection membership for a mod object or identifier.
+     * Toggles selection membership for a mod object or identifier, supporting `Shift+Click` range selection (`M19A`).
      * @param {import('../types.js').ModDto|string|number} modOrId - Mod DTO or identifier (`id`, `localGuid`, or `filePath`).
-     * @param {Event} [event] - Optional DOM event.
+     * @param {MouseEvent|Event} [event] - Optional DOM mouse event carrying `shiftKey`.
      * @returns {void}
      */
     toggleSelect(modOrId, event) {
@@ -237,11 +252,57 @@ export const filterMethods = {
             key = found ? this.getModKey(found) : String(modOrId);
         }
 
+        if (event && event.shiftKey && this.ui.lastSelectedKey && Array.isArray(this.filteredMods) && this.filteredMods.length > 0) {
+            const startIdx = this.filteredMods.findIndex(m => this.getModKey(m) === this.ui.lastSelectedKey);
+            const endIdx = this.filteredMods.findIndex(m => this.getModKey(m) === key);
+            if (startIdx !== -1 && endIdx !== -1) {
+                const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+                const rangeKeys = this.filteredMods.slice(from, to + 1).map(m => this.getModKey(m));
+                const shouldSelect = !this.selectedModIds.includes(key);
+                const next = new Set(this.selectedModIds);
+                for (const rk of rangeKeys) {
+                    if (shouldSelect) {
+                        next.add(rk);
+                    } else {
+                        next.delete(rk);
+                    }
+                }
+                this.selectedModIds = Array.from(next);
+                this.ui.lastSelectedKey = key;
+                return;
+            }
+        }
+
         if (this.selectedModIds.includes(key)) {
             this.selectedModIds = this.selectedModIds.filter(id => id !== key);
         } else {
             this.selectedModIds = [...this.selectedModIds, key];
         }
+        this.ui.lastSelectedKey = key;
+    },
+
+    /**
+     * Resolves the effective remote target version (`compatibleVersion` taking precedence over `latestVersion`).
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {string|null}
+     */
+    getTargetVersion(mod) {
+        if (!mod) return null;
+        if (mod.compatibleVersion && mod.compatibleVersion !== 'Unknown') return mod.compatibleVersion;
+        if (mod.latestVersion && mod.latestVersion !== 'Unknown') return mod.latestVersion;
+        return null;
+    },
+
+    /**
+     * Returns whether a mod has a remote target version distinct from its locally installed version.
+     * @param {import('../types.js').ModDto|null|undefined} mod - Mod DTO.
+     * @returns {boolean}
+     */
+    hasDistinctTargetVersion(mod) {
+        const target = this.getTargetVersion(mod);
+        if (!target) return false;
+        if (!mod.localVersion || mod.localVersion === 'Unknown') return true;
+        return compareSemVer(mod.localVersion, target) !== 0;
     },
 
     /**
